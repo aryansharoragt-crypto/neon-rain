@@ -1,0 +1,63 @@
+  // Keep a unit on the asphalt: pick the street corridor it is in, then move along
+  // that corridor toward the target's coordinate. This stops units wedging on block corners.
+  function roadWaypoint(x: number, z: number, tx: number, tz: number, px: number, pz: number): { x: number; z: number } {
+    let best: { axis: 'z' | 'x'; pos: number; half: number; lo: number; hi: number; d: number } | null = null;
+    for (const v of VROADS) {
+      if (z < Math.min(v.z0, -360) - 2 || z > Math.max(v.z1, 40) + 2) continue;
+      const d = Math.abs(x - v.pos) - v.half;
+      if (d <= 0.8 && (!best || d < best.d)) best = { axis: 'z', pos: v.pos, half: v.half, lo: v.id === 'main' ? -418 : v.z0, hi: v.id === 'main' ? 50 : v.z1, d };
+    }
+    for (const h of HROADS) {
+      if (x < h.x0 - 2 || x > h.x1 + 2) continue;
+      const d = Math.abs(z - h.pos) - h.half;
+      if (d <= 0.8 && (!best || d < best.d)) best = { axis: 'x', pos: h.pos, half: h.half, lo: h.x0, hi: h.x1, d };
+    }
+    if (!best) return { x: px, z: pz };
+    const r = best;
+    if (r.axis === 'z') {
+      // Center of the corridor, nudged toward the target side.
+      const side = Math.max(-r.half + 2.0, Math.min(r.half - 2.0, x - r.pos));
+      const cx = r.pos + side * 0.82;
+      const dirZ = Math.sign(tz - z) || 1;
+      const nz = Math.max(r.lo + 3, Math.min(r.hi - 3, z + dirZ * 11));
+      return { x: cx, z: nz };
+    }
+    const side = Math.max(-r.half + 2.0, Math.min(r.half - 2.0, z - r.pos));
+    const cz = r.pos + side * 0.82;
+    const dirX = Math.sign(tx - x) || 1;
+    const nx = Math.max(r.lo + 3, Math.min(r.hi - 3, x + dirX * 11));
+    return { x: nx, z: cz };
+  }
+
+  function resolveBlocks(o: { x: number; z: number }, r: number): boolean {
+    let hit = false;
+    for (const b of BLOCKS) {
+      const cx = Math.max(b.x0, Math.min(b.x1, o.x));
+      const cz = Math.max(b.z0, Math.min(b.z1, o.z));
+      const dx = o.x - cx;
+      const dz = o.z - cz;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < r * r) {
+        hit = true;
+        if (d2 > 1e-6) {
+          const d = Math.sqrt(d2);
+          const push = r - d;
+          o.x += (dx / d) * push;
+          o.z += (dz / d) * push;
+        } else {
+          // Centre is inside the block: push out through the nearest face.
+          const l = o.x - b.x0;
+          const rr = b.x1 - o.x;
+          const t = o.z - b.z0;
+          const bb = b.z1 - o.z;
+          const m = Math.min(l, rr, t, bb);
+          if (m === l) o.x = b.x0 - r;
+          else if (m === rr) o.x = b.x1 + r;
+          else if (m === t) o.z = b.z0 - r;
+          else o.z = b.z1 + r;
+        }
+      }
+    }
+    return hit;
+  }
+

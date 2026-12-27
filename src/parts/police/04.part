@@ -1,0 +1,71 @@
+  function spawn(x: number, z: number, heading: number, role: number): Cop | null {
+    const c = cops.find((k) => !k.active);
+    if (!c) return null;
+    c.active = true;
+    c.x = x;
+    c.z = z;
+    c.heading = heading;
+    c.speed = 6;
+    c.vx = 0;
+    c.vz = 0;
+    c.role = role;
+    c.stun = 0;
+    c.hitCd = 0.8;
+    c.stuck = 0;
+    c.via = false;
+    c.lastX = NaN;
+    c.lastZ = NaN;
+    c.lost = 0;
+    c.group.position.set(x, 0, z);
+    c.group.rotation.y = heading;
+    c.group.visible = true;
+    return c;
+  }
+
+  function removeFarthest(x: number, z: number): Cop | null {
+    let best: Cop | null = null;
+    let bd = -1;
+    for (const c of cops) {
+      if (!c.active) continue;
+      const d = Math.hypot(c.x - x, c.z - z);
+      if (d > bd) {
+        bd = d;
+        best = c;
+      }
+    }
+    if (best) {
+      best.active = false;
+      best.group.visible = false;
+    }
+    return best;
+  }
+
+  return {
+    cops,
+    spawn,
+    removeFarthest,
+    clear() {
+      for (const c of cops) {
+        c.active = false;
+        c.group.visible = false;
+      }
+    },
+    update,
+    applyEnvMap(env: THREE.Texture) {
+      for (const m of [bodyMat, detailMat, barMat]) {
+        m.envMap = env;
+        m.needsUpdate = true;
+      }
+    },
+    nearest(x: number, z: number) {
+      let best: { dist: number; cop: Cop } | null = null;
+      for (const c of cops) {
+        if (!c.active) continue;
+        const dist = Math.hypot(c.x - x, c.z - z);
+        if (!best || dist < best.dist) best = { dist, cop: c };
+      }
+      return best;
+    },
+  };
+}
+
