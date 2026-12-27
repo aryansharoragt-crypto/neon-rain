@@ -1,48 +1,41 @@
-      if (axis === 'z' ? (other as HRoad).x0 - 1 <= (road as VRoad).pos && (road as VRoad).pos <= (other as HRoad).x1 + 1 : (other as VRoad).z0 - 1 <= (road as HRoad).pos && (road as HRoad).pos <= (other as VRoad).z1 + 1) {
-        if (Math.abs(along - other.pos) < other.half + 2.0) return true;
-      }
-    }
-    return false;
-  };
-  // Lamp phases match the analytic light pools in the road shader:
-  // the positive kerb sits at along = 10 (mod 28), the negative kerb at -4 (mod 28).
-  const phaseAlong = (top: number, bottom: number, ph: number) => {
-    let a = top - ((((top - ph) % 28) + 28) % 28);
-    if (a > top - 6) a -= 28;
-    const out: number[] = [];
-    while (a > bottom) {
-      out.push(a);
-      a -= 28;
-    }
-    return out;
-  };
-  for (const v of VROADS) {
-    for (const side of [1, -1] as const) {
-      for (const along of phaseAlong(v.z1, v.z0 + 6, side > 0 ? 10 : -4)) {
-        if (nearCross(along, v, 'z')) continue;
-        lampPositions.push({ x: v.pos + side * (v.half - 2.3), z: along, side, yaw: 0, kind: v.kind });
-      }
-    }
-  }
-  for (const h of HROADS) {
-    for (const side of [1, -1] as const) {
-      for (const along of phaseAlong(h.x1, h.x0 + 6, side > 0 ? 10 : -4)) {
-        if (nearCross(along, h, 'x')) continue;
-        lampPositions.push({ x: along, z: h.pos + side * (h.half - 2.3), side, yaw: Math.PI / 2, kind: h.kind });
-      }
-    }
-  }
+  /* ---------------- Ground + road (one plane, laid out in the shader) ---------------- */
+  const gW = GROUND.maxX - GROUND.minX;
+  const gL = GROUND.maxZ - GROUND.minZ;
+  const gMidX = (GROUND.minX + GROUND.maxX) / 2;
+  const gMidZ = (GROUND.minZ + GROUND.maxZ) / 2;
 
+  const basePlane = new THREE.Mesh(new THREE.PlaneGeometry(gW, gL), new THREE.MeshLambertMaterial({ color: 0x0b0e16 }));
+  basePlane.rotation.x = -Math.PI / 2;
+  basePlane.position.set(gMidX, -0.04, gMidZ);
+  basePlane.layers.set(0);
+  group.add(basePlane);
+
+  const roadGeo = new THREE.PlaneGeometry(gW, gL, 1, 1);
+  roadGeo.rotateX(-Math.PI / 2);
+  const roadCineMat = createRoadCinematicMaterial({ asphalt: tex.asphalt, noise: tex.noise });
+  const roadBasicMat = createRoadBasicMaterial();
+  const roadCine = new THREE.Mesh(roadGeo, roadCineMat);
+  const roadBasic = new THREE.Mesh(roadGeo, roadBasicMat);
+  for (const m of [roadCine, roadBasic]) {
+    m.position.set(gMidX, 0.015, gMidZ);
+    m.layers.set(0);
+    m.frustumCulled = false;
+  }
+  roadCine.name = 'wet-road';
+  roadCine.renderOrder = 1;
+  group.add(roadCine, roadBasic);
+
+  /* ---------------- Street lamps + light cones along every street and the expressway ---------------- */
   const poleCineMat = new THREE.MeshStandardMaterial({ color: 0x1c2029, roughness: 0.4, metalness: 0.75, envMapIntensity: 0.7 });
   const poleBasicMat = new THREE.MeshLambertMaterial({ color: 0x2b2f38 });
-  const envMaterials: THREE.MeshStandardMaterial[] = [poleCineMat, signBodyMat];
+  envMaterials.push(poleCineMat);
   const lampStripMat = new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(3.1, 2.3, 1.45), toneMapped: false, fog: false });
   const lampStripCoolMat = new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(2.1, 2.2, 2.25), toneMapped: false, fog: false });
 
   const poleGeo = new THREE.CylinderGeometry(0.07, 0.1, 7.15, 7);
   const armGeo = new THREE.BoxGeometry(3.3, 0.075, 0.075);
   const headGeo = new THREE.BoxGeometry(0.86, 0.14, 0.32);
-  const nL = lampPositions.length;
+  const nL = LAMPS.length;
   const poles = new THREE.InstancedMesh(poleGeo, poleCineMat, nL);
   const arms = new THREE.InstancedMesh(armGeo, poleCineMat, nL);
   const headsWarm = new THREE.InstancedMesh(headGeo, lampStripMat, nL);
@@ -58,34 +51,30 @@
   const conesCool = new THREE.InstancedMesh(coneGeo, coneMatCool, nL);
   let wi = 0;
   let ci = 0;
-  lampPositions.forEach((l, i) => {
-    // Local layout for a road running along z: pole at across = half + 1.0 (measured from the lamp head), arm toward the centre.
-    // lampPositions store the head position, so the pole sits 2.3 m further out and the arm spans 1.65 m each side.
-    const dx = l.yaw === 0 ? l.side * 2.3 : 0;
-    const dz = l.yaw === 0 ? 0 : l.side * 2.3;
+  LAMPS.forEach((l, i) => {
+    // LAMPS holds the pole and head positions, so poles and arms sit exactly where they are drawn.
     dummy.rotation.set(0, l.yaw, 0);
     dummy.scale.set(1, 1, 1);
-    dummy.position.set(l.x + dx, 7.15 / 2 + 0.2, l.z + dz);
+    dummy.position.set(l.px, 7.15 / 2 + 0.2, l.pz);
     dummy.updateMatrix();
     poles.setMatrixAt(i, dummy.matrix);
-    dummy.position.set(l.x + dx * 0.5, 7.18, l.z + dz * 0.5);
+    dummy.position.set((l.px + l.hx) / 2, 7.18, (l.pz + l.hz) / 2);
     dummy.updateMatrix();
     arms.setMatrixAt(i, dummy.matrix);
-    dummy.position.set(l.x, 7.08, l.z);
+    dummy.position.set(l.hx, 7.08, l.hz);
     dummy.updateMatrix();
-    const warm = l.side > 0;
-    if (warm) headsWarm.setMatrixAt(warmCount++, dummy.matrix);
+    if (l.warm) headsWarm.setMatrixAt(warmCount++, dummy.matrix);
     else headsCool.setMatrixAt(coolCount++, dummy.matrix);
-    dummy.position.set(l.x, 7.06 - 3.43, l.z);
+    dummy.position.set(l.hx, 7.06 - 3.43, l.hz);
     dummy.updateMatrix();
-    if (warm) conesWarm.setMatrixAt(wi++, dummy.matrix);
+    if (l.warm) conesWarm.setMatrixAt(wi++, dummy.matrix);
     else conesCool.setMatrixAt(ci++, dummy.matrix);
-    glowP.push(l.x, 7.0, l.z);
-    if (warm) glowC.push(1.0, 0.8, 0.5);
+    glowP.push(l.hx, 7.0, l.hz);
+    if (l.warm) glowC.push(1.0, 0.8, 0.5);
     else glowC.push(0.76, 0.82, 0.95);
     volLights.push({
-      pos: new THREE.Vector3(l.x, 6.6, l.z),
-      color: warm ? new THREE.Vector3(1.0, 0.78, 0.5).multiplyScalar(2.5) : new THREE.Vector3(0.72, 0.8, 0.95).multiplyScalar(1.6),
+      pos: new THREE.Vector3(l.hx, 6.6, l.hz),
+      color: l.warm ? new THREE.Vector3(1.0, 0.78, 0.5).multiplyScalar(2.5) : new THREE.Vector3(0.72, 0.8, 0.95).multiplyScalar(1.6),
       kind: 'lamp',
     });
   });
@@ -132,6 +121,7 @@
   conesCool.count = ci;
 
   /* ---------------- Overhead traffic signals at every junction (instanced) ---------------- */
+  // GANTRIES stands the poles on the kerb corners and reaches the arms over the approaching lanes.
   {
     const sigHousingMat = new THREE.MeshStandardMaterial({ color: 0x0a0b0e, roughness: 0.5, metalness: 0.5, envMapIntensity: 0.5 });
     const sigRedMat = new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(3.4, 0.3, 0.16), toneMapped: false, fog: false });
@@ -144,77 +134,56 @@
     const redGeo = new THREE.SphereGeometry(0.17, 10, 8);
     const pedBoxGeo = new THREE.BoxGeometry(0.3, 0.42, 0.14);
     const pedGeo = new THREE.PlaneGeometry(0.19, 0.26);
-    const nGant = JUNCTIONS.length * 2;
-    const sPoles = new THREE.InstancedMesh(sigPoleGeo, sigPoleMat, nGant);
-    const sArms = new THREE.InstancedMesh(armGeo2, sigPoleMat, nGant);
-    const sHouse = new THREE.InstancedMesh(housingGeo, sigHousingMat, nGant * 2);
-    const sRed = new THREE.InstancedMesh(redGeo, sigRedMat, nGant * 2);
-    const sPedBox = new THREE.InstancedMesh(pedBoxGeo, sigHousingMat, nGant);
-    const sPed = new THREE.InstancedMesh(pedGeo, pedGreenMat, nGant);
-    let gi = 0;
+    const nG = GANTRIES.length;
+    const sPoles = new THREE.InstancedMesh(sigPoleGeo, sigPoleMat, nG);
+    const sArms = new THREE.InstancedMesh(armGeo2, sigPoleMat, nG);
+    const sHouse = new THREE.InstancedMesh(housingGeo, sigHousingMat, nG * 2);
+    const sRed = new THREE.InstancedMesh(redGeo, sigRedMat, nG * 2);
+    const sPedBox = new THREE.InstancedMesh(pedBoxGeo, sigHousingMat, nG);
+    const sPed = new THREE.InstancedMesh(pedGeo, pedGreenMat, nG);
     let hi = 0;
     const sgP: number[] = [];
     const sgC: number[] = [];
-    const place = (x: number, y: number, z: number, yaw: number, lx: number, ly: number, lz: number) => {
-      const c = Math.cos(yaw);
-      const s = Math.sin(yaw);
-      dummy.position.set(x + lx * c + lz * s, y + ly, z - lx * s + lz * c);
+    const put = (x: number, y: number, z: number, yaw: number, sx = 1) => {
+      dummy.position.set(x, y, z);
       dummy.rotation.set(0, yaw, 0);
-      dummy.scale.set(1, 1, 1);
+      dummy.scale.set(sx, 1, 1);
       dummy.updateMatrix();
     };
-    for (const j of JUNCTIONS) {
-      for (const axis of ['z', 'x'] as const) {
-        const road = axis === 'z' ? j.v : j.h;
-        const half = road.half;
-        const yaw = axis === 'z' ? 0 : Math.PI / 2;
-        const ox = axis === 'z' ? j.x : j.x;
-        const oz = axis === 'z' ? j.z : j.z;
-        const px = half + 1.3;
-        const armLen = half * 0.82;
-        const h1 = half * 0.32;
-        const h2 = half * 0.7;
-        // Pole
-        place(ox, 0, oz, yaw, px, 3.6, 0);
-        sPoles.setMatrixAt(gi, dummy.matrix);
-        // Arm
-        place(ox, 0, oz, yaw, px - armLen / 2, 6.92, 0);
-        dummy.scale.set(armLen, 1, 1);
-        dummy.updateMatrix();
-        sArms.setMatrixAt(gi, dummy.matrix);
-        // Pedestrian box on the pole
-        place(ox, 0, oz, yaw, px - 0.28, 3.45, 0.12);
-        sPedBox.setMatrixAt(gi, dummy.matrix);
-        place(ox, 0, oz, yaw, px - 0.28, 3.45, 0.2);
-        sPed.setMatrixAt(gi, dummy.matrix);
-        place(ox, 0, oz, yaw, px - 0.28, 3.45, 0.28);
-        sgP.push(dummy.position.x, dummy.position.y, dummy.position.z);
-        dummy.rotation.set(0, yaw, 0);
-        const gx = dummy.position.x;
-        const gy = dummy.position.y;
-        const gz = dummy.position.z;
-        sgC.push(0.12, 0.8, 0.3);
-        void gx; void gy; void gz;
-        for (const hx of [h1, h2]) {
-          place(ox, 0, oz, yaw, hx, 6.3, 0.05);
-          sHouse.setMatrixAt(hi, dummy.matrix);
-          place(ox, 0, oz, yaw, hx, 6.72, 0.24);
-          sRed.setMatrixAt(hi, dummy.matrix);
-          place(ox, 0, oz, yaw, hx, 6.72, 0.34);
-          sgP.push(dummy.position.x, dummy.position.y, dummy.position.z);
-          sgC.push(1.7, 0.22, 0.1);
-          volLights.push({
-            pos: new THREE.Vector3(dummy.position.x, 6.6, dummy.position.z),
-            color: new THREE.Vector3(1.0, 0.16, 0.08).multiplyScalar(1.9),
-            kind: 'lamp',
-          });
-          hi++;
-        }
-        gi++;
+    GANTRIES.forEach((g, gi) => {
+      const adx = Math.cos(g.armYaw);
+      const adz = -Math.sin(g.armYaw);
+      const fdx = Math.sin(g.faceYaw);
+      const fdz = Math.cos(g.faceYaw);
+      put(g.px, 3.6, g.pz, 0);
+      sPoles.setMatrixAt(gi, dummy.matrix);
+      put(g.px + adx * g.armLen * 0.5, 6.92, g.pz + adz * g.armLen * 0.5, g.armYaw, g.armLen);
+      sArms.setMatrixAt(gi, dummy.matrix);
+      put(g.ped.x, 3.45, g.ped.z, g.ped.yaw);
+      sPedBox.setMatrixAt(gi, dummy.matrix);
+      const pdx = Math.sin(g.ped.yaw);
+      const pdz = Math.cos(g.ped.yaw);
+      put(g.ped.x + pdx * 0.085, 3.45, g.ped.z + pdz * 0.085, g.ped.yaw);
+      sPed.setMatrixAt(gi, dummy.matrix);
+      sgP.push(g.ped.x + pdx * 0.14, 3.45, g.ped.z + pdz * 0.14);
+      sgC.push(0.12, 0.8, 0.3);
+      for (const h of g.heads) {
+        put(h.x, 6.3, h.z, g.faceYaw);
+        sHouse.setMatrixAt(hi, dummy.matrix);
+        put(h.x + fdx * 0.24, 6.72, h.z + fdz * 0.24, g.faceYaw);
+        sRed.setMatrixAt(hi, dummy.matrix);
+        sgP.push(h.x + fdx * 0.34, 6.72, h.z + fdz * 0.34);
+        sgC.push(1.7, 0.22, 0.1);
+        volLights.push({
+          pos: new THREE.Vector3(h.x + fdx * 0.4, 6.6, h.z + fdz * 0.4),
+          color: new THREE.Vector3(1.0, 0.16, 0.08).multiplyScalar(1.9),
+          kind: 'lamp',
+        });
+        hi++;
       }
-    }
+    });
     for (const m of [sPoles, sArms, sHouse, sRed, sPedBox, sPed]) {
-      m.count = m === sHouse || m === sRed ? hi : gi;
+      m.count = m === sHouse || m === sRed ? hi : nG;
       m.instanceMatrix.needsUpdate = true;
       m.frustumCulled = false;
       m.matrixAutoUpdate = false;
@@ -233,208 +202,3 @@
     spts.renderOrder = 4;
     group.add(spts);
   }
-
-  /* ---------------- Edge barriers: ring guardrails + avenue dead ends ---------------- */
-  {
-    const segs: { x: number; z: number; yaw: number; len: number }[] = [];
-    const ringX = 200;
-    const ringZN = 50;
-    const ringZS = -370;
-    for (let z = ringZN - 2; z > ringZS + 1; z -= 8) {
-      segs.push({ x: ringX, z: z - 4, yaw: Math.PI / 2, len: 8 });
-      segs.push({ x: -ringX, z: z - 4, yaw: Math.PI / 2, len: 8 });
-    }
-    for (let x = -ringX + 2; x < ringX - 1; x += 8) {
-      segs.push({ x: x + 4, z: ringZN, yaw: 0, len: 8 });
-      segs.push({ x: x + 4, z: ringZS, yaw: 0, len: 8 });
-    }
-    // Avenue dead ends: north stop and south stop.
-    segs.push({ x: 0, z: 52.4, yaw: 0, len: 19.6 });
-    segs.push({ x: 0, z: -420.4, yaw: 0, len: 19.6 });
-    const barMat = new THREE.MeshStandardMaterial({ color: 0x1b202b, roughness: 0.55, metalness: 0.35, envMapIntensity: 0.4 });
-    envMaterials.push(barMat);
-    const barBasic = new THREE.MeshLambertMaterial({ color: 0x4a4f5c });
-    const bars = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), barMat, segs.length);
-    const amberMat = new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(2.9, 1.5, 0.28), toneMapped: false, fog: false });
-    const redMat = new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(3.2, 0.35, 0.2), toneMapped: false, fog: false });
-    const amberStrips = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), amberMat, segs.length);
-    const redStrips = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), redMat, segs.length);
-    let ai = 0;
-    let ri = 0;
-    segs.forEach((s, i) => {
-      dummy.rotation.set(0, s.yaw, 0);
-      dummy.position.set(s.x, 0.5, s.z);
-      dummy.scale.set(s.len + 0.05, 1.0, 0.42);
-      dummy.updateMatrix();
-      bars.setMatrixAt(i, dummy.matrix);
-      dummy.position.set(s.x, 1.03, s.z);
-      dummy.scale.set(s.len, 0.07, 0.16);
-      dummy.updateMatrix();
-      if (i >= segs.length - 2) redStrips.setMatrixAt(ri++, dummy.matrix);
-      else amberStrips.setMatrixAt(ai++, dummy.matrix);
-    });
-    amberStrips.count = ai;
-    redStrips.count = ri;
-    bars.userData.cine = barMat;
-    bars.userData.basic = barBasic;
-    for (const m of [bars, amberStrips, redStrips]) {
-      m.instanceMatrix.needsUpdate = true;
-      m.frustumCulled = false;
-      m.matrixAutoUpdate = false;
-      m.layers.enable(REFLECT_LAYER);
-      group.add(m);
-    }
-  }
-
-  /* ---------------- Overhead cables along the neon avenue ---------------- */
-  let cableLines: THREE.LineSegments | null = null;
-  {
-    const pts: number[] = [];
-    for (let i = 0; i < 20; i++) {
-      const z = 30 - i * 24 - (i % 4) * 3.5;
-      for (let k = 0; k < 3; k++) {
-        const y0 = 8.2 + k * 1.15 + (i % 3) * 0.35;
-        const z0 = z + (k - 1) * 1.6 + (i % 2 ? 0.8 : -0.8);
-        const sag = 0.7 + k * 0.25 + (i % 2) * 0.25;
-        const segsN = 8;
-        for (let j = 0; j < segsN; j++) {
-          const t0 = j / segsN;
-          const t1 = (j + 1) / segsN;
-          pts.push(-15, y0 - sag * 4 * t0 * (1 - t0), z0);
-          pts.push(15, y0 - sag * 4 * t1 * (1 - t1), z0);
-        }
-      }
-    }
-    const wg = new THREE.BufferGeometry();
-    wg.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-    const wires = new THREE.LineSegments(wg, new THREE.LineBasicMaterial({ color: 0x04060b, transparent: true, opacity: 0.92, depthWrite: false }));
-    wires.layers.enable(REFLECT_LAYER);
-    wires.frustumCulled = false;
-    wires.name = 'overhead-cables';
-    cableLines = wires;
-    group.add(wires);
-  }
-
-  /* ---------------- Sky ---------------- */
-  const skyMaterial = createSkyMaterial();
-  const sky = new THREE.Mesh(new THREE.SphereGeometry(340, 32, 16), skyMaterial);
-  sky.layers.enable(REFLECT_LAYER);
-  sky.renderOrder = -100;
-  sky.frustumCulled = false;
-  sky.name = 'sky-dome';
-  group.add(sky);
-
-  /* ---------------- Gates ---------------- */
-  const gateRingGeo = new THREE.TorusGeometry(2.0, 0.062, 10, 48);
-  const gateMats = [
-    new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(0.22, 1.25, 1.75), toneMapped: false, fog: false }),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(2.2, 1.2, 0.32), toneMapped: false, fog: false }),
-  ];
-  const gateHaloMats = [
-    new THREE.SpriteMaterial({ map: tex.glow, color: new THREE.Color().setRGB(0.2, 0.85, 1.2), transparent: true, opacity: 0.42, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false }),
-    new THREE.SpriteMaterial({ map: tex.glow, color: new THREE.Color().setRGB(1.5, 0.85, 0.28), transparent: true, opacity: 0.42, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false }),
-  ];
-  const gates: Gate[] = [];
-  const gateRoot = new THREE.Group();
-  gateRoot.name = 'neon-gates';
-  group.add(gateRoot);
-  for (let i = 0; i < GATE_COUNT; i++) {
-    const g = new THREE.Group();
-    const ring = new THREE.Mesh(gateRingGeo, gateMats[i % 2]!);
-    ring.layers.enable(REFLECT_LAYER);
-    g.add(ring);
-    const halo = new THREE.Sprite(gateHaloMats[i % 2]!);
-    halo.scale.set(5.2, 5.2, 1);
-    halo.layers.enable(REFLECT_LAYER);
-    g.add(halo);
-    gateRoot.add(g);
-    gates.push({ group: g, ring, halo, x: 0, z: -120, lane: 0, color: i % 2 });
-  }
-
-  /* ---------------- Ground fog ---------------- */
-  const fog = new THREE.FogExp2(FOG_COLOR, FOG_DENSITY);
-
-  const city: City = {
-    group,
-    gates,
-    volLights,
-    skyMaterial,
-    signMatV,
-    signMatH,
-    coneMats: [coneMatWarm, coneMatCool],
-    buildingMat,
-    roadMat: roadCineMat,
-    resetGates(nextRng: () => number) {
-      gateRoot.visible = true;
-      gates.forEach((g, i) => {
-        const spec = GATE_ROUTE[i % GATE_ROUTE.length]!;
-        g.lane = i;
-        g.x = spec.x;
-        g.z = spec.z;
-        g.group.position.set(g.x, 2.42, g.z);
-        g.group.rotation.set(0, spec.rotY, 0);
-        g.group.scale.setScalar(1);
-        g.group.visible = true;
-        g.ring.rotation.set(0, 0, nextRng() * Math.PI);
-      });
-    },
-    setGatesVisible(on: boolean) {
-      gateRoot.visible = on;
-    },
-    setCinematic(on: boolean) {
-      bMesh.material = on ? buildingMat : basicBuildingMat;
-      vSigns.planes.material = on ? signMatV : signBasicV;
-      hSigns.planes.material = on ? signMatH : signBasicH;
-      vSigns.bodyMesh.material = on ? signBodyMat : signBodyBasic;
-      hSigns.bodyMesh.material = on ? signBodyMat : signBodyBasic;
-      roadCine.visible = on;
-      roadBasic.visible = !on;
-      group.traverse((o) => {
-        const mesh = o as THREE.Mesh;
-        if (mesh.userData && mesh.userData.cine) {
-          mesh.material = on ? mesh.userData.cine : mesh.userData.basic;
-        }
-      });
-      conesWarm.visible = on;
-      conesCool.visible = on;
-      if (cableLines) cableLines.visible = on;
-      sky.visible = on;
-      scene.fog = on ? fog : null;
-      scene.background = new THREE.Color(on ? 0x03050b : 0x24324a);
-    },
-    applyEnvMap(env: THREE.Texture) {
-      for (const m of envMaterials) {
-        m.envMap = env;
-        m.needsUpdate = true;
-      }
-    },
-    update(dt: number, time: number, camera: THREE.Camera, nextGate: number) {
-      sky.position.copy(camera.position);
-      buildingMat.uniforms.uTime!.value = time;
-      (buildingMat.uniforms.uCamPos!.value as THREE.Vector3).copy(camera.position);
-      signMatV.uniforms.uTime!.value = time;
-      signMatH.uniforms.uTime!.value = time;
-      for (const cm of [coneMatWarm, coneMatCool]) {
-        cm.uniforms.uTime!.value = time;
-        (cm.uniforms.uCamPos!.value as THREE.Vector3).copy(camera.position);
-      }
-      skyMaterial.uniforms.uTime!.value = time;
-      gates.forEach((g, i) => {
-        if (!g.group.visible) return;
-        const isNext = i === nextGate;
-        const pulse = isNext ? 1 + 0.045 * Math.sin(time * 5.0) : 1;
-        g.ring.scale.setScalar(pulse);
-        if (isNext) {
-          g.ring.rotation.z += dt * 0.55;
-          g.ring.material = gateMats[g.color]!;
-        }
-        (g.halo.material as THREE.SpriteMaterial).opacity = 0.24 + 0.1 * Math.sin(time * 4.0 + i) + (isNext ? 0.14 : 0);
-      });
-    },
-    dispose() {
-      scene.remove(group);
-    },
-  };
-
-  return city;
-}

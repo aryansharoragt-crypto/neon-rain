@@ -1,0 +1,256 @@
+  /* ---------------- Edge barriers: guardrails drawn at the collision rail lines ---------------- */
+  {
+    const barMat = new THREE.MeshStandardMaterial({ color: 0x1b202b, roughness: 0.55, metalness: 0.35, envMapIntensity: 0.4 });
+    envMaterials.push(barMat);
+    const barBasic = new THREE.MeshLambertMaterial({ color: 0x4a4f5c });
+    const nR = RAILS.length;
+    const bars = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), barMat, nR);
+    const amberMat = new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(2.9, 1.5, 0.28), toneMapped: false, fog: false });
+    const redMat = new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(3.2, 0.35, 0.2), toneMapped: false, fog: false });
+    const amberStrips = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), amberMat, nR);
+    const redStrips = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), redMat, nR);
+    let ai = 0;
+    let ri = 0;
+    RAILS.forEach((s, i) => {
+      dummy.rotation.set(0, s.yaw, 0);
+      dummy.position.set(s.x, 0.5, s.z);
+      dummy.scale.set(s.len, 1.0, 0.42);
+      dummy.updateMatrix();
+      bars.setMatrixAt(i, dummy.matrix);
+      dummy.position.set(s.x, 1.03, s.z);
+      dummy.scale.set(s.len, 0.07, 0.16);
+      dummy.updateMatrix();
+      if (s.red) redStrips.setMatrixAt(ri++, dummy.matrix);
+      else amberStrips.setMatrixAt(ai++, dummy.matrix);
+    });
+    amberStrips.count = ai;
+    redStrips.count = ri;
+    bars.userData.cine = barMat;
+    bars.userData.basic = barBasic;
+    for (const m of [bars, amberStrips, redStrips]) {
+      m.instanceMatrix.needsUpdate = true;
+      m.frustumCulled = false;
+      m.matrixAutoUpdate = false;
+      m.layers.enable(REFLECT_LAYER);
+      group.add(m);
+    }
+  }
+
+  /* ---------------- Overpasses across the expressway (instanced concrete + neon) ---------------- */
+  {
+    const use = OVERPASSES.length;
+    const deckMat = new THREE.MeshStandardMaterial({ color: 0x39404f, roughness: 0.82, metalness: 0.12, envMapIntensity: 0.3 });
+    envMaterials.push(deckMat);
+    const neonAmber = new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(2.7, 1.4, 0.32), toneMapped: false, fog: false });
+    const neonCyan = new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(0.3, 1.3, 1.9), toneMapped: false, fog: false });
+    const boxGeo = new THREE.BoxGeometry(1, 1, 1);
+    const conc = new THREE.InstancedMesh(boxGeo, deckMat, use * 5);
+    const neon = new THREE.InstancedMesh(boxGeo, neonAmber, use * 4);
+    const neonC = new THREE.InstancedMesh(boxGeo, neonCyan, use * 2);
+    let oi = 0;
+    let ni = 0;
+    let nc = 0;
+    const putBox = (o: { x: number; z: number; yaw: number }, lx: number, y: number, lz: number, sx: number, sy: number, sz: number) => {
+      const c = Math.cos(o.yaw);
+      const s = Math.sin(o.yaw);
+      dummy.position.set(o.x + lx * c + lz * s, y, o.z - lx * s + lz * c);
+      dummy.rotation.set(0, o.yaw, 0);
+      dummy.scale.set(sx, sy, sz);
+      dummy.updateMatrix();
+    };
+    const span = 2 * (HW.half + HW.walk); // ends at the building fronts on both sides
+    for (const o of OVERPASSES) {
+      putBox(o, 0, 7.7, 0, span, 1.1, 10);
+      conc.setMatrixAt(oi++, dummy.matrix);
+      putBox(o, 0, 8.5, 4.8, span, 0.55, 0.42);
+      conc.setMatrixAt(oi++, dummy.matrix);
+      putBox(o, 0, 8.5, -4.8, span, 0.55, 0.42);
+      conc.setMatrixAt(oi++, dummy.matrix);
+      for (const side of [-1, 1]) {
+        // pillars stand on the pavement just outside each kerb; POLES collides with them.
+        putBox(o, side * (HW.half + 1.8), 3.5, 0, 1.3, 7.0, 1.7);
+        conc.setMatrixAt(oi++, dummy.matrix);
+      }
+      putBox(o, 0, 7.08, 4.9, span, 0.14, 0.26);
+      neon.setMatrixAt(ni++, dummy.matrix);
+      putBox(o, 0, 7.08, -4.9, span, 0.14, 0.26);
+      neon.setMatrixAt(ni++, dummy.matrix);
+      const c = Math.cos(o.yaw);
+      const s = Math.sin(o.yaw);
+      for (const lx of [-6.4, 0, 6.4]) {
+        putBox(o, lx, 7.02, 0, 1.6, 0.1, 0.42);
+        neon.setMatrixAt(ni++, dummy.matrix);
+        volLights.push({
+          pos: new THREE.Vector3(o.x + lx * c, 6.6, o.z - lx * s),
+          color: new THREE.Vector3(1.0, 0.66, 0.34).multiplyScalar(1.8),
+          kind: 'lamp',
+        });
+      }
+      putBox(o, span * 0.5 - 0.3, 8.95, 4.8, 0.5, 0.55, 0.5);
+      neonC.setMatrixAt(nc++, dummy.matrix);
+      putBox(o, span * 0.5 - 0.3, 8.95, -4.8, 0.5, 0.55, 0.5);
+      neonC.setMatrixAt(nc++, dummy.matrix);
+    }
+    for (const m of [conc, neon, neonC]) {
+      m.instanceMatrix.needsUpdate = true;
+      m.frustumCulled = false;
+      m.matrixAutoUpdate = false;
+      m.layers.enable(REFLECT_LAYER);
+      group.add(m);
+    }
+  }
+
+  /* ---------------- Overhead cables along the neon avenue ---------------- */
+  let cableLines: THREE.LineSegments | null = null;
+  {
+    const pts: number[] = [];
+    for (let i = 0; i < 20; i++) {
+      const z = 30 - i * 24 - (i % 4) * 3.5;
+      for (let k = 0; k < 3; k++) {
+        const y0 = 8.2 + k * 1.15 + (i % 3) * 0.35;
+        const z0 = z + (k - 1) * 1.6 + (i % 2 ? 0.8 : -0.8);
+        const sag = 0.7 + k * 0.25 + (i % 2) * 0.25;
+        const segsN = 8;
+        for (let j = 0; j < segsN; j++) {
+          const t0 = j / segsN;
+          const t1 = (j + 1) / segsN;
+          pts.push(-15, y0 - sag * 4 * t0 * (1 - t0), z0);
+          pts.push(15, y0 - sag * 4 * t1 * (1 - t1), z0);
+        }
+      }
+    }
+    const wg = new THREE.BufferGeometry();
+    wg.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+    const wires = new THREE.LineSegments(wg, new THREE.LineBasicMaterial({ color: 0x04060b, transparent: true, opacity: 0.92, depthWrite: false }));
+    wires.layers.enable(REFLECT_LAYER);
+    wires.frustumCulled = false;
+    wires.name = 'overhead-cables';
+    cableLines = wires;
+    group.add(wires);
+  }
+
+  /* ---------------- Sky ---------------- */
+  const skyMaterial = createSkyMaterial();
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(340, 32, 16), skyMaterial);
+  sky.layers.enable(REFLECT_LAYER);
+  sky.renderOrder = -100;
+  sky.frustumCulled = false;
+  sky.name = 'sky-dome';
+  group.add(sky);
+
+  /* ---------------- Gates ---------------- */
+  const gateRingGeo = new THREE.TorusGeometry(2.0, 0.062, 10, 48);
+  const gateMats = [
+    new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(0.22, 1.25, 1.75), toneMapped: false, fog: false }),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(2.2, 1.2, 0.32), toneMapped: false, fog: false }),
+  ];
+  const gateHaloMats = [
+    new THREE.SpriteMaterial({ map: tex.glow, color: new THREE.Color().setRGB(0.2, 0.85, 1.2), transparent: true, opacity: 0.42, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false }),
+    new THREE.SpriteMaterial({ map: tex.glow, color: new THREE.Color().setRGB(1.5, 0.85, 0.28), transparent: true, opacity: 0.42, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false }),
+  ];
+  const gates: Gate[] = [];
+  const gateRoot = new THREE.Group();
+  gateRoot.name = 'neon-gates';
+  group.add(gateRoot);
+  for (let i = 0; i < GATE_COUNT; i++) {
+    const g = new THREE.Group();
+    const ring = new THREE.Mesh(gateRingGeo, gateMats[i % 2]!);
+    ring.layers.enable(REFLECT_LAYER);
+    g.add(ring);
+    const halo = new THREE.Sprite(gateHaloMats[i % 2]!);
+    halo.scale.set(5.2, 5.2, 1);
+    halo.layers.enable(REFLECT_LAYER);
+    g.add(halo);
+    gateRoot.add(g);
+    gates.push({ group: g, ring, halo, x: 0, z: -120, lane: 0, color: i % 2, r: 2.35 });
+  }
+
+  /* ---------------- Ground fog ---------------- */
+  const fog = new THREE.FogExp2(FOG_COLOR, FOG_DENSITY);
+
+  const city: City = {
+    group,
+    gates,
+    volLights,
+    skyMaterial,
+    signMatV,
+    signMatH,
+    coneMats: [coneMatWarm, coneMatCool],
+    buildingMat,
+    roadMat: roadCineMat,
+    resetGates(nextRng: () => number, route: GateSpec[]) {
+      gateRoot.visible = true;
+      gates.forEach((g, i) => {
+        const spec = route[i % route.length] ?? GATE_ROUTE[0]!;
+        const sc = spec.scale ?? 1;
+        g.lane = i;
+        g.x = spec.x;
+        g.z = spec.z;
+        g.r = spec.r ?? 2.35;
+        g.group.position.set(g.x, 2.2 * sc, g.z);
+        g.group.rotation.set(0, spec.rotY, 0);
+        g.group.scale.setScalar(sc);
+        g.group.visible = true;
+        g.ring.rotation.set(0, 0, nextRng() * Math.PI);
+      });
+    },
+    setGatesVisible(on: boolean) {
+      gateRoot.visible = on;
+    },
+    setCinematic(on: boolean) {
+      bMesh.material = on ? buildingMat : basicBuildingMat;
+      vSigns.planes.material = on ? signMatV : signBasicV;
+      hSigns.planes.material = on ? signMatH : signBasicH;
+      vSigns.bodyMesh.material = on ? signBodyMat : signBodyBasic;
+      hSigns.bodyMesh.material = on ? signBodyMat : signBodyBasic;
+      roadCine.visible = on;
+      roadBasic.visible = !on;
+      group.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (mesh.userData && mesh.userData.cine) {
+          mesh.material = on ? mesh.userData.cine : mesh.userData.basic;
+        }
+      });
+      conesWarm.visible = on;
+      conesCool.visible = on;
+      if (cableLines) cableLines.visible = on;
+      sky.visible = on;
+      scene.fog = on ? fog : null;
+      scene.background = new THREE.Color(on ? 0x03050b : 0x24324a);
+    },
+    applyEnvMap(env: THREE.Texture) {
+      for (const m of envMaterials) {
+        m.envMap = env;
+        m.needsUpdate = true;
+      }
+    },
+    update(dt: number, time: number, camera: THREE.Camera, nextGate: number) {
+      sky.position.copy(camera.position);
+      buildingMat.uniforms.uTime!.value = time;
+      (buildingMat.uniforms.uCamPos!.value as THREE.Vector3).copy(camera.position);
+      signMatV.uniforms.uTime!.value = time;
+      signMatH.uniforms.uTime!.value = time;
+      for (const cm of [coneMatWarm, coneMatCool]) {
+        cm.uniforms.uTime!.value = time;
+        (cm.uniforms.uCamPos!.value as THREE.Vector3).copy(camera.position);
+      }
+      skyMaterial.uniforms.uTime!.value = time;
+      gates.forEach((g, i) => {
+        if (!g.group.visible) return;
+        const isNext = i === nextGate;
+        const pulse = isNext ? 1 + 0.045 * Math.sin(time * 5.0) : 1;
+        g.ring.scale.setScalar(pulse);
+        if (isNext) {
+          g.ring.rotation.z += dt * 0.55;
+          g.ring.material = gateMats[g.color]!;
+        }
+        (g.halo.material as THREE.SpriteMaterial).opacity = 0.24 + 0.1 * Math.sin(time * 4.0 + i) + (isNext ? 0.14 : 0);
+      });
+    },
+    dispose() {
+      scene.remove(group);
+    },
+  };
+
+  return city;
+}
