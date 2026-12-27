@@ -1,258 +1,209 @@
-    const c = new Float32Array(nCap * 3);
-    for (let i = 0; i < nCap; i++) c.set(rgb, i * 3);
-    g.setAttribute('color', new THREE.BufferAttribute(c, 3));
-    const m = new THREE.PointsMaterial({
-      size, map: tex.glow, vertexColors: true, transparent: true, opacity,
-      blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true, toneMapped: false, fog: false,
-    });
-    const pts = new THREE.Points(g, m);
-    pts.frustumCulled = false;
-    pts.layers.enable(REFLECT_LAYER);
-    pts.renderOrder = 5;
-    scene.add(pts);
-    return pts;
-  };
-  const headLights = mkLights(2.1, [1.35, 1.12, 0.82], 0.95);
-  const tailLights = mkLights(1.35, [1.5, 0.16, 0.08], 0.95);
-
-  const ENV: THREE.MeshStandardMaterial[] = [bodyMat];
-  let cinematic = true;
-
-  // Circle against a car's oriented box: the car body stops at the real car shape.
-  function obbHit(x: number, z: number, r: number, cx: number, cz: number, heading: number, hx: number, hz: number) {
-    const ca = Math.cos(heading);
-    const sa = Math.sin(heading);
-    const dx = x - cx;
-    const dz = z - cz;
-    const lx = dx * ca - dz * sa;
-    const lz = dx * sa + dz * ca;
-    const qx = Math.max(-hx, Math.min(hx, lx));
-    const qz = Math.max(-hz, Math.min(hz, lz));
-    const ddx = lx - qx;
-    const ddz = lz - qz;
-    const d2 = ddx * ddx + ddz * ddz;
-    if (d2 >= r * r) return null;
-    let nlx: number;
-    let nlz: number;
-    let pen: number;
-    if (d2 > 1e-8) {
-      const d = Math.sqrt(d2);
-      nlx = ddx / d;
-      nlz = ddz / d;
-      pen = r - d;
-    } else {
-      const px = hx - Math.abs(lx);
-      const pz = hz - Math.abs(lz);
-      if (px < pz) {
-        nlx = lx >= 0 ? 1 : -1;
-        nlz = 0;
-        pen = px + r;
-      } else {
-        nlx = 0;
-        nlz = lz >= 0 ? 1 : -1;
-        pen = pz + r;
-      }
-    }
-    return { nx: nlx * ca + nlz * sa, nz: -nlx * sa + nlz * ca, pen };
-  }
-
-  function hitCar(x: number, z: number, r: number) {
-    let best: { nx: number; nz: number; pen: number; index: number; id: number; speed: number } | null = null;
-    for (let i = 0; i < cars.length; i++) {
-      const c = cars[i]!;
-      const dx = x - c.x;
-      const dz = z - c.z;
-      if (Math.abs(dx) > 5 || Math.abs(dz) > 5) continue;
-      const h = obbHit(x, z, r, c.x, c.z, c.heading, 0.96, 2.2 * c.lScale);
-      if (h && (!best || h.pen > best.pen)) best = { nx: h.nx, nz: h.nz, pen: h.pen, index: i, id: c.id, speed: c.speed };
-    }
-    return best;
-  }
-
-  function hitParked(x: number, z: number, r: number) {
-    let best: { nx: number; nz: number; pen: number; index: number } | null = null;
-    for (let i = 0; i < parked.length; i++) {
-      const c = parked[i]!;
-      const dx = x - c.x;
-      const dz = z - c.z;
-      if (Math.abs(dx) > 5 || Math.abs(dz) > 5) continue;
-      const h = obbHit(x, z, r, c.x, c.z, c.heading, 0.96, 2.2 * c.lScale);
-      if (h && (!best || h.pen > best.pen)) best = { nx: h.nx, nz: h.nz, pen: h.pen, index: i };
-    }
-    return best;
-  }
-
-  function update(dt: number, _time: number, player: TrafficObstacle, playerOnRoad: boolean) {
-    const obstacles: TrafficObstacle[] = [];
-    for (const c of cars) obstacles.push({ x: c.x, z: c.z, speed: c.speed, heading: c.heading });
-    if (playerOnRoad) obstacles.push(player);
-    const nObs = obstacles.length;
-    const hp = headLights.geometry.getAttribute('position') as THREE.BufferAttribute;
-    const tp = tailLights.geometry.getAttribute('position') as THREE.BufferAttribute;
-
-    for (let i = 0; i < cars.length; i++) {
-      const c = cars[i]!;
-      let fx: number;
-      let fz: number;
-      if (c.hw) {
-        // ---- Expressway car: follows the curve in its lane, yields ahead, wraps at the ends ----
-        const dir = c.hwDir;
-        const across = dir * HW.lanes[c.hwLane]!;
-        c.slow = Math.max(0, c.slow - dt);
-        let desired = 17.5 + (c.id % 3) * 1.6;
-        if (c.slow > 0) desired = 0;
-        for (let j = 0; j < cars.length; j++) {
-          if (j === i) continue;
-          const o = cars[j]!;
-          if (!o.hw || o.hwDir !== dir) continue;
-          const ahead = (o.z - c.z) * dir;
-          const lat = Math.abs(o.x - hwX(o.z) - across);
-          if (ahead > 0.5 && ahead < 17 && lat < 2.2) desired = Math.min(desired, ahead < 8.5 ? 0 : (ahead - 7.5) * 3.0);
-        }
-        const pAcross = player.x - hwX(player.z);
-        const pAhead = (player.z - c.z) * dir;
-        if (Math.abs(pAcross - across) < 2.15 && pAhead > 0.5 && pAhead < 17) {
-          const sp = player.speed ?? 0;
-          desired = Math.min(desired, pAhead < 8.5 ? 0 : Math.max(sp * 0.85, (pAhead - 7.5) * 3.0));
-        }
-        c.speed = approachNum(c.speed, desired, (desired > c.speed ? 3.2 : 9.5) * dt);
-        c.z += dir * c.speed * dt;
-        // Wrap to the other end of the expressway, but never on top of the player.
-        if (dir < 0 && c.z < HW.z0 + 34) {
-          if (Math.abs(player.z - (HW.z1 - 70)) > 80) c.z = HW.z1 - 70;
-          else {
-            c.z = HW.z0 + 34;
-            c.speed = 0;
-          }
-        } else if (dir > 0 && c.z > HW.z1 - 12) {
-          if (Math.abs(player.z - (HW.z0 + 80)) > 80) c.z = HW.z0 + 80;
-          else {
-            c.z = HW.z1 - 12;
-            c.speed = 0;
-          }
-        }
-        c.x = hwX(c.z) + across;
-        c.heading = dir < 0 ? hwHeading(c.z) : hwHeading(c.z) + Math.PI;
-        fx = -Math.sin(c.heading);
-        fz = -Math.cos(c.heading);
-      } else {
-        c.slow = Math.max(0, c.slow - dt);
-        if (c.idx > c.path.length - 12) {
-          extendPath(c, rng, 2);
-          if (c.idx > 70) {
-            c.path.splice(0, 40);
-            c.idx -= 40;
-          }
-        }
-        let p = c.path[c.idx];
-        if (!p) {
-          extendPath(c, rng, 3);
-          p = c.path[c.idx];
-          if (!p) continue;
-        }
-        let dx = p.x - c.x;
-        let dz = p.z - c.z;
-        let dist = Math.hypot(dx, dz);
-        while (dist < 2.0 && c.idx < c.path.length - 1) {
-          c.idx++;
-          p = c.path[c.idx]!;
-          dx = p.x - c.x;
-          dz = p.z - c.z;
-          dist = Math.hypot(dx, dz);
-        }
-        const desiredHeading = Math.atan2(-dx, -dz);
-        const diff = wrapAngle(desiredHeading - c.heading);
-        c.heading = wrapAngle(c.heading + diff * Math.min(1, dt * 6.5));
-
-        // Speed: waypoint limit, slower in tight corners, then brake for whatever is ahead.
-        let desired = p.lim;
-        if (Math.abs(diff) > 0.45) desired *= 0.55;
-        if (c.slow > 0) desired = 0;
-        fx = -Math.sin(c.heading);
-        fz = -Math.cos(c.heading);
-        const rx = -fz;
-        const rz = fx;
-        for (let j = 0; j < nObs; j++) {
-          if (j === i) continue;
-          const o = obstacles[j]!;
-          const ox = o.x - c.x;
-          const oz = o.z - c.z;
-          const fd = ox * fx + oz * fz;
-          if (fd < 0.3 || fd > 14) continue;
-          const lat = Math.abs(ox * rx + oz * rz);
-          if (lat > (o.heading === undefined ? 2.1 : 1.85)) continue;
-          // Only follow traffic that points roughly the same way. Crossing traffic
-          // would otherwise freeze both cars at a junction in a mutual stand-off.
-          if (o.heading !== undefined && -fz * Math.sin(o.heading) - fx * Math.cos(o.heading) < 0.45) continue;
-          if (fd < 5.6) desired = Math.min(desired, 0);
-          else desired = Math.min(desired, Math.max(0, (fd - 5.2) * 2.2));
-          if (o.speed > 1 && fd > 5.6) desired = Math.min(desired, Math.max(3.0, o.speed * 0.92 + (fd - 5.6) * 0.8));
-        }
-        const accel = desired > c.speed ? 4.6 : 11;
-        c.speed = approachNum(c.speed, desired, accel * dt);
-        c.x += fx * c.speed * dt;
-        c.z += fz * c.speed * dt;
-      }
-
-      // Write the instance matrix and the light points.
-      dummy.position.set(c.x, 0, c.z);
-      dummy.rotation.set(0, c.heading, 0);
-      dummy.scale.set(1, c.hScale, c.lScale);
-      dummy.updateMatrix();
-      mesh.setMatrixAt(i, dummy.matrix);
-      hp.setXYZ(i, c.x + fx * 2.2, 0.68, c.z + fz * 2.2);
-      tp.setXYZ(i, c.x - fx * 2.2, 0.74, c.z - fz * 2.2);
-    }
-    mesh.instanceMatrix.needsUpdate = true;
-    hp.needsUpdate = true;
-    tp.needsUpdate = true;
-  }
-
-  // Initial matrices so that cars are in place before the first update tick.
-  cars.forEach((c, i) => {
-    dummy.position.set(c.x, 0, c.z);
-    dummy.rotation.set(0, c.heading, 0);
-    dummy.scale.set(1, c.hScale, c.lScale);
-    dummy.updateMatrix();
-    mesh.setMatrixAt(i, dummy.matrix);
-  });
-  mesh.instanceMatrix.needsUpdate = true;
-
-  const system: TrafficSystem = {
-    cars,
-    parked,
-    carCount: cars.length,
-    update,
-    hitCar,
-    hitParked,
-    pathOf(index: number) {
-      const c = cars[Math.max(0, Math.min(cars.length - 1, index))]!;
-      return {
-        idx: c.idx, len: c.path.length, x: +c.x.toFixed(2), z: +c.z.toFixed(2), heading: +c.heading.toFixed(3),
-        next: c.path.slice(c.idx, c.idx + 10).map((p) => ({ x: +p.x.toFixed(1), z: +p.z.toFixed(1), lim: p.lim })),
-        end: { axis: c.endAxis, dir: c.endDir, lane: c.endLane, road: c.endRoad.id },
-      };
-    },
-    applyEnvMap(env: THREE.Texture) {
-      for (const m of ENV) {
-        m.envMap = env;
-        m.needsUpdate = true;
-      }
-    },
-    setCinematic(on: boolean) {
-      cinematic = on;
-      void cinematic;
-    },
-    setVisible(on: boolean) {
-      mesh.visible = on;
-      headLights.visible = on;
-      tailLights.visible = on;
-    },
-    maskedGlow: headLights,
-    lights: { head: headLights, tail: tailLights },
-    debug() {
-      return cars.map((c) => ({ x: +c.x.toFixed(2), z: +c.z.toFixed(2), speed: +c.speed.toFixed(2), heading: +c.heading.toFixed(3) }));
-    },
-  };
-  return system;
+  return r.axis === 'z' ? [(r.road as VRoad).z0, (r.road as VRoad).z1] : [(r.road as HRoad).x0, (r.road as HRoad).x1];
 }
+
+function makeTrafficCar(id: number, rng: () => number, color: RGB, shape: number): TrafficCar {
+  const roads = allRoads();
+  for (let attempt = 0; attempt < 30; attempt++) {
+    const r = roads[Math.floor(rng() * roads.length)]!;
+    const lanes = r.road.lanes;
+    const lane = Math.floor(rng() * lanes.length);
+    const dir = (rng() < 0.5 ? 1 : -1) as 1 | -1;
+    const [lo, hi] = roadRange(r);
+    // Keep spawns on the part of the road that lies between junctions.
+    const crossings = crossingsFor(r.road, r.axis);
+    const posList = crossings.map((c) => c.pos).sort((a, b) => a - b);
+    if (posList.length < 2) continue;
+    const seg = Math.floor(rng() * (posList.length - 1));
+    const a = posList[seg]!;
+    const b = posList[seg + 1]!;
+    const along = a + (b - a) * (0.15 + rng() * 0.7);
+    if (along < lo + 6 || along > hi - 6) continue;
+    // Keep the first stretch of Neon Ave clear for the player start and title shot,
+    // and keep spawns on the avenue inside the traffic network (between the ring roads).
+    if (r.road === VROADS[2] && along > -72 && along < 44) continue;
+    if (r.road === VROADS[2] && (along < -345 || along > 30)) continue;
+    // Leave room to reach the next junction before the first turn decision.
+    const nextAhead = crossings
+      .map((c) => c.pos)
+      .filter((p) => (p - along) * dir > 0)
+      .sort((p, q) => (p - q) * dir)[0];
+    if (nextAhead === undefined || (nextAhead - along) * dir < 15) continue;
+    const across = laneAcross(r.axis, dir, lanes[lane]!);
+    const p = worldPoint(r.road, r.axis, along, across);
+    const hf = SHAPE_HALF[CAR_SHAPES[shape]!]!;
+    const ls = 0.92 + rng() * 0.16;
+    const car: TrafficCar = {
+      id,
+      path: [],
+      idx: 0,
+      x: p.x,
+      z: p.z,
+      heading: r.axis === 'z' ? (dir < 0 ? 0 : Math.PI) : dir > 0 ? -Math.PI / 2 : Math.PI / 2,
+      speed: TRAFFIC_SPEED[r.road.kind] * 0.6,
+      slow: 0,
+      color,
+      hScale: 0.92 + rng() * 0.22,
+      lScale: ls,
+      shape, hx: hf[0], hz: hf[1] * ls, slot: 0, brake: 0, ind: 0,
+      endRoad: r.road,
+      endAxis: r.axis,
+      endDir: dir,
+      endLane: lane,
+      endAlong: along,
+      hw: false,
+      hwDir: -1,
+      hwLane: 0,
+    };
+    appendStraight(car.path, r.road, r.axis, along, along + dir * 8, dir, across, TRAFFIC_SPEED[r.road.kind], false);
+    car.endAlong = along + dir * 8;
+    extendPath(car, rng, 7);
+    if (car.path.length > 3) return car;
+  }
+  // Fallback: a car on the avenue heading south.
+  const v = VROADS[2]!;
+  const hf = SHAPE_HALF[CAR_SHAPES[shape]!]!;
+  const car: TrafficCar = {
+    id, path: [], idx: 0, x: v.pos - 2.15, z: -40, heading: 0, speed: 8, slow: 0, color,
+    hScale: 1, lScale: 1, shape, hx: hf[0], hz: hf[1], slot: 0, brake: 0, ind: 0, endRoad: v, endAxis: 'z', endDir: -1, endLane: 0, endAlong: -40, hw: false, hwDir: -1, hwLane: 0,
+  };
+  extendPath(car, rng, 7);
+  return car;
+}
+
+function makeHwCar(id: number, rng: () => number, color: RGB, shape: number): TrafficCar {
+  const v = VROADS[2]!;
+  const dir = (rng() < 0.5 ? -1 : 1) as 1 | -1;
+  const lane = Math.floor(rng() * HW.lanes.length);
+  const z = HW.z0 + 140 + rng() * (HW.z1 - HW.z0 - 260);
+  const across = laneAcross('z', dir, HW.lanes[lane]!);
+  const hf = SHAPE_HALF[CAR_SHAPES[shape]!]!;
+  const ls = 0.94 + rng() * 0.14;
+  return {
+    id,
+    path: [],
+    idx: 0,
+    x: hwX(z) + across,
+    z,
+    heading: dir < 0 ? hwHeading(z) : hwHeading(z) + Math.PI,
+    speed: 16,
+    slow: 0,
+    color,
+    hScale: 0.94 + rng() * 0.2,
+    lScale: ls,
+    shape, hx: hf[0], hz: hf[1] * ls, slot: 0, brake: 0, ind: 0,
+    endRoad: v,
+    endAxis: 'z',
+    endDir: dir,
+    endLane: lane,
+    endAlong: z,
+    hw: true,
+    hwDir: dir,
+    hwLane: lane,
+  };
+}
+
+export function createTraffic(
+  scene: THREE.Scene,
+  tex: GameTextures,
+  opts: { count: number; parked: number; seed?: number; hwCars?: number; hwParked?: number },
+): TrafficSystem {
+  let seed = (opts.seed ?? 99) >>> 0;
+  const rng = () => {
+    seed |= 0;
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+
+  const cars: TrafficCar[] = [];
+  for (let i = 0; i < opts.count; i++) cars.push(makeTrafficCar(i, rng, CAR_COLORS[i % CAR_COLORS.length]!, Math.floor(rng() * CAR_SHAPES.length)));
+  // Expressway traffic: a few cars in each direction that follow the bends.
+  const hwCount = opts.hwCars ?? (opts.count > 16 ? 6 : 4);
+  for (let i = 0; i < hwCount; i++) {
+    cars.push(makeHwCar(cars.length, rng, CAR_COLORS[(i + 3) % CAR_COLORS.length]!, Math.floor(rng() * CAR_SHAPES.length)));
+  }
+
+  /* ---------------- Parked cars along the kerbs of cross streets and the ring ---------------- */
+  const parked: ParkedCar[] = [];
+  const tryPark = (x: number, z: number, heading: number) => {
+    for (const p of parked) if (Math.hypot(p.x - x, p.z - z) < 9) return false;
+    const shape = Math.floor(rng() * CAR_SHAPES.length);
+    const lScale = 0.94 + rng() * 0.12;
+    const hf = SHAPE_HALF[CAR_SHAPES[shape]!]!;
+    parked.push({ x, z, heading, color: CAR_COLORS[Math.floor(rng() * CAR_COLORS.length)]!, hScale: 0.92 + rng() * 0.2, lScale, shape, hx: hf[0], hz: hf[1] * lScale, slot: 0 });
+    return true;
+  };
+  for (let guard = 0; guard < 300 && parked.length < opts.parked; guard++) {
+    const useRing = rng() < 0.35;
+    const r: { road: AnyRoad; axis: 'z' | 'x' } = useRing
+      ? rng() < 0.5
+        ? { road: VROADS[rng() < 0.5 ? 0 : 4]!, axis: 'z' }
+        : { road: HROADS[rng() < 0.5 ? 0 : 6]!, axis: 'x' }
+      : { road: HROADS[[1, 3, 5][Math.floor(rng() * 3)]!]!, axis: 'x' };
+    const [lo, hi] = roadRange(r);
+    const along = lo + 12 + rng() * (hi - lo - 24);
+    // Keep clear of junctions.
+    const crossings = crossingsFor(r.road, r.axis);
+    if (crossings.some((c) => Math.abs(c.pos - along) < c.half + 7)) continue;
+    const side = rng() < 0.5 ? 1 : -1;
+    const across = side * (r.road.half - (useRing ? 1.6 : 0.95));
+    const p = worldPoint(r.road, r.axis, along, across);
+    // Left-hand traffic: the kerb on the negative side carries traffic moving in the positive direction.
+    let heading: number;
+    if (r.axis === 'x') heading = across < 0 ? -Math.PI / 2 : Math.PI / 2;
+    else heading = across < 0 ? 0 : Math.PI;
+    tryPark(p.x, p.z, heading);
+  }
+  // Parked cars along the expressway shoulders.
+  const hwParked = opts.hwParked ?? (opts.parked > 12 ? 10 : 6);
+  for (let guard = 0, placed = 0; guard < 240 && placed < hwParked; guard++) {
+    const z = HW.z0 + 90 + rng() * (HW.z1 - HW.z0 - 170);
+    if (OVERPASSES.some((o) => Math.abs(o.z - z) < 18)) continue;
+    const side = rng() < 0.5 ? -1 : 1;
+    const across = side * (HW.half - 1.25);
+    const x = hwX(z) + across;
+    if (parked.some((p) => Math.hypot(p.x - x, p.z - z) < 12)) continue;
+    const yaw = hwHeading(z);
+    const shape = Math.floor(rng() * CAR_SHAPES.length);
+    const lScale = 0.94 + rng() * 0.12;
+    const hf = SHAPE_HALF[CAR_SHAPES[shape]!]!;
+    parked.push({
+      x,
+      z,
+      heading: across < 0 ? yaw : yaw + Math.PI,
+      color: CAR_COLORS[Math.floor(rng() * CAR_COLORS.length)]!,
+      hScale: 0.92 + rng() * 0.2,
+      lScale, shape, hx: hf[0], hz: hf[1] * lScale, slot: 0,
+    });
+    placed++;
+  }
+
+  /* ---------------- Five car shapes, each one instanced mesh with two material groups ---------------- */
+  const paintMat = new THREE.MeshStandardMaterial({ vertexColors: true, color: 0xffffff, roughness: 0.36, metalness: 0.5, envMapIntensity: 1.0 });
+  const detailMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.55, envMapIntensity: 1.1 });
+  const shapeCount = CAR_SHAPES.map((_, k) => cars.reduce((n, c) => n + (c.shape === k ? 1 : 0), 0) + parked.reduce((n, p) => n + (p.shape === k ? 1 : 0), 0));
+  const shapeMeshes: THREE.InstancedMesh[] = [];
+  const dummy = new THREE.Object3D();
+  const tmpColor = new THREE.Color();
+  for (let k = 0; k < CAR_SHAPES.length; k++) {
+    const m = new THREE.InstancedMesh(makeCarGeometry(CAR_SHAPES[k]!), [paintMat, detailMat], Math.max(1, shapeCount[k]!));
+    m.name = `traffic-${CAR_SHAPES[k]}`;
+    m.count = shapeCount[k]!;
+    m.frustumCulled = false;
+    m.layers.enable(REFLECT_LAYER);
+    m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    shapeMeshes.push(m);
+    scene.add(m);
+  }
+  const slotFill: number[] = new Array(CAR_SHAPES.length).fill(0);
+  cars.forEach((c) => {
+    c.slot = slotFill[c.shape]!++;
+    tmpColor.setRGB(c.color[0], c.color[1], c.color[2]);
+    shapeMeshes[c.shape]!.setColorAt(c.slot, tmpColor);
+  });
+  parked.forEach((p) => {
+    p.slot = slotFill[p.shape]!++;
+    tmpColor.setRGB(p.color[0], p.color[1], p.color[2]);
+    shapeMeshes[p.shape]!.setColorAt(p.slot, tmpColor);
+  });

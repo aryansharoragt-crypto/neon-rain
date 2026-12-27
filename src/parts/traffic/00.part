@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { REFLECT_LAYER } from './config';
 import {
   crosses,
@@ -16,243 +17,167 @@ import { OVERPASSES } from './street';
 import type { GameTextures } from './textures';
 
 /* ------------------------------------------------------------------ */
-/* Shared low-poly night car geometry (one draw call for all of them)  */
+/* Night car geometry: five real car shapes, two material groups each. */
+/* Group 0 = paint (vertex colour white, tinted per car). Group 1 =   */
+/* glass, tyres, rims, trim and lamp lenses. Forward is -Z.            */
 /* ------------------------------------------------------------------ */
 
 type RGB = [number, number, number];
 
-export function makeCarGeometry(): THREE.BufferGeometry {
-  const pos: number[] = [];
-  const nor: number[] = [];
-  const col: number[] = [];
-  const idx: number[] = [];
-  const faces: { n: RGB; v: [number, number, number][] }[] = [
-    { n: [0, 0, 1], v: [[-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]] },
-    { n: [0, 0, -1], v: [[1, -1, -1], [-1, -1, -1], [-1, 1, -1], [1, 1, -1]] },
-    { n: [1, 0, 0], v: [[1, -1, 1], [1, -1, -1], [1, 1, -1], [1, 1, 1]] },
-    { n: [-1, 0, 0], v: [[-1, -1, -1], [-1, -1, 1], [-1, 1, 1], [-1, 1, -1]] },
-    { n: [0, 1, 0], v: [[-1, 1, 1], [1, 1, 1], [1, 1, -1], [-1, 1, -1]] },
-    { n: [0, -1, 0], v: [[-1, -1, -1], [1, -1, -1], [1, -1, 1], [-1, -1, 1]] },
-  ];
-  const box = (cx: number, cy: number, cz: number, sx: number, sy: number, sz: number, c: RGB) => {
-    for (const f of faces) {
-      const base = pos.length / 3;
-      for (const v of f.v) {
-        pos.push(cx + (v[0] * sx) / 2, cy + (v[1] * sy) / 2, cz + (v[2] * sz) / 2);
-        nor.push(f.n[0], f.n[1], f.n[2]);
-        col.push(c[0], c[1], c[2]);
-      }
-      idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
-    }
-  };
-  const body: RGB = [1, 1, 1];
-  const glass: RGB = [0.05, 0.065, 0.095];
-  const dark: RGB = [0.022, 0.024, 0.03];
-  const trim: RGB = [0.08, 0.085, 0.1];
-  // Lower body, cabin, roof, bumpers and wheels. Forward is -Z.
-  box(0, 0.56, 0, 1.86, 0.52, 4.3, body);
-  box(0, 0.9, -1.25, 1.8, 0.2, 1.75, body);
-  box(0, 1.03, 0.18, 1.62, 0.46, 2.2, glass);
-  box(0, 1.285, 0.18, 1.52, 0.08, 1.95, body);
-  box(0, 0.36, -2.17, 1.9, 0.26, 0.16, trim);
-  box(0, 0.36, 2.17, 1.9, 0.26, 0.16, trim);
-  for (const sx of [-0.87, 0.87]) {
-    for (const sz of [-1.36, 1.36]) box(sx, 0.31, sz, 0.23, 0.62, 0.68, dark);
-  }
-  // Headlight and tail-light bars on the body itself (tiny bright faces).
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  g.setIndex(idx);
-  return g;
+export type CarShape = 'sedan' | 'hatch' | 'van' | 'coupe' | 'pickup';
+export const CAR_SHAPES: CarShape[] = ['sedan', 'hatch', 'van', 'coupe', 'pickup'];
+
+interface ShapeSpec {
+  len: number;
+  wid: number;
+  belt: number; // top of the lower body
+  hood: number; // nose to windscreen base
+  cabin: number; // windscreen base to cabin rear
+  roof: number; // roof height
+  tailSlope: number; // rear window run (m)
+  rear: 'trunk' | 'hatch' | 'van' | 'bed';
+  tireR: number;
+  tireW: number;
+  axleF: number;
+  axleR: number;
 }
 
-/* ------------------------------------------------------------------ */
-/* Traffic AI                                                          */
-/* ------------------------------------------------------------------ */
-
-interface PathPoint {
-  x: number;
-  z: number;
-  lim: number;
-}
-
-type AnyRoad = VRoad | HRoad;
-
-interface TrafficCar {
-  id: number;
-  path: PathPoint[];
-  idx: number;
-  x: number;
-  z: number;
-  heading: number;
-  speed: number;
-  slow: number;
-  color: RGB;
-  hScale: number;
-  lScale: number;
-  // State at the end of the generated path.
-  endRoad: AnyRoad;
-  endAxis: 'z' | 'x';
-  endDir: 1 | -1;
-  endLane: number;
-  endAlong: number;
-  // Expressway cars drive the curved highway on their own simple lane logic.
-  hw: boolean;
-  hwDir: 1 | -1;
-  hwLane: number;
-}
-
-export interface ParkedCar {
-  x: number;
-  z: number;
-  heading: number;
-  color: RGB;
-  hScale: number;
-  lScale: number;
-}
-
-export interface TrafficObstacle {
-  x: number;
-  z: number;
-  speed: number;
-  /** Other traffic sets this; the player leaves it out so cars always yield to the player. */
-  heading?: number;
-}
-
-export interface TrafficSystem {
-  cars: TrafficCar[];
-  parked: ParkedCar[];
-  carCount: number;
-  update(dt: number, time: number, player: TrafficObstacle, playerOnRoad: boolean): void;
-  /** Nearest traffic car overlapping a circle at x,z. */
-  hitCar(x: number, z: number, r: number): { nx: number; nz: number; pen: number; index: number; id: number; speed: number } | null;
-  hitParked(x: number, z: number, r: number): { nx: number; nz: number; pen: number; index: number } | null;
-  pathOf(index: number): { idx: number; len: number; x: number; z: number; heading: number; next: { x: number; z: number; lim: number }[]; end: { axis: string; dir: number; lane: number; road: string } };
-  applyEnvMap(env: THREE.Texture): void;
-  setCinematic(on: boolean): void;
-  setVisible(on: boolean): void;
-  maskedGlow: THREE.Points;
-  lights: { head: THREE.Points; tail: THREE.Points };
-  debug(): { x: number; z: number; speed: number; heading: number }[];
-}
-
-const CAR_COLORS: RGB[] = [
-  [0.82, 0.84, 0.88],
-  [0.42, 0.46, 0.52],
-  [0.1, 0.14, 0.3],
-  [0.95, 0.72, 0.12],
-  [0.4, 0.06, 0.07],
-  [0.06, 0.065, 0.075],
-  [0.08, 0.3, 0.32],
-  [0.7, 0.72, 0.76],
-];
-
-const wrapAngle = (a: number) => {
-  while (a > Math.PI) a -= Math.PI * 2;
-  while (a < -Math.PI) a += Math.PI * 2;
-  return a;
+const SHAPE_SPEC: Record<CarShape, ShapeSpec> = {
+  sedan: { len: 4.56, wid: 1.82, belt: 0.9, hood: 1.24, cabin: 1.72, roof: 1.44, tailSlope: 0.62, rear: 'trunk', tireR: 0.32, tireW: 0.22, axleF: 1.38, axleR: 1.36 },
+  hatch: { len: 4.04, wid: 1.78, belt: 0.92, hood: 1.06, cabin: 2.0, roof: 1.5, tailSlope: 0.3, rear: 'hatch', tireR: 0.31, tireW: 0.21, axleF: 1.2, axleR: 1.24 },
+  van: { len: 5.05, wid: 1.98, belt: 1.08, hood: 0.9, cabin: 3.72, roof: 2.02, tailSlope: 0.1, rear: 'van', tireR: 0.36, tireW: 0.25, axleF: 1.62, axleR: 1.62 },
+  coupe: { len: 4.42, wid: 1.9, belt: 0.86, hood: 1.32, cabin: 1.6, roof: 1.28, tailSlope: 0.78, rear: 'trunk', tireR: 0.33, tireW: 0.27, axleF: 1.32, axleR: 1.34 },
+  pickup: { len: 5.25, wid: 1.97, belt: 1.04, hood: 1.22, cabin: 1.56, roof: 1.86, tailSlope: 0.12, rear: 'bed', tireR: 0.38, tireW: 0.27, axleF: 1.68, axleR: 1.66 },
 };
-const approachNum = (v: number, t: number, s: number) => (v < t ? Math.min(t, v + s) : Math.max(t, v - s));
 
-function crossingsFor(road: AnyRoad, axis: 'z' | 'x'): { pos: number; half: number; road: AnyRoad; axis: 'z' | 'x' }[] {
-  if (axis === 'z') {
-    return HROADS.filter((h) => crosses(road as VRoad, h)).map((h) => ({ pos: h.pos, half: h.half, road: h as AnyRoad, axis: 'x' as const }));
+/** Half width and half length per shape, used for collision and the road light pools. */
+export const SHAPE_HALF: Record<CarShape, [number, number]> = {
+  sedan: [SHAPE_SPEC.sedan.wid / 2, SHAPE_SPEC.sedan.len / 2],
+  hatch: [SHAPE_SPEC.hatch.wid / 2, SHAPE_SPEC.hatch.len / 2],
+  van: [SHAPE_SPEC.van.wid / 2, SHAPE_SPEC.van.len / 2],
+  coupe: [SHAPE_SPEC.coupe.wid / 2, SHAPE_SPEC.coupe.len / 2],
+  pickup: [SHAPE_SPEC.pickup.wid / 2, SHAPE_SPEC.pickup.len / 2],
+};
+
+interface Acc {
+  pos: number[];
+  nor: number[];
+  col: number[];
+  idx: number[];
+}
+const newAcc = (): Acc => ({ pos: [], nor: [], col: [], idx: [] });
+const _q = new THREE.Quaternion();
+const _e = new THREE.Euler();
+const _v = new THREE.Vector3();
+
+/** Append one primitive, turned and moved into place, with a flat vertex colour. */
+function pushGeo(acc: Acc, src: THREE.BufferGeometry, c: RGB, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0) {
+  const p = src.getAttribute('position');
+  const n = src.getAttribute('normal');
+  _e.set(rx, ry, rz);
+  _q.setFromEuler(_e);
+  const base = acc.pos.length / 3;
+  for (let i = 0; i < p.count; i++) {
+    _v.set(p.getX(i), p.getY(i), p.getZ(i)).applyQuaternion(_q);
+    acc.pos.push(_v.x + x, _v.y + y, _v.z + z);
+    _v.set(n.getX(i), n.getY(i), n.getZ(i)).applyQuaternion(_q);
+    acc.nor.push(_v.x, _v.y, _v.z);
+    acc.col.push(c[0], c[1], c[2]);
   }
-  return VROADS.filter((v) => crosses(v, road as HRoad)).map((v) => ({ pos: v.pos, half: v.half, road: v as AnyRoad, axis: 'z' as const }));
-}
-
-function laneAcross(axis: 'z' | 'x', dir: number, off: number) {
-  return axis === 'z' ? dir * off : -dir * off;
-}
-
-function worldPoint(road: AnyRoad, axis: 'z' | 'x', along: number, across: number): { x: number; z: number } {
-  return axis === 'z' ? { x: road.pos + across, z: along } : { x: along, z: road.pos + across };
-}
-
-// Traffic only uses the street network between junctions. The avenue stubs
-// beyond the ring road are dead ends for the player, not part of the AI graph.
-function trafficEnds(v: VRoad): [number, number] {
-  return v.id === 'main' ? [-360, 40] : [v.z0, v.z1];
-}
-
-function canTravel(road: AnyRoad, axis: 'z' | 'x', nodePos: number, dir: number): boolean {
-  if (axis === 'z') {
-    const [lo, hi] = trafficEnds(road as VRoad);
-    return dir > 0 ? hi > nodePos + 3 : lo < nodePos - 3;
+  if (src.index) {
+    for (let i = 0; i < src.index.count; i++) acc.idx.push(base + src.index.getX(i));
+  } else {
+    for (let i = 0; i < p.count; i++) acc.idx.push(base + i);
   }
-  const h = road as HRoad;
-  return dir > 0 ? h.x1 > nodePos + 3 : h.x0 < nodePos - 3;
+  src.dispose();
 }
 
-function extendPath(car: TrafficCar, rng: () => number, nodes: number) {
-  let { endRoad: road, endAxis: axis, endDir: dir, endLane: lane, endAlong: along } = car;
-  let guard = 0;
-  while (nodes > 0 && guard++ < 8) {
-    const crossings = crossingsFor(road, axis);
-    // Next crossing in the direction of travel.
-    let next: { pos: number; half: number; road: AnyRoad; axis: 'z' | 'x' } | null = null;
-    for (const c of crossings) {
-      const ahead = (c.pos - along) * dir;
-      if (ahead > 0.6 && (!next || (c.pos - next.pos) * dir < 0)) next = c;
+const rb = (w: number, h: number, d: number, r: number) => new RoundedBoxGeometry(w, h, d, 1, Math.max(0.012, Math.min(r, w * 0.45, h * 0.45, d * 0.45)));
+
+export function makeCarGeometry(kind: CarShape = 'sedan'): THREE.BufferGeometry {
+  const sp = SHAPE_SPEC[kind];
+  const paint = newAcc();
+  const detail = newAcc();
+  const BODY: RGB = [1, 1, 1];
+  const GLASS: RGB = [0.035, 0.05, 0.075];
+  const TYRE: RGB = [0.012, 0.012, 0.014];
+  const RIM: RGB = [0.5, 0.52, 0.56];
+  const TRIM: RGB = [0.028, 0.03, 0.038];
+  const LENS_F: RGB = [0.62, 0.58, 0.48];
+  const LENS_R: RGB = [0.5, 0.035, 0.025];
+  const L = sp.len, W = sp.wid, belt = sp.belt, roof = sp.roof;
+  const zNose = -L / 2, zTail = L / 2;
+
+  // Lower body and dark sill.
+  pushGeo(paint, rb(W, belt - 0.3, L - 0.06, 0.14), BODY, 0, (belt + 0.3) / 2, 0);
+  pushGeo(detail, rb(W + 0.02, 0.12, L * 0.6, 0.04), TRIM, 0, 0.33, 0);
+  // Bumpers and grille.
+  pushGeo(detail, rb(W - 0.04, 0.3, 0.32, 0.12), TRIM, 0, 0.5, zNose + 0.1);
+  pushGeo(detail, rb(W - 0.1, 0.26, 0.3, 0.1), TRIM, 0, 0.52, zTail - 0.1);
+  pushGeo(detail, rb(W * 0.44, 0.16, 0.06, 0.02), TRIM, 0, belt - 0.26, zNose - 0.005);
+  // Hood.
+  const zCab0 = zNose + sp.hood;
+  const hoodLen = sp.hood - 0.14;
+  pushGeo(paint, rb(W - 0.14, 0.11, hoodLen, 0.07), BODY, 0, belt + 0.015, zNose + 0.14 + hoodLen / 2);
+  // Cabin: glass house, roof, windscreen, rear window, pillars, mirrors.
+  const zCab1 = sp.rear === 'van' ? zTail - 0.16 : zCab0 + sp.cabin;
+  const cabLen = zCab1 - zCab0;
+  const zc = (zCab0 + zCab1) / 2;
+  const rise = roof - belt - 0.06;
+  pushGeo(detail, rb(W - 0.26, rise - 0.02, cabLen - 0.34, 0.1), GLASS, 0, belt + 0.06 + rise / 2, zc);
+  pushGeo(paint, rb(W - 0.32, 0.075, cabLen - 0.52, 0.04), BODY, 0, roof, zc);
+  const wsRun = Math.min(0.66, (roof - belt) * 1.15);
+  const wsAng = Math.atan2(wsRun, roof - belt - 0.04);
+  const wsLen = Math.hypot(wsRun, roof - belt - 0.04) + 0.1;
+  const wsY = belt + 0.04 + (roof - belt - 0.04) / 2;
+  const wsZ = zCab0 + 0.24 + wsRun / 2;
+  pushGeo(detail, rb(W - 0.34, 0.05, wsLen, 0.025), GLASS, 0, wsY, wsZ, wsAng);
+  const rwRun = sp.tailSlope;
+  const rwAng = -Math.atan2(rwRun, roof - belt - 0.04);
+  const rwLen = Math.hypot(rwRun, roof - belt - 0.04) + 0.08;
+  const rwZ = zCab1 - 0.16 - rwRun / 2;
+  pushGeo(detail, rb(W - 0.34, 0.05, rwLen, 0.025), GLASS, 0, wsY, rwZ, rwAng);
+  for (const sx of [-1, 1]) {
+    pushGeo(paint, rb(0.085, 0.075, wsLen, 0.025), BODY, sx * (W / 2 - 0.2), wsY, wsZ, wsAng);
+    pushGeo(paint, rb(0.09, 0.075, rwLen, 0.025), BODY, sx * (W / 2 - 0.21), wsY, rwZ, rwAng);
+    pushGeo(detail, rb(0.04, rise - 0.06, 0.13, 0.02), TRIM, sx * (W / 2 - 0.13), belt + 0.06 + rise / 2, zc + 0.1);
+    pushGeo(paint, rb(0.2, 0.1, 0.13, 0.04), BODY, sx * (W / 2 + 0.09), belt + 0.15, zCab0 + 0.42);
+  }
+  // Rear deck, hatch lip or pickup bed.
+  if (sp.rear === 'trunk') {
+    const tl = zTail - 0.1 - zCab1;
+    pushGeo(paint, rb(W - 0.1, 0.13, tl + 0.1, 0.07), BODY, 0, belt + 0.02, zCab1 + tl / 2);
+  } else if (sp.rear === 'hatch') {
+    pushGeo(paint, rb(W - 0.3, 0.06, 0.3, 0.03), BODY, 0, roof - 0.03, zCab1 + 0.04);
+    pushGeo(paint, rb(W - 0.06, 0.16, 0.22, 0.06), BODY, 0, belt + 0.02, zTail - 0.18);
+  } else if (sp.rear === 'bed') {
+    const bl = zTail - 0.1 - zCab1;
+    const bz = zCab1 + bl / 2;
+    for (const sx of [-1, 1]) pushGeo(paint, rb(0.1, 0.34, bl, 0.04), BODY, sx * (W / 2 - 0.07), belt + 0.1, bz);
+    pushGeo(paint, rb(W - 0.1, 0.34, 0.1, 0.04), BODY, 0, belt + 0.1, zTail - 0.07);
+    pushGeo(paint, rb(W - 0.1, 0.34, 0.08, 0.04), BODY, 0, belt + 0.1, zCab1 + 0.05);
+    pushGeo(detail, rb(W - 0.24, 0.06, bl - 0.1, 0.02), TRIM, 0, belt - 0.02, bz);
+  }
+  // Wheels: tyre and alloy rim, sticking out slightly from the body.
+  for (const sx of [-1, 1]) {
+    for (const sz of [-sp.axleF, sp.axleR]) {
+      const wx = sx * (W / 2 - sp.tireW / 2 + 0.02);
+      pushGeo(detail, new THREE.CylinderGeometry(sp.tireR, sp.tireR, sp.tireW, 18, 1), TYRE, wx, sp.tireR, sz, 0, 0, Math.PI / 2);
+      pushGeo(detail, new THREE.CylinderGeometry(sp.tireR * 0.62, sp.tireR * 0.62, sp.tireW + 0.02, 14, 1), RIM, wx, sp.tireR, sz, 0, 0, Math.PI / 2);
     }
-    if (!next && crossings.length) {
-      // Past the last node: nothing more to do on this road.
-      const last = crossings.reduce((a, b) => (Math.abs(b.pos - along) < Math.abs(a.pos - along) ? b : a));
-      next = last;
-    }
-    if (!next) break;
-    const nPos = next.pos;
-    const nRoad = next.road;
-    const nAxis = next.axis;
-    const crossHalf = next.half;
+  }
+  // Lamp lenses: headlights front, tail lights rear.
+  for (const sx of [-1, 1]) {
+    pushGeo(detail, rb(0.36, 0.1, 0.09, 0.035), LENS_F, sx * (W / 2 - 0.3), belt - 0.13, zNose + 0.02);
+    pushGeo(detail, rb(0.42, 0.11, 0.08, 0.035), LENS_R, sx * (W / 2 - 0.31), belt - 0.07, zTail - 0.01);
+  }
 
-    // Options at this node: straight, left, right.
-    const straightOk = canTravel(road, axis, nPos, dir);
-    const leftDir = (axis === 'z' ? dir : -dir) as 1 | -1;
-    const rightDir = -leftDir as 1 | -1;
-    // On the crossing road this junction sits at the incoming road's position.
-    const outNode = road.pos;
-    const leftOk = canTravel(nRoad, nAxis, outNode, leftDir);
-    const rightOk = canTravel(nRoad, nAxis, outNode, rightDir);
-
-    // If we are already beyond the node (only possible on a fresh road), skip ahead.
-    if ((along - nPos) * dir > -0.6) {
-      if (straightOk) {
-        along = nPos + dir * (crossHalf + 1.0);
-        continue;
-      }
-    }
-
-    const options: ('s' | 'l' | 'r')[] = [];
-    if (straightOk) options.push('s', 's', 's', 's', 's');
-    if (leftOk) options.push('l', 'l');
-    if (rightOk) options.push('r', 'r');
-    if (!options.length) break;
-    const pick = options[Math.floor(rng() * options.length)]!;
-
-    const lim = TRAFFIC_SPEED[road.kind];
-    if (pick === 's') {
-      // Straight through: lane points up to the next node approach.
-      const target = nPos - dir * (crossHalf + 2.2);
-      appendStraight(car.path, road, axis, along, target, dir, laneAcross(axis, dir, road.lanes[lane]!), lim, true);
-      along = target;
-      nodes--;
-      continue;
-    }
-
-    // Turn onto the crossing road.
-    const ndir = (pick === 'l' ? leftDir : rightDir) as 1 | -1;
-    const newLane = nRoad.lanes.length > 1 ? (rng() < 0.7 ? 0 : 1) : 0;
-    const aIn = laneAcross(axis, dir, road.lanes[lane]!);
-    const aOut = laneAcross(nAxis, ndir, nRoad.lanes[newLane]!);
-    // Incoming stop point and outgoing start point, both just outside the junction box.
-    // Along the incoming road the node sits at the crossing road's position (nPos).
-    // Along the outgoing road it sits at the incoming road's own position (road.pos).
-    const inAlong = nPos - dir * (crossHalf + 0.35);
-    appendStraight(car.path, road, axis, along, inAlong, dir, aIn, lim, true);
-    const A = worldPoint(road, axis, inAlong, aIn);
-    const outAlongStart = road.pos + ndir * (road.half + 0.35);
-    const B = worldPoint(nRoad, nAxis, outAlongStart, aOut);
-    const C = axis === 'z' ? { x: road.pos + aIn, z: nRoad.pos + aOut } : { x: nRoad.pos + aOut, z: road.pos + aIn };
+  const g = new THREE.BufferGeometry();
+  const pCount = paint.pos.length / 3;
+  g.setAttribute('position', new THREE.Float32BufferAttribute(paint.pos.concat(detail.pos), 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(paint.nor.concat(detail.nor), 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(paint.col.concat(detail.col), 3));
+  g.setIndex(paint.idx.concat(detail.idx.map((i) => i + pCount)));
+  g.addGroup(0, paint.idx.length, 0);
+  g.addGroup(paint.idx.length, detail.idx.length, 1);
+  g.computeBoundingSphere();
