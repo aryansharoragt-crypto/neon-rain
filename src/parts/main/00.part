@@ -27,10 +27,13 @@ import {
 import { BUILDING_BOXES } from './plan';
 import { POLES, RAIL_BOXES } from './street';
 import { loadGameTextures } from './textures';
+import { recolorSigns } from './recolor';
 import { buildCity, type City } from './city';
 import { createCar, type CarVisual } from './car';
+import { attachCarLights } from './carlights';
 import { createTraffic, type TrafficSystem } from './traffic';
-import { createPolice, type PoliceSystem } from './police';
+import { createPolice as createBasePolice, type PoliceSystem } from './police';
+import { createNeonPolice as createPolice } from './police2';
 import { createRenderPipeline, setRainSpeed, type RenderPipeline } from './render';
 import { GameAudio } from './audio';
 import { MAX_VOL_LIGHTS } from './shaders';
@@ -266,6 +269,7 @@ async function boot() {
   renderer.setSize(window.innerWidth, window.innerHeight, false);
 
   const tex = await loadGameTextures(renderer, (p, label) => setProgress(p, label));
+  recolorSigns(tex);
 
   setProgress(0.86, 'Wiring lights and gates');
   const scene = new THREE.Scene();
