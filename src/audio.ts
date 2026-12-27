@@ -7,6 +7,8 @@ export class GameAudio {
   private oscA: OscillatorNode | null = null;
   private oscB: OscillatorNode | null = null;
   private rainGain: GainNode | null = null;
+  private sirenOsc: OscillatorNode | null = null;
+  private sirenGain: GainNode | null = null;
   muted = false;
   private volume = 0.55;
 
@@ -62,9 +64,32 @@ export class GameAudio {
       this.rainGain.gain.value = 0.04;
       src.connect(bp).connect(this.rainGain).connect(this.master);
       src.start();
+
+      // Police siren: a two-tone wail, silent until a chase is on.
+      this.sirenOsc = ctx.createOscillator();
+      this.sirenOsc.type = 'sawtooth';
+      this.sirenOsc.frequency.value = 640;
+      const sirenFilter = ctx.createBiquadFilter();
+      sirenFilter.type = 'lowpass';
+      sirenFilter.frequency.value = 1500;
+      sirenFilter.Q.value = 2.5;
+      this.sirenGain = ctx.createGain();
+      this.sirenGain.gain.value = 0;
+      this.sirenOsc.connect(sirenFilter).connect(this.sirenGain).connect(this.master);
+      this.sirenOsc.start();
     } catch {
       this.ctx = null;
     }
+  }
+
+  /** level: 0 = silent, 1 = nearest unit right beside the player. */
+  setSiren(level: number) {
+    if (!this.ctx || !this.sirenOsc || !this.sirenGain) return;
+    const t = this.ctx.currentTime;
+    const l = Math.max(0, Math.min(1, level));
+    const wail = 0.5 + 0.5 * Math.sin(t * 6.4);
+    this.sirenOsc.frequency.setTargetAtTime(520 + wail * 300 + (Math.floor(t * 2.2) % 2) * 90, t, 0.03);
+    this.sirenGain.gain.setTargetAtTime(l > 0.01 ? 0.016 + l * 0.05 : 0, t, 0.08);
   }
 
   update(speed01: number, throttle: number, boosting: boolean) {
@@ -80,6 +105,7 @@ export class GameAudio {
   quietEngine() {
     if (!this.ctx || !this.engineGain) return;
     this.engineGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.12);
+    this.setSiren(0);
   }
 
   setMuted(m: boolean) {
