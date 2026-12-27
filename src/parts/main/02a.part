@@ -195,7 +195,7 @@
     C.x += vx * dt;
     C.z += vz * dt;
 
-    // ---- solid obstacles: buildings, guardrails and poles, from the same lists that draw them ----
+    // ---- solid obstacles: buildings, guardrails, poles and street clutter, from the drawing lists ----
     let wallImpact = 0;
     const R = 1.12;
     const hitBox = (b: { x: number; z: number; yaw: number; hx: number; hz: number }) => {
@@ -254,6 +254,11 @@
     }
     // Guardrails: ring road perimeter, avenue end, expressway end.
     for (const b of RAIL_BOXES) {
+      if (Math.abs(C.x - b.x) > b.rad + R || Math.abs(C.z - b.z) > b.rad + R) continue;
+      hitBox(b);
+    }
+    // Street clutter: barrels, cones, signs, barricades, crates, vending boxes and wrecks.
+    for (const b of CLUTTER_BOXES) {
       if (Math.abs(C.x - b.x) > b.rad + R || Math.abs(C.z - b.z) > b.rad + R) continue;
       hitBox(b);
     }
