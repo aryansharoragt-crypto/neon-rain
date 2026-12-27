@@ -108,17 +108,21 @@
 
   function backToTitle() {
     if (mode === 'paused') mode = pausedFrom;
-    if (mode === 'playing' || mode === 'free' || mode === 'chase') {
+    // The result screen (after a Gate Run, free roam or a police chase) must
+    // also return to the title, so the mode chips can pick a new mode.
+    if (mode === 'playing' || mode === 'free' || mode === 'chase' || mode === 'result') {
       clearInputs();
       audio.quietEngine();
       audio.setSiren(0);
       city.setGatesVisible(false);
       police.clear();
       chase = newChase();
+      if (tiltPanelOpen) closeTiltPanel();
       resetCar(SPAWN.x, SPAWN.z);
       mode = 'title';
       els.fxPanel.classList.add('hidden');
       syncUiForMode();
+      updateModeUi();
       updateHud(0, true);
     }
   }
@@ -188,7 +192,7 @@
         const a = r.axis === 'z' ? s * off : -s * off;
         const d = Math.abs((r.axis === 'z' ? C.x - r.pos : C.z - r.pos) - a);
         if (d < bestLaneD) {
-          bestLaneD = d;
+          bestD = d;
           laneAcrossBest = a;
         }
       }
