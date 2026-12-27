@@ -1,17 +1,6 @@
 import * as THREE from 'three';
 import { FOG_COLOR, FOG_DENSITY, GATE_COUNT, REFLECT_LAYER } from './config';
-import {
-  BLOCKS,
-  GATE_ROUTE,
-  GROUND,
-  HROADS,
-  JUNCTIONS,
-  SIDEWALK,
-  VROADS,
-  type HRoad,
-  type RoadKind,
-  type VRoad,
-} from './layout';
+import { GATE_ROUTE, GROUND, HW, type GateSpec } from './layout';
 import type { GameTextures, SignAtlas } from './textures';
 import {
   createBuildingMaterial,
@@ -23,6 +12,8 @@ import {
   createSignMaterial,
   createSkyMaterial,
 } from './shaders';
+import { BUILDINGS, type BuildingSpec, type FacadeDir } from './plan';
+import { GANTRIES, LAMPS, OVERPASSES, RAILS } from './street';
 
 export interface VolLight {
   pos: THREE.Vector3;
@@ -38,6 +29,7 @@ export interface Gate {
   z: number;
   lane: number;
   color: number;
+  r: number; // collection radius
 }
 
 export interface City {
@@ -50,7 +42,7 @@ export interface City {
   coneMats: THREE.ShaderMaterial[];
   buildingMat: THREE.ShaderMaterial;
   roadMat: THREE.ShaderMaterial;
-  resetGates(rng: () => number): void;
+  resetGates(rng: () => number, route: GateSpec[]): void;
   setCinematic(on: boolean): void;
   setGatesVisible(on: boolean): void;
   applyEnvMap(env: THREE.Texture): void;
@@ -93,22 +85,6 @@ function cellRect(atlas: SignAtlas, index: number): [number, number, number, num
   return [u0, vBottom, u1, vTop];
 }
 
-type FacadeDir = 'N' | 'S' | 'E' | 'W'; // outward normal: N = +Z, S = -Z, E = +X, W = -X
-
-interface Building {
-  cx: number;
-  cz: number;
-  sx: number; // size along x
-  sz: number; // size along z
-  h: number;
-  style: number;
-  seed: number;
-  lit: number;
-  tone: number;
-  front: boolean;
-  facade?: { dir: FacadeDir; road: RoadKind; mid: number };
-}
-
 interface SignSpec {
   pos: THREE.Vector3;
   quat: THREE.Quaternion;
@@ -118,11 +94,17 @@ interface SignSpec {
   seed: number;
 }
 
+interface SignBody {
+  pos: THREE.Vector3;
+  quat: THREE.Quaternion;
+  scale: THREE.Vector3;
+}
+
 function makeSignInstanced(
   geo: THREE.BufferGeometry,
   specs: SignSpec[],
   material: THREE.Material,
-  bodies: { pos: THREE.Vector3; quat: THREE.Quaternion; scale: THREE.Vector3 }[],
+  bodies: SignBody[],
   bodyMaterial: THREE.Material,
 ): { planes: THREE.InstancedMesh; bodyMesh: THREE.InstancedMesh } {
   const planes = new THREE.InstancedMesh(geo, material, Math.max(1, specs.length));
@@ -169,127 +151,13 @@ export function buildCity(scene: THREE.Scene, tex: GameTextures): City {
   group.name = 'neon-city';
   scene.add(group);
   const rng = mulberry32(20261227);
+  const envMaterials: THREE.MeshStandardMaterial[] = [];
+  const volLights: VolLight[] = [];
+  const dummy = new THREE.Object3D();
 
-  /* ---------------- Buildings: one instanced mesh for the whole city ---------------- */
-  const buildings: Building[] = [];
-
-  const lotWidth = (kind: RoadKind) =>
-    kind === 'main' ? 6.6 + rng() * 4.6 : kind === 'ring' ? 11 + rng() * 9 : 7.5 + rng() * 5.5;
-  const rowDepth = (kind: RoadKind) =>
-    kind === 'ring' ? 9 + rng() * 4.5 : kind === 'alley' ? 7 + rng() * 2.2 : 8.5 + rng() * 3.5;
-
-  const heightFor = (kind: RoadKind): number => {
-    const r = rng();
-    if (kind === 'main') return r < 0.1 ? 16 + rng() * 5 : r < 0.4 ? 24 + rng() * 9 : r < 0.74 ? 32 + rng() * 11 : 43 + rng() * 15;
-    if (kind === 'ring') return r < 0.7 ? 8 + rng() * 6 : r < 0.92 ? 15 + rng() * 8 : 26 + rng() * 14;
-    if (kind === 'alley') return 8.5 + rng() * 9 + (r < 0.15 ? 8 : 0);
-    return r < 0.45 ? 13 + rng() * 8 : r < 0.85 ? 21 + rng() * 9 : 30 + rng() * 12;
-  };
-
-  const styleFor = (): number => (rng() < 0.56 ? 0 : rng() < 0.86 ? 1 : 2);
-
-  const pushBuilding = (cx: number, cz: number, sx: number, sz: number, h: number, facade?: Building['facade']) => {
-    const kind = facade?.road ?? 'cross';
-    buildings.push({
-      cx,
-      cz,
-      sx,
-      sz,
-      h,
-      style: styleFor(),
-      seed: rng(),
-      lit: kind === 'main' ? 0.14 + rng() * 0.24 : kind === 'ring' ? 0.08 + rng() * 0.12 : 0.11 + rng() * 0.18,
-      tone: rng(),
-      front: kind === 'main' || kind === 'cross',
-      facade,
-    });
-    return buildings[buildings.length - 1]!;
-  };
-
-  // A row of lots between a..b; returns nothing, calls place(c0, c1) for each lot.
-  const lots = (a: number, b: number, kind: RoadKind, place: (c0: number, c1: number) => void) => {
-    let p = a;
-    let guard = 0;
-    while (p < b - 1 && guard++ < 60) {
-      let w = lotWidth(kind);
-      if (w > 4 && p + w > b - 3.2) w = b - p;
-      if (w < 3.6) break;
-      place(p, p + w);
-      p += w + (rng() < 0.1 ? 0.5 + rng() * 1.2 : 0.08);
-      if (b - p < 3.6) break;
-    }
-  };
-
-  for (const blk of BLOCKS) {
-    const spanX = blk.x1 - blk.x0;
-    const spanZ = blk.z1 - blk.z0;
-    let dN = Math.min(rowDepth(blk.n.kind), spanZ * 0.34);
-    let dS = Math.min(rowDepth(blk.s.kind), spanZ * 0.34);
-    let dW = Math.min(rowDepth(blk.w.kind), spanX * 0.3);
-    let dE = Math.min(rowDepth(blk.e.kind), spanX * 0.3);
-
-    // N row (faces the road at larger z)
-    if (dN + dS > spanZ - 4) {
-      const k = (spanZ - 4) / (dN + dS);
-      dN *= k;
-      dS *= k;
-    }
-    if (dW + dE > spanX - 4) {
-      const k = (spanX - 4) / (dW + dE);
-      dW *= k;
-      dE *= k;
-    }
-    const midN = blk.z1 - dN;
-    const midS = blk.z0 + dS;
-    const midW = blk.x0 + dW;
-    const midE = blk.x1 - dE;
-
-    lots(blk.x0, blk.x1, blk.n.kind, (a, b) => {
-      pushBuilding((a + b) / 2, blk.z1 - dN / 2, b - a, dN, heightFor(blk.n.kind), { dir: 'N', road: blk.n.kind, mid: (a + b) / 2 });
-    });
-    lots(blk.x0, blk.x1, blk.s.kind, (a, b) => {
-      pushBuilding((a + b) / 2, blk.z0 + dS / 2, b - a, dS, heightFor(blk.s.kind), { dir: 'S', road: blk.s.kind, mid: (a + b) / 2 });
-    });
-    lots(midS, midN, blk.w.kind, (a, b) => {
-      pushBuilding(blk.x0 + dW / 2, (a + b) / 2, dW, b - a, heightFor(blk.w.kind), { dir: 'W', road: blk.w.kind, mid: (a + b) / 2 });
-    });
-    lots(midS, midN, blk.e.kind, (a, b) => {
-      pushBuilding(blk.x1 - dE / 2, (a + b) / 2, dE, b - a, heightFor(blk.e.kind), { dir: 'E', road: blk.e.kind, mid: (a + b) / 2 });
-    });
-
-    // Interior towers fill the middle of the larger blocks.
-    const ix0 = midW;
-    const ix1 = midE;
-    const iz0 = midS;
-    const iz1 = midN;
-    const iw = ix1 - ix0;
-    const id = iz1 - iz0;
-    if (iw > 12 && id > 12) {
-      const count = iw * id > 1800 ? 2 : 1;
-      for (let i = 0; i < count; i++) {
-        const along = count === 2 && iw >= id;
-        const w = along ? iw / count : iw;
-        const d = along ? id : id / count;
-        const cx = ix0 + (along ? (i + 0.5) * w : 0.5 * iw);
-        const cz = iz0 + (along ? 0.5 * id : (i + 0.5) * d);
-        pushBuilding(cx, cz, w - 0.6, d - 0.6, 28 + rng() * 32);
-      }
-    }
-  }
-
-  // Two flanking rows along the south avenue stub, so its sides are closed off.
-  for (const side of [-1, 1]) {
-    let z = -372;
-    while (z > -418) {
-      const len = 8 + rng() * 6;
-      const zc = z - len / 2;
-      const depth = 11 + rng() * 4;
-      const xc = side * (9 + SIDEWALK.main + depth / 2);
-      const dir: FacadeDir = side < 0 ? 'E' : 'W';
-      pushBuilding(xc, zc, depth, len, 11 + rng() * 13, { dir, road: 'main', mid: zc });
-      z -= len + 0.15;
-    }
-  }
+  /* ---------------- Buildings: one instanced mesh for the whole map ---------------- */
+  // Footprints come from plan.ts, the same list the car collides with.
+  const buildings: BuildingSpec[] = BUILDINGS;
 
   const buildingMat = createBuildingMaterial({ brick: tex.brick, concrete: tex.concrete, rust: tex.rust });
   const basicBuildingMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
@@ -298,11 +166,10 @@ export function buildCity(scene: THREE.Scene, tex: GameTextures): City {
   const bGeo = new THREE.BoxGeometry(1, 1, 1);
   const info = new Float32Array(buildings.length * 4);
   const bMesh: THREE.InstancedMesh = new THREE.InstancedMesh(bGeo, buildingMat, buildings.length);
-  const dummy = new THREE.Object3D();
   const tmpColor = new THREE.Color();
   buildings.forEach((b, i) => {
     dummy.position.set(b.cx, b.h / 2, b.cz);
-    dummy.rotation.set(0, 0, 0);
+    dummy.rotation.set(0, b.yaw, 0);
     dummy.scale.set(b.sx, b.h, b.sz);
     dummy.updateMatrix();
     bMesh.setMatrixAt(i, dummy.matrix);
@@ -329,86 +196,105 @@ export function buildCity(scene: THREE.Scene, tex: GameTextures): City {
   const signBasicH = createSignBasicMaterial(tex.signsH);
   const signBodyMat = new THREE.MeshStandardMaterial({ color: 0x10121a, roughness: 0.48, metalness: 0.55, envMapIntensity: 0.4 });
   const signBodyBasic = new THREE.MeshLambertMaterial({ color: 0x15171f });
+  envMaterials.push(signBodyMat);
 
   const vSpecs: SignSpec[] = [];
-  const vBodies: { pos: THREE.Vector3; quat: THREE.Quaternion; scale: THREE.Vector3 }[] = [];
+  const vBodies: SignBody[] = [];
   const hSpecs: SignSpec[] = [];
-  const hBodies: { pos: THREE.Vector3; quat: THREE.Quaternion; scale: THREE.Vector3 }[] = [];
-  const volLights: VolLight[] = [];
+  const hBodies: SignBody[] = [];
   const qId = new THREE.Quaternion();
   const qBack = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, Math.PI, 0));
   const qLeft = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, Math.PI / 2, 0));
   const qRight = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, -Math.PI / 2, 0));
 
-  // Outward normal n and tangent t for a facade direction.
-  const dirBasis = (dir: FacadeDir): { nx: number; nz: number; tx: number; tz: number } => {
+  // Local facade basis (building frame) and a local-to-world rotation for buildings that sit on a bend.
+  const localBasis = (dir: FacadeDir): { nx: number; nz: number; tx: number; tz: number } => {
     if (dir === 'N') return { nx: 0, nz: 1, tx: 1, tz: 0 };
     if (dir === 'S') return { nx: 0, nz: -1, tx: 1, tz: 0 };
     if (dir === 'E') return { nx: 1, nz: 0, tx: 0, tz: 1 };
     return { nx: -1, nz: 0, tx: 0, tz: 1 };
   };
+  const rotDir = (yaw: number, x: number, z: number): { x: number; z: number } => {
+    const c = Math.cos(yaw);
+    const s = Math.sin(yaw);
+    return { x: x * c + z * s, z: -x * s + z * c };
+  };
+  const yawQuat = (yaw: number) => new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, 0));
 
-  const addVerticalSign = (b: Building, frac: number, atlasIdx: number) => {
+  const addVerticalSign = (b: BuildingSpec, frac: number, atlasIdx: number) => {
     const f = b.facade!;
-    const { nx, nz, tx, tz } = dirBasis(f.dir);
-    const fx = b.cx + nx * (Math.abs(nx) * b.sx * 0.5 + Math.abs(nz) * b.sz * 0.5);
-    const fz = b.cz + nz * (Math.abs(nx) * b.sx * 0.5 + Math.abs(nz) * b.sz * 0.5);
-    const span = Math.abs(tx) * b.sx + Math.abs(tz) * b.sz;
+    const lb = localBasis(f.dir);
+    const c = Math.cos(b.yaw);
+    const s = Math.sin(b.yaw);
+    const lcx = lb.nx * b.sx * 0.5;
+    const lcz = lb.nz * b.sz * 0.5;
+    const fx = b.cx + lcx * c + lcz * s;
+    const fz = b.cz - lcx * s + lcz * c;
+    const n = rotDir(b.yaw, lb.nx, lb.nz);
+    const t = rotDir(b.yaw, lb.tx, lb.tz);
+    const span = Math.abs(lb.tx) * b.sx + Math.abs(lb.tz) * b.sz;
     const sw = 1.08 + rng() * 0.46;
     const sh = 3.9 + rng() * 2.9;
     const off = 0.3 + sw / 2;
-    const px = fx + nx * off + tx * frac * span;
-    const pz = fz + nz * off + tz * frac * span;
+    const px = fx + n.x * off + t.x * frac * span;
+    const pz = fz + n.z * off + t.z * frac * span;
     const sy = 5.6 + sh / 2 + rng() * 5.6;
     const rect = cellRect(tex.signsV, atlasIdx);
     const gain = 0.8 + rng() * 0.28;
     const seed = rng();
-    const tangentZ = Math.abs(tz) > 0.5;
+    const qy = yawQuat(b.yaw);
     // Two faces, one for each direction along the street, either side of a thin backing box.
-    if (tangentZ) {
-      vSpecs.push({ pos: new THREE.Vector3(px, sy, pz + 0.062), quat: qId, scale: new THREE.Vector3(sw, sh, 1), rect, gain, seed });
-      vSpecs.push({ pos: new THREE.Vector3(px, sy, pz - 0.062), quat: qBack, scale: new THREE.Vector3(sw, sh, 1), rect, gain, seed });
-      vBodies.push({ pos: new THREE.Vector3(px, sy, pz), quat: qId, scale: new THREE.Vector3(sw + 0.08, sh + 0.08, 0.1) });
+    if (Math.abs(lb.tz) > 0.5) {
+      // Local tangent along z: the faces look along the local x axis.
+      vSpecs.push({ pos: new THREE.Vector3(px + t.x * 0.062, sy, pz + t.z * 0.062), quat: qy.clone().multiply(qLeft), scale: new THREE.Vector3(sw, sh, 1), rect, gain, seed });
+      vSpecs.push({ pos: new THREE.Vector3(px - t.x * 0.062, sy, pz - t.z * 0.062), quat: qy.clone().multiply(qRight), scale: new THREE.Vector3(sw, sh, 1), rect, gain, seed });
+      vBodies.push({ pos: new THREE.Vector3(px, sy, pz), quat: qy, scale: new THREE.Vector3(0.1, sh + 0.08, sw + 0.08) });
     } else {
-      vSpecs.push({ pos: new THREE.Vector3(px + 0.062, sy, pz), quat: qLeft, scale: new THREE.Vector3(sw, sh, 1), rect, gain, seed });
-      vSpecs.push({ pos: new THREE.Vector3(px - 0.062, sy, pz), quat: qRight, scale: new THREE.Vector3(sw, sh, 1), rect, gain, seed });
-      vBodies.push({ pos: new THREE.Vector3(px, sy, pz), quat: qId, scale: new THREE.Vector3(0.1, sh + 0.08, sw + 0.08) });
+      vSpecs.push({ pos: new THREE.Vector3(px + t.x * 0.062, sy, pz + t.z * 0.062), quat: qy.clone().multiply(qId), scale: new THREE.Vector3(sw, sh, 1), rect, gain, seed });
+      vSpecs.push({ pos: new THREE.Vector3(px - t.x * 0.062, sy, pz - t.z * 0.062), quat: qy.clone().multiply(qBack), scale: new THREE.Vector3(sw, sh, 1), rect, gain, seed });
+      vBodies.push({ pos: new THREE.Vector3(px, sy, pz), quat: qy, scale: new THREE.Vector3(sw + 0.08, sh + 0.08, 0.1) });
     }
     volLights.push({
-      pos: new THREE.Vector3(fx + nx * 0.75 + tx * frac * span, sy, fz + nz * 0.75 + tz * frac * span),
+      pos: new THREE.Vector3(fx + n.x * 0.75 + t.x * frac * span, sy, fz + n.z * 0.75 + t.z * frac * span),
       color: linColor(SIGN_PALETTE[atlasIdx]!, 1.15 + rng() * 0.45),
       kind: 'sign',
     });
   };
 
-  const addHorizontalSign = (b: Building, atlasIdx: number) => {
+  const addHorizontalSign = (b: BuildingSpec, atlasIdx: number) => {
     const f = b.facade!;
-    const { nx, nz, tx, tz } = dirBasis(f.dir);
-    const fx = b.cx + nx * (Math.abs(nx) * b.sx * 0.5 + Math.abs(nz) * b.sz * 0.5);
-    const fz = b.cz + nz * (Math.abs(nx) * b.sx * 0.5 + Math.abs(nz) * b.sz * 0.5);
-    const span = Math.abs(tx) * b.sx + Math.abs(tz) * b.sz;
+    const lb = localBasis(f.dir);
+    const c = Math.cos(b.yaw);
+    const s = Math.sin(b.yaw);
+    const lcx = lb.nx * b.sx * 0.5;
+    const lcz = lb.nz * b.sz * 0.5;
+    const fx = b.cx + lcx * c + lcz * s;
+    const fz = b.cz - lcx * s + lcz * c;
+    const n = rotDir(b.yaw, lb.nx, lb.nz);
+    const span = Math.abs(lb.tx) * b.sx + Math.abs(lb.tz) * b.sz;
     const sw = Math.min(span - 1.6, 5.6 + rng() * 2.8);
     if (sw < 3.8) return;
     const sh = 0.92;
     const sy = 4.42 + rng() * 0.22;
-    const px = fx + nx * 0.11;
-    const pz = fz + nz * 0.11;
-    const quat = nx > 0.5 ? qLeft : nx < -0.5 ? qRight : nz > 0.5 ? qId : qBack;
+    const px = fx + n.x * 0.11;
+    const pz = fz + n.z * 0.11;
+    const localQ = f.dir === 'N' ? qId : f.dir === 'S' ? qBack : f.dir === 'E' ? qLeft : qRight;
+    const quat = yawQuat(b.yaw).multiply(localQ);
     hSpecs.push({
       pos: new THREE.Vector3(px, sy, pz),
-      quat,
+      quat: quat.clone(),
       scale: new THREE.Vector3(sw, sh, 1),
       rect: cellRect(tex.signsH, atlasIdx),
       gain: 0.82 + rng() * 0.2,
       seed: rng(),
     });
     hBodies.push({
-      pos: new THREE.Vector3(px - nx * 0.075, sy, pz - nz * 0.075),
+      pos: new THREE.Vector3(px - n.x * 0.075, sy, pz - n.z * 0.075),
       quat,
-      scale: Math.abs(nx) > 0.5 ? new THREE.Vector3(0.1, sh + 0.08, sw + 0.08) : new THREE.Vector3(sw + 0.08, sh + 0.08, 0.1),
+      scale: Math.abs(lb.nx) > 0.5 ? new THREE.Vector3(0.1, sh + 0.08, sw + 0.08) : new THREE.Vector3(sw + 0.08, sh + 0.08, 0.1),
     });
     volLights.push({
-      pos: new THREE.Vector3(px + nx * 0.5, sy, pz + nz * 0.5),
+      pos: new THREE.Vector3(px + n.x * 0.5, sy, pz + n.z * 0.5),
       color: linColor(HORIZ_PALETTE[atlasIdx] ?? '#ffb43a', 0.6),
       kind: 'sign',
     });
@@ -419,7 +305,7 @@ export function buildCity(scene: THREE.Scene, tex: GameTextures): City {
     if (!f) continue;
     const pick = () => Math.floor(rng() * tex.signsV.count);
     if (f.road === 'main') {
-      // Dense stacked boards on the neon avenue: one to three vertical signs plus a shopfront strip.
+      // Dense stacked boards on the neon avenue and the expressway: one to three vertical signs plus a shopfront strip.
       addVerticalSign(b, 0.1 + (rng() - 0.5) * 0.42, pick());
       addVerticalSign(b, -0.36 + rng() * 0.16, pick());
       if (rng() < 0.66) addVerticalSign(b, 0.34 + rng() * 0.12, pick());
@@ -441,37 +327,3 @@ export function buildCity(scene: THREE.Scene, tex: GameTextures): City {
   vSigns.planes.name = 'vertical-neon-signs';
   hSigns.planes.name = 'shopfront-signs';
   group.add(vSigns.planes, vSigns.bodyMesh, hSigns.planes, hSigns.bodyMesh);
-
-  /* ---------------- Ground + road (one plane, laid out in the shader) ---------------- */
-  const gW = GROUND.maxX - GROUND.minX;
-  const gL = GROUND.maxZ - GROUND.minZ;
-  const gMidX = (GROUND.minX + GROUND.maxX) / 2;
-  const gMidZ = (GROUND.minZ + GROUND.maxZ) / 2;
-
-  const basePlane = new THREE.Mesh(new THREE.PlaneGeometry(gW, gL), new THREE.MeshLambertMaterial({ color: 0x0b0e16 }));
-  basePlane.rotation.x = -Math.PI / 2;
-  basePlane.position.set(gMidX, -0.04, gMidZ);
-  basePlane.layers.set(0);
-  group.add(basePlane);
-
-  const roadGeo = new THREE.PlaneGeometry(gW, gL, 1, 1);
-  roadGeo.rotateX(-Math.PI / 2);
-  const roadCineMat = createRoadCinematicMaterial({ asphalt: tex.asphalt, noise: tex.noise });
-  const roadBasicMat = createRoadBasicMaterial();
-  const roadCine = new THREE.Mesh(roadGeo, roadCineMat);
-  const roadBasic = new THREE.Mesh(roadGeo, roadBasicMat);
-  for (const m of [roadCine, roadBasic]) {
-    m.position.set(gMidX, 0.015, gMidZ);
-    m.layers.set(0);
-    m.frustumCulled = false;
-  }
-  roadCine.name = 'wet-road';
-  roadCine.renderOrder = 1;
-  group.add(roadCine, roadBasic);
-
-  /* ---------------- Street lamps + light cones along every street ---------------- */
-  const lampPositions: { x: number; z: number; side: number; yaw: number; kind: RoadKind }[] = [];
-  const nearCross = (along: number, road: VRoad | HRoad, axis: 'z' | 'x') => {
-    const list = axis === 'z' ? HROADS : VROADS;
-    for (const r of list as (HRoad | VRoad)[]) {
-      const other = axis === 'z' ? (r as HRoad) : (r as VRoad);
