@@ -50,6 +50,31 @@ function mulberry32(seed: number) {
   };
 }
 
+// Gear badge and speed-line overlay. Created here so the HUD markup stays the
+// same in Basic view and in every mode.
+(() => {
+  const line = document.querySelector('.speedo .speed-line');
+  if (line && !document.getElementById('gear')) {
+    const badge = document.createElement('span');
+    badge.className = 'gear-badge';
+    const label = document.createElement('small');
+    label.textContent = 'GEAR';
+    const num = document.createElement('b');
+    num.id = 'gear';
+    num.textContent = '1';
+    badge.append(label, num);
+    line.appendChild(badge);
+  }
+  const hud = document.getElementById('hud');
+  if (hud && !document.getElementById('speedLines')) {
+    const flash = document.createElement('div');
+    flash.id = 'speedLines';
+    flash.className = 'speed-lines';
+    flash.setAttribute('aria-hidden', 'true');
+    hud.insertBefore(flash, hud.firstChild);
+  }
+})();
+
 const els = {
   loading: $('loading'),
   loadBar: $('loadBar'),
@@ -117,6 +142,8 @@ const els = {
   chaseBustFill: $('chaseBustFill'),
   chasePayoutBox: $('chasePayoutBox'),
   chasePayoutLabel: $('chasePayoutLabel'),
+  gear: $('gear'),
+  speedLines: $('speedLines'),
   resL1: $('resL1'),
   resL2: $('resL2'),
   resL3: $('resL3'),
@@ -145,6 +172,8 @@ interface CarState {
   accelPitch: number;
   yawRate: number;
   scrape: number;
+  gear: number; // 1..4, shown on the HUD
+  shiftT: number; // seconds left in the hard push at the start of a gear
 }
 
 interface RunState {
@@ -300,6 +329,8 @@ async function boot() {
     accelPitch: 0,
     yawRate: 0,
     scrape: 0,
+    gear: 1,
+    shiftT: 0,
   };
   let run: RunState = { timeLeft: 40, score: 0, gatesDone: 0, nextGate: 0, topSpeed: 0 };
   let chase: ChaseState = newChase();
@@ -321,6 +352,14 @@ async function boot() {
   let toastTimer = 0;
   let hudAcc = 0;
   let shake = 0;
+  let shiftKick = 0; // 1 right after a gear change, fades over about a third of a second
+  // Gears 1 to 4. GEAR_UP[g] is the speed (m/s) that ends gear g: 11 ≈ 40 km/h,
+  // 21 ≈ 76 km/h, 33 ≈ 119 km/h. Each gear starts with a 0.42 s hard push.
+  const GEAR_UP = [0, 11, 21, 33];
+  const GEAR_PUSH_TIME = 0.42;
+  const GEAR_PUSH_GAIN = 0.75;
+  const GEAR_DIP = 1.0; // small speed drop (m/s) on an upshift under power
+  const GEAR_DOWN_HYST = 1.8;
   let gateSeed = 1;
 
   const lastForward = new THREE.Vector2(0, -1);
