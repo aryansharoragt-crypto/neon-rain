@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import type { CarVisual } from './car';
+import { makeBeamTexture } from './neon';
 
 export interface CarLights {
   update(brake: boolean, dir: number, time: number): void;
@@ -12,14 +13,15 @@ export interface CarLights {
  * lights, amber indicators that blink on the turning side, and brake glows that
  * brighten when the car slows.
  */
-export function attachCarLights(car: CarVisual, tex: { glow: THREE.Texture; beam: THREE.Texture }): CarLights {
+export function attachCarLights(car: CarVisual, tex: { glow: THREE.Texture }): CarLights {
   const body = car.body;
+  const beamTex = makeBeamTexture();
 
   /* ---------------- Headlight beam ahead and red wash behind ---------------- */
   const beamGeo = new THREE.PlaneGeometry(1, 1);
   beamGeo.rotateX(-Math.PI / 2); // uv v = 1 now points forward (-Z)
   const beamMat = new THREE.MeshBasicMaterial({
-    map: tex.beam, color: new THREE.Color(0.62, 0.55, 0.42), transparent: true, blending: THREE.AdditiveBlending,
+    map: beamTex, color: new THREE.Color(0.62, 0.55, 0.42), transparent: true, blending: THREE.AdditiveBlending,
     depthWrite: false, toneMapped: false, fog: false, side: THREE.DoubleSide,
   });
   const beam = new THREE.Mesh(beamGeo, beamMat);
@@ -29,7 +31,7 @@ export function attachCarLights(car: CarVisual, tex: { glow: THREE.Texture; beam
   body.add(beam);
 
   const washMat = new THREE.MeshBasicMaterial({
-    map: tex.beam, color: new THREE.Color(0.75, 0.07, 0.04), transparent: true, blending: THREE.AdditiveBlending,
+    map: beamTex, color: new THREE.Color(0.75, 0.07, 0.04), transparent: true, blending: THREE.AdditiveBlending,
     depthWrite: false, toneMapped: false, fog: false, side: THREE.DoubleSide,
   });
   const wash = new THREE.Mesh(beamGeo, washMat);
