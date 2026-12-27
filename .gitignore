@@ -14,3 +14,4 @@ tmp/
 shots/
 site/
 freebuff-site.json
+src/traffic.ts

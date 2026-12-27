@@ -1,16 +1,16 @@
 /**
- * City road network. One source of truth for the road shader, buildings,
- * traffic lanes, gates and collisions.
+ * City road network and the Neon Expressway. One source of truth for the road
+ * shader, buildings, traffic lanes, gates and collisions.
  *
  * Coordinates: x runs east, z runs south (the car starts facing -Z).
  * Left-hand traffic, like Tokyo: southbound lanes sit at x < 0 on the avenue.
  */
 
-export type RoadKind = 'main' | 'ring' | 'cross' | 'alley';
+export type RoadKind = 'main' | 'ring' | 'cross' | 'alley' | 'hw';
 
-export const KIND_CODE: Record<RoadKind, number> = { main: 0, cross: 1, ring: 2, alley: 3 };
-export const SIDEWALK: Record<RoadKind, number> = { main: 5.5, ring: 8, cross: 4, alley: 2.5 };
-export const TRAFFIC_SPEED: Record<RoadKind, number> = { main: 13, ring: 17.5, cross: 10.5, alley: 6.5 };
+export const KIND_CODE: Record<RoadKind, number> = { main: 0, cross: 1, ring: 2, alley: 3, hw: 4 };
+export const SIDEWALK: Record<RoadKind, number> = { main: 5.5, ring: 8, cross: 4, alley: 2.5, hw: 5.5 };
+export const TRAFFIC_SPEED: Record<RoadKind, number> = { main: 13, ring: 17.5, cross: 10.5, alley: 6.5, hw: 24 };
 
 export interface VRoad {
   id: string;
@@ -54,12 +54,74 @@ export const HROADS: HRoad[] = [
   { id: 'ringN', name: 'RING NORTH', kind: 'ring', pos: 40, half: 10, x0: -190, x1: 190, lanes: [2.0, 4.9] },
 ];
 
-/** Playable edge: outer kerb of the ring road, plus the two avenue dead ends. */
-export const WORLD = { minX: -200, maxX: 200, minZ: -420, maxZ: 52 };
+/**
+ * Neon Expressway: a long two-way highway that leaves the south end of Neon Ave
+ * at z = HW.z1 and sweeps far away from the city with gentle bends.
+ * Its centre line is x = hwX(z); the road is drawn and collided in that frame.
+ */
+export const HW = {
+  id: 'hw',
+  name: 'NEON EXPRESSWAY',
+  kind: 'hw' as RoadKind,
+  half: 10,
+  lanes: [2.15, 6.45], // same lane geometry as Neon Ave, so the markings run straight through the join
+  walk: 5.5,
+  z0: -3380, // far end (barrier)
+  z1: -420, // joins the south end of Neon Ave
+  a1: 26, // main sweep amplitude (m)
+  p1: 880, // main sweep length (m)
+  a2: 8, // smaller secondary bend
+  p2: 356,
+  ease: 180, // easing length at the city join so the road leaves straight
+};
+const HW_W1 = (2 * Math.PI) / HW.p1;
+const HW_W2 = (2 * Math.PI) / HW.p2;
+const HW_PH2 = 0.9;
+const hwEase = (t: number) => {
+  const u = Math.min(1, Math.max(0, t / HW.ease));
+  return u * u * (3 - 2 * u);
+};
+
+/** Centre line x of the expressway at z. Zero and straight at the city join. */
+export function hwX(z: number): number {
+  const t = HW.z1 - z;
+  const w = hwEase(t);
+  return w * (HW.a1 * Math.sin(HW_W1 * t) + HW.a2 * Math.sin(HW_W2 * t + HW_PH2));
+}
+
+/** dx/dz of the expressway centre line. */
+export function hwSlope(z: number): number {
+  const t = HW.z1 - z;
+  const w = hwEase(t);
+  const dw = t > 0 && t < HW.ease ? (6 * t * (HW.ease - t)) / (HW.ease * HW.ease * HW.ease) : 0;
+  const g = HW.a1 * Math.sin(HW_W1 * t) + HW.a2 * Math.sin(HW_W2 * t + HW_PH2);
+  const dg = HW.a1 * HW_W1 * Math.cos(HW_W1 * t) + HW.a2 * HW_W2 * Math.cos(HW_W2 * t + HW_PH2);
+  return -(w * dg + dw * g);
+}
+
+/** Car heading (rotation about Y) for driving away from the city along the expressway. */
+export function hwHeading(z: number): number {
+  return Math.atan(hwSlope(z));
+}
+
+/** Signed lateral offset from the expressway centre line (positive = right of a car heading away from the city). */
+export function hwAcross(x: number, z: number): number {
+  return x - hwX(z);
+}
+
+/** Signed distance to the expressway corridor. Negative means on its asphalt. */
+export function hwDistance(x: number, z: number): number {
+  return Math.max(Math.abs(x - hwX(z)) - HW.half, HW.z0 - z, z - HW.z1);
+}
+
+/** Playable edge: outer kerb of the ring road plus the expressway. */
+export const WORLD = { minX: -200, maxX: 200, minZ: HW.z0, maxZ: 52 };
 /** Ground plane covers a little more than the playable area. */
-export const GROUND = { minX: -232, maxX: 232, minZ: -452, maxZ: 112 };
+export const GROUND = { minX: -232, maxX: 232, minZ: HW.z0 - 44, maxZ: 112 };
 
 export const SPAWN = { x: -2.15, z: 8 };
+/** Free roam starts on the expressway just past the city, heading down the long road. */
+export const FREE_SPAWN = { x: hwX(-438) - HW.lanes[0]!, z: -438, heading: hwHeading(-438) };
 
 export interface Block {
   x0: number; // building zone, west
@@ -133,7 +195,7 @@ export function junctionAt(x: number, z: number): Junction | null {
 
 /** Signed distance to the nearest road corridor. Negative means on a road. */
 export function roadDistance(x: number, z: number): number {
-  let best = Infinity;
+  let best = hwDistance(x, z);
   for (const v of VROADS) {
     const d = Math.max(Math.abs(x - v.pos) - v.half, v.z0 - z, z - v.z1);
     if (d < best) best = d;
@@ -150,6 +212,11 @@ export function districtAt(x: number, z: number): string {
   if (junctionAt(x, z)) return 'JUNCTION';
   let best = Infinity;
   let name = 'PAVEMENT';
+  const hw = hwDistance(x, z);
+  if (hw <= 0 && -hw < best) {
+    best = -hw;
+    name = HW.name;
+  }
   for (const v of VROADS) {
     const d = Math.max(Math.abs(x - v.pos) - v.half, v.z0 - z, z - v.z1);
     if (d <= 0 && -d < best) {
@@ -201,6 +268,8 @@ export interface GateSpec {
   x: number;
   z: number;
   rotY: number; // 0 faces traffic along z, PI/2 faces traffic along x
+  r?: number; // collection radius (default 2.35)
+  scale?: number; // ring size (default 1)
 }
 export const GATE_ROUTE: GateSpec[] = [
   { x: -2.15, z: -66, rotY: 0 },
@@ -216,3 +285,13 @@ export const GATE_ROUTE: GateSpec[] = [
   { x: 40, z: 42, rotY: Math.PI / 2 },
   { x: -2.15, z: -30, rotY: 0 },
 ];
+
+/** Free roam route: twelve wide gates down the expressway's open lanes. */
+export const HW_GATE_ROUTE: GateSpec[] = (() => {
+  const out: GateSpec[] = [];
+  for (let i = 0; i < 12; i++) {
+    const z = -612 - i * 243;
+    out.push({ x: hwX(z) - 4.0, z, rotY: hwHeading(z), r: 4.6, scale: 1.75 });
+  }
+  return out;
+})();
