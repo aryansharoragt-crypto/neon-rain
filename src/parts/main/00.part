@@ -26,6 +26,7 @@ import {
 } from './layout';
 import { BUILDING_BOXES } from './plan';
 import { POLES, RAIL_BOXES } from './street';
+import { CLUTTER_BOXES } from './clutter';
 import { loadGameTextures } from './textures';
 import { recolorSigns } from './recolor';
 import { buildCity, type City } from './city';
