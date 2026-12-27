@@ -1,0 +1,128 @@
+  for (const m of shapeMeshes) if (m.instanceColor) m.instanceColor.needsUpdate = true;
+  // Parked cars never move, so write their matrices once.
+  parked.forEach((p) => {
+    dummy.position.set(p.x, 0, p.z);
+    dummy.rotation.set(0, p.heading, 0);
+    dummy.scale.set(1, p.hScale, p.lScale);
+    dummy.updateMatrix();
+    shapeMeshes[p.shape]!.setMatrixAt(p.slot, dummy.matrix);
+  });
+
+  /* ---------------- Lights: additive Points clouds, two points per car ---------------- */
+  const nPt = Math.max(1, cars.length * 2);
+  const mkLights = (size: number, rgb: RGB, opacity: number) => {
+    const g = new THREE.BufferGeometry();
+    const p = new Float32Array(nPt * 3);
+    p.fill(9999);
+    g.setAttribute('position', new THREE.BufferAttribute(p, 3));
+    const c = new Float32Array(nPt * 3);
+    for (let i = 0; i < nPt; i++) c.set(rgb, i * 3);
+    g.setAttribute('color', new THREE.BufferAttribute(c, 3));
+    const m = new THREE.PointsMaterial({
+      size, map: tex.glow, vertexColors: true, transparent: true, opacity,
+      blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true, toneMapped: false, fog: false,
+    });
+    const pts = new THREE.Points(g, m);
+    pts.frustumCulled = false;
+    pts.layers.enable(REFLECT_LAYER);
+    pts.renderOrder = 5;
+    scene.add(pts);
+    return pts;
+  };
+  const headLights = mkLights(1.7, [1.35, 1.12, 0.82], 0.95);
+  const tailLights = mkLights(1.15, [1.4, 0.14, 0.07], 0.95);
+  const indLights = mkLights(0.95, [2.6, 1.25, 0.18], 0.95);
+  const tailCol = tailLights.geometry.getAttribute('color') as THREE.BufferAttribute;
+
+  /* ---------------- Road light under each car: headlight pool ahead, red wash behind ---------------- */
+  const poolGeo = new THREE.PlaneGeometry(1, 1);
+  poolGeo.rotateX(-Math.PI / 2);
+  const poolMat = new THREE.MeshBasicMaterial({
+    map: tex.beam, transparent: true, blending: THREE.AdditiveBlending,
+    depthWrite: false, toneMapped: false, fog: false, side: THREE.DoubleSide,
+  });
+  const poolMesh = new THREE.InstancedMesh(poolGeo, poolMat, Math.max(1, cars.length * 2));
+  poolMesh.name = 'traffic-road-light';
+  poolMesh.frustumCulled = false;
+  poolMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  poolMesh.renderOrder = 3;
+  poolMesh.layers.set(0);
+  // Park the pools far below the map until the first update writes real positions.
+  dummy.position.set(0, -60, 0);
+  dummy.rotation.set(0, 0, 0);
+  dummy.scale.set(0, 0, 0);
+  dummy.updateMatrix();
+  for (let i = 0; i < poolMesh.count; i++) poolMesh.setMatrixAt(i, dummy.matrix);
+  tmpColor.setRGB(0, 0, 0);
+  for (let i = 0; i < poolMesh.count; i++) poolMesh.setColorAt(i, tmpColor);
+  poolMesh.instanceMatrix.needsUpdate = true;
+  if (poolMesh.instanceColor) poolMesh.instanceColor.needsUpdate = true;
+  scene.add(poolMesh);
+
+  const ENV: THREE.MeshStandardMaterial[] = [paintMat, detailMat];
+  let cinematic = true;
+
+  // Circle against a car's oriented box: the car body stops at the real car shape.
+  function obbHit(x: number, z: number, r: number, cx: number, cz: number, heading: number, hx: number, hz: number) {
+    const ca = Math.cos(heading);
+    const sa = Math.sin(heading);
+    const dx = x - cx;
+    const dz = z - cz;
+    const lx = dx * ca - dz * sa;
+    const lz = dx * sa + dz * ca;
+    const qx = Math.max(-hx, Math.min(hx, lx));
+    const qz = Math.max(-hz, Math.min(hz, lz));
+    const ddx = lx - qx;
+    const ddz = lz - qz;
+    const d2 = ddx * ddx + ddz * ddz;
+    if (d2 >= r * r) return null;
+    let nlx: number;
+    let nlz: number;
+    let pen: number;
+    if (d2 > 1e-8) {
+      const d = Math.sqrt(d2);
+      nlx = ddx / d;
+      nlz = ddz / d;
+      pen = r - d;
+    } else {
+      const px = hx - Math.abs(lx);
+      const pz = hz - Math.abs(lz);
+      if (px < pz) {
+        nlx = lx >= 0 ? 1 : -1;
+        nlz = 0;
+        pen = px + r;
+      } else {
+        nlx = 0;
+        nlz = lz >= 0 ? 1 : -1;
+        pen = pz + r;
+      }
+    }
+    return { nx: nlx * ca + nlz * sa, nz: -nlx * sa + nlz * ca, pen };
+  }
+
+  function hitCar(x: number, z: number, r: number) {
+    let best: { nx: number; nz: number; pen: number; index: number; id: number; speed: number } | null = null;
+    for (let i = 0; i < cars.length; i++) {
+      const c = cars[i]!;
+      const dx = x - c.x;
+      const dz = z - c.z;
+      if (Math.abs(dx) > 5 || Math.abs(dz) > 5) continue;
+      const h = obbHit(x, z, r, c.x, c.z, c.heading, c.hx, c.hz);
+      if (h && (!best || h.pen > best.pen)) best = { nx: h.nx, nz: h.nz, pen: h.pen, index: i, id: c.id, speed: c.speed };
+    }
+    return best;
+  }
+
+  function hitParked(x: number, z: number, r: number) {
+    let best: { nx: number; nz: number; pen: number; index: number } | null = null;
+    for (let i = 0; i < parked.length; i++) {
+      const c = parked[i]!;
+      const dx = x - c.x;
+      const dz = z - c.z;
+      if (Math.abs(dx) > 5 || Math.abs(dz) > 5) continue;
+      const h = obbHit(x, z, r, c.x, c.z, c.heading, c.hx, c.hz);
+      if (h && (!best || h.pen > best.pen)) best = { nx: h.nx, nz: h.nz, pen: h.pen, index: i };
+    }
+    return best;
+  }
+

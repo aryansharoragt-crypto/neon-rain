@@ -1,0 +1,40 @@
+  const system: TrafficSystem = {
+    cars,
+    parked,
+    carCount: cars.length,
+    update,
+    hitCar,
+    hitParked,
+    pathOf(index: number) {
+      const c = cars[Math.max(0, Math.min(cars.length - 1, index))]!;
+      return {
+        idx: c.idx, len: c.path.length, x: +c.x.toFixed(2), z: +c.z.toFixed(2), heading: +c.heading.toFixed(3),
+        next: c.path.slice(c.idx, c.idx + 10).map((p) => ({ x: +p.x.toFixed(1), z: +p.z.toFixed(1), lim: p.lim })),
+        end: { axis: c.endAxis, dir: c.endDir, lane: c.endLane, road: c.endRoad.id },
+      };
+    },
+    applyEnvMap(env: THREE.Texture) {
+      for (const m of ENV) {
+        m.envMap = env;
+        m.needsUpdate = true;
+      }
+    },
+    setCinematic(on: boolean) {
+      cinematic = on;
+      void cinematic;
+    },
+    setVisible(on: boolean) {
+      for (const m of shapeMeshes) m.visible = on;
+      headLights.visible = on;
+      tailLights.visible = on;
+      indLights.visible = on;
+      poolMesh.visible = on;
+    },
+    maskedGlow: headLights,
+    lights: { head: headLights, tail: tailLights },
+    debug() {
+      return cars.map((c) => ({ x: +c.x.toFixed(2), z: +c.z.toFixed(2), speed: +c.speed.toFixed(2), heading: +c.heading.toFixed(3) }));
+    },
+  };
+  return system;
+}

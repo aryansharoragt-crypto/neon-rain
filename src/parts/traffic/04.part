@@ -1,0 +1,190 @@
+  function update(dt: number, time: number, player: TrafficObstacle, playerOnRoad: boolean) {
+    const obstacles: TrafficObstacle[] = [];
+    for (const c of cars) obstacles.push({ x: c.x, z: c.z, speed: c.speed, heading: c.heading });
+    if (playerOnRoad) obstacles.push(player);
+    const nObs = obstacles.length;
+    const hp = headLights.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const tp = tailLights.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const ip = indLights.geometry.getAttribute('position') as THREE.BufferAttribute;
+
+    for (let i = 0; i < cars.length; i++) {
+      const c = cars[i]!;
+      let fx: number;
+      let fz: number;
+      let braking = false;
+      let steer = 0;
+      if (c.hw) {
+        // ---- Expressway car: follows the curve in its lane, yields ahead, wraps at the ends ----
+        const dir = c.hwDir;
+        const across = dir * HW.lanes[c.hwLane]!;
+        c.slow = Math.max(0, c.slow - dt);
+        let desired = 17.5 + (c.id % 3) * 1.6;
+        if (c.slow > 0) desired = 0;
+        for (let j = 0; j < cars.length; j++) {
+          if (j === i) continue;
+          const o = cars[j]!;
+          if (!o.hw || o.hwDir !== dir) continue;
+          const ahead = (o.z - c.z) * dir;
+          const lat = Math.abs(o.x - hwX(o.z) - across);
+          if (ahead > 0.5 && ahead < 17 && lat < 2.2) desired = Math.min(desired, ahead < 8.5 ? 0 : (ahead - 7.5) * 3.0);
+        }
+        const pAcross = player.x - hwX(player.z);
+        const pAhead = (player.z - c.z) * dir;
+        if (Math.abs(pAcross - across) < 2.15 && pAhead > 0.5 && pAhead < 17) {
+          const sp = player.speed ?? 0;
+          desired = Math.min(desired, pAhead < 8.5 ? 0 : Math.max(sp * 0.85, (pAhead - 7.5) * 3.0));
+        }
+        const v0 = c.speed;
+        c.speed = approachNum(c.speed, desired, (desired > c.speed ? 3.2 : 9.5) * dt);
+        braking = c.speed < v0 - 0.02 || c.slow > 0;
+        c.z += dir * c.speed * dt;
+        // Wrap to the other end of the expressway, but never on top of the player.
+        if (dir < 0 && c.z < HW.z0 + 34) {
+          if (Math.abs(player.z - (HW.z1 - 70)) > 80) c.z = HW.z1 - 70;
+          else {
+            c.z = HW.z0 + 34;
+            c.speed = 0;
+          }
+        } else if (dir > 0 && c.z > HW.z1 - 12) {
+          if (Math.abs(player.z - (HW.z0 + 80)) > 80) c.z = HW.z0 + 80;
+          else {
+            c.z = HW.z1 - 12;
+            c.speed = 0;
+          }
+        }
+        c.x = hwX(c.z) + across;
+        c.heading = dir < 0 ? hwHeading(c.z) : hwHeading(c.z) + Math.PI;
+        fx = -Math.sin(c.heading);
+        fz = -Math.cos(c.heading);
+      } else {
+        c.slow = Math.max(0, c.slow - dt);
+        if (c.idx > c.path.length - 12) {
+          extendPath(c, rng, 2);
+          if (c.idx > 70) {
+            c.path.splice(0, 40);
+            c.idx -= 40;
+          }
+        }
+        let p = c.path[c.idx];
+        if (!p) {
+          extendPath(c, rng, 3);
+          p = c.path[c.idx];
+          if (!p) continue;
+        }
+        let dx = p.x - c.x;
+        let dz = p.z - c.z;
+        let dist = Math.hypot(dx, dz);
+        while (dist < 2.0 && c.idx < c.path.length - 1) {
+          c.idx++;
+          p = c.path[c.idx]!;
+          dx = p.x - c.x;
+          dz = p.z - c.z;
+          dist = Math.hypot(dx, dz);
+        }
+        const desiredHeading = Math.atan2(-dx, -dz);
+        const diff = wrapAngle(desiredHeading - c.heading);
+        c.heading = wrapAngle(c.heading + diff * Math.min(1, dt * 6.5));
+
+        // Speed: waypoint limit, slower in tight corners, then brake for whatever is ahead.
+        let desired = p.lim;
+        if (Math.abs(diff) > 0.45) desired *= 0.55;
+        if (c.slow > 0) desired = 0;
+        fx = -Math.sin(c.heading);
+        fz = -Math.cos(c.heading);
+        const rx = -fz;
+        const rz = fx;
+        for (let j = 0; j < nObs; j++) {
+          if (j === i) continue;
+          const o = obstacles[j]!;
+          const ox = o.x - c.x;
+          const oz = o.z - c.z;
+          const fd = ox * fx + oz * fz;
+          if (fd < 0.3 || fd > 14) continue;
+          const lat = Math.abs(ox * rx + oz * rz);
+          if (lat > (o.heading === undefined ? 2.1 : 1.85)) continue;
+          // Only follow traffic that points roughly the same way. Crossing traffic
+          // would otherwise freeze both cars at a junction in a mutual stand-off.
+          if (o.heading !== undefined && -fz * Math.sin(o.heading) - fx * Math.cos(o.heading) < 0.45) continue;
+          if (fd < 5.6) desired = Math.min(desired, 0);
+          else desired = Math.min(desired, Math.max(0, (fd - 5.2) * 2.2));
+          if (o.speed > 1 && fd > 5.6) desired = Math.min(desired, Math.max(3.0, o.speed * 0.92 + (fd - 5.6) * 0.8));
+        }
+        const accel = desired > c.speed ? 4.6 : 11;
+        const v0 = c.speed;
+        c.speed = approachNum(c.speed, desired, accel * dt);
+        braking = c.speed < v0 - 0.02 || c.slow > 0;
+        steer = diff;
+        c.x += fx * c.speed * dt;
+        c.z += fz * c.speed * dt;
+      }
+      c.ind = Math.abs(steer) > 0.2 ? (steer > 0 ? -1 : 1) : 0;
+
+      // Brake lights, shape matrix, lamp points and the road light under the car.
+      c.brake = approachNum(c.brake, braking ? 1 : 0, dt * 7);
+      dummy.position.set(c.x, 0, c.z);
+      dummy.rotation.set(0, c.heading, 0);
+      dummy.scale.set(1, c.hScale, c.lScale);
+      dummy.updateMatrix();
+      shapeMeshes[c.shape]!.setMatrixAt(c.slot, dummy.matrix);
+      const rx = -fz;
+      const rz = fx;
+      const lx = c.hx * 0.7;
+      const lz = c.hz * 0.92;
+      const frontY = c.shape === 2 ? 0.88 : 0.66;
+      const rearY = c.shape === 2 ? 0.98 : 0.76;
+      const ka = 2 * i;
+      hp.setXYZ(ka, c.x + fx * c.hz + rx * lx, frontY, c.z + fz * c.hz + rz * lx);
+      hp.setXYZ(ka + 1, c.x + fx * c.hz - rx * lx, frontY, c.z + fz * c.hz - rz * lx);
+      tp.setXYZ(ka, c.x - fx * c.hz + rx * lx, rearY, c.z - fz * c.hz + rz * lx);
+      tp.setXYZ(ka + 1, c.x - fx * c.hz - rx * lx, rearY, c.z - fz * c.hz - rz * lx);
+      const br = c.brake;
+      tailCol.setXYZ(ka, 1.3 + 2.1 * br, 0.13 + 0.42 * br, 0.07 + 0.2 * br);
+      tailCol.setXYZ(ka + 1, 1.3 + 2.1 * br, 0.13 + 0.42 * br, 0.07 + 0.2 * br);
+      // Indicators: front and rear corner on the turning side, blinking.
+      const blink = c.ind !== 0 && Math.floor(time * 3.2 + c.id * 0.37) % 2 === 0;
+      if (blink) {
+        const side = c.ind * (c.hx + 0.06);
+        ip.setXYZ(ka, c.x + fx * lz + rx * side, frontY + 0.02, c.z + fz * lz + rz * side);
+        ip.setXYZ(ka + 1, c.x - fx * lz + rx * side, rearY + 0.02, c.z - fz * lz + rz * side);
+      } else {
+        ip.setXYZ(ka, 9999, 9999, 9999);
+        ip.setXYZ(ka + 1, 9999, 9999, 9999);
+      }
+      // Road light fades out with distance from the player (the camera sits near the player).
+      const pd = Math.hypot(c.x - player.x, c.z - player.z);
+      const fade = pd < 45 ? 1 : pd > 95 ? 0 : (95 - pd) / 50;
+      dummy.position.set(c.x + fx * (c.hz + 6.4), 0.05, c.z + fz * (c.hz + 6.4));
+      dummy.rotation.set(0, c.heading, 0);
+      dummy.scale.set(c.hx * 5.6, 1, 13.5);
+      dummy.updateMatrix();
+      poolMesh.setMatrixAt(ka, dummy.matrix);
+      tmpColor.setRGB(0.6 * fade, 0.53 * fade, 0.4 * fade);
+      poolMesh.setColorAt(ka, tmpColor);
+      dummy.position.set(c.x - fx * (c.hz + 4.4), 0.06, c.z - fz * (c.hz + 4.4));
+      dummy.rotation.set(0, c.heading + Math.PI, 0);
+      dummy.scale.set(c.hx * 2.9, 1, 9.0);
+      dummy.updateMatrix();
+      poolMesh.setMatrixAt(ka + 1, dummy.matrix);
+      const tw = (0.6 + 0.8 * br) * fade;
+      tmpColor.setRGB(tw, 0.09 * tw, 0.05 * tw);
+      poolMesh.setColorAt(ka + 1, tmpColor);
+    }
+    for (const m of shapeMeshes) m.instanceMatrix.needsUpdate = true;
+    hp.needsUpdate = true;
+    tp.needsUpdate = true;
+    ip.needsUpdate = true;
+    tailCol.needsUpdate = true;
+    poolMesh.instanceMatrix.needsUpdate = true;
+    if (poolMesh.instanceColor) poolMesh.instanceColor.needsUpdate = true;
+  }
+
+  // Initial matrices so that cars are in place before the first update tick.
+  cars.forEach((c) => {
+    dummy.position.set(c.x, 0, c.z);
+    dummy.rotation.set(0, c.heading, 0);
+    dummy.scale.set(1, c.hScale, c.lScale);
+    dummy.updateMatrix();
+    shapeMeshes[c.shape]!.setMatrixAt(c.slot, dummy.matrix);
+  });
+  for (const m of shapeMeshes) m.instanceMatrix.needsUpdate = true;
+
