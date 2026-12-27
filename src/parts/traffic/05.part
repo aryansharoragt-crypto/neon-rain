@@ -25,6 +25,7 @@
     },
     setVisible(on: boolean) {
       for (const m of shapeMeshes) m.visible = on;
+      for (const m of detailMeshes) m.visible = on;
       headLights.visible = on;
       tailLights.visible = on;
       indLights.visible = on;

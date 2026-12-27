@@ -6,6 +6,7 @@
     dummy.scale.set(1, p.hScale, p.lScale);
     dummy.updateMatrix();
     shapeMeshes[p.shape]!.setMatrixAt(p.slot, dummy.matrix);
+    detailMeshes[p.shape]!.setMatrixAt(p.slot, dummy.matrix);
   });
 
   /* ---------------- Lights: additive Points clouds, two points per car ---------------- */
