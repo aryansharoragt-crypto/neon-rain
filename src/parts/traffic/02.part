@@ -179,31 +179,43 @@ export function createTraffic(
     placed++;
   }
 
-  /* ---------------- Five car shapes, each one instanced mesh with two material groups ---------------- */
-  const paintMat = new THREE.MeshStandardMaterial({ vertexColors: true, color: 0xffffff, roughness: 0.36, metalness: 0.5, envMapIntensity: 1.0 });
-  const detailMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.55, envMapIntensity: 1.1 });
+  /* ---------------- Five car shapes: a paint mesh and a detail mesh each ---------------- */
+  const paintMat = new THREE.MeshStandardMaterial({ vertexColors: true, color: 0xffffff, roughness: 0.42, metalness: 0.42, envMapIntensity: 0.85 });
+  const detailMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.42, envMapIntensity: 0.95 });
   const shapeCount = CAR_SHAPES.map((_, k) => cars.reduce((n, c) => n + (c.shape === k ? 1 : 0), 0) + parked.reduce((n, p) => n + (p.shape === k ? 1 : 0), 0));
   const shapeMeshes: THREE.InstancedMesh[] = [];
+  const detailMeshes: THREE.InstancedMesh[] = [];
   const dummy = new THREE.Object3D();
   const tmpColor = new THREE.Color();
   for (let k = 0; k < CAR_SHAPES.length; k++) {
-    const m = new THREE.InstancedMesh(makeCarGeometry(CAR_SHAPES[k]!), [paintMat, detailMat], Math.max(1, shapeCount[k]!));
-    m.name = `traffic-${CAR_SHAPES[k]}`;
-    m.count = shapeCount[k]!;
-    m.frustumCulled = false;
-    m.layers.enable(REFLECT_LAYER);
-    m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    shapeMeshes.push(m);
-    scene.add(m);
+    const parts = makeCarParts(CAR_SHAPES[k]!);
+    const cnt = Math.max(1, shapeCount[k]!);
+    const pm = new THREE.InstancedMesh(parts.paint, paintMat, cnt);
+    pm.name = `traffic-${CAR_SHAPES[k]}`;
+    const dm = new THREE.InstancedMesh(parts.detail, detailMat, cnt);
+    dm.name = `traffic-${CAR_SHAPES[k]}-detail`;
+    for (const m of [pm, dm]) {
+      m.count = shapeCount[k]!;
+      m.frustumCulled = false;
+      m.layers.enable(REFLECT_LAYER);
+      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      scene.add(m);
+    }
+    shapeMeshes.push(pm);
+    detailMeshes.push(dm);
   }
   const slotFill: number[] = new Array(CAR_SHAPES.length).fill(0);
+  // Deterministic per-slot shade: some cars are cleaner, some are dustier.
+  const shadeOf = (slot: number) => 0.8 + 0.26 * ((slot * 0.618 + 0.21) % 1);
   cars.forEach((c) => {
     c.slot = slotFill[c.shape]!++;
-    tmpColor.setRGB(c.color[0], c.color[1], c.color[2]);
+    const sh = shadeOf(c.slot + c.shape * 7);
+    tmpColor.setRGB(c.color[0] * sh, c.color[1] * sh, c.color[2] * sh);
     shapeMeshes[c.shape]!.setColorAt(c.slot, tmpColor);
   });
   parked.forEach((p) => {
     p.slot = slotFill[p.shape]!++;
-    tmpColor.setRGB(p.color[0], p.color[1], p.color[2]);
+    const sh = shadeOf(p.slot + p.shape * 11);
+    tmpColor.setRGB(p.color[0] * sh, p.color[1] * sh, p.color[2] * sh);
     shapeMeshes[p.shape]!.setColorAt(p.slot, tmpColor);
   });
