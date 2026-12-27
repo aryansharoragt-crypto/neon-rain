@@ -1,0 +1,489 @@
+    // Android and other browsers: no prompt needed.
+    tiltPermission = 'granted';
+    attachTiltListener();
+    tiltStatusKey = tiltRaw === null ? 'idle' : 'active';
+    updateTiltUi();
+    return 'granted';
+  }
+
+  function toggleTiltFromUi() {
+    if (!isTouchUi) return;
+    if (tiltEnabled && tiltSupported) {
+      setTiltEnabled(false);
+      return;
+    }
+    tiltEnabled = tiltSupported;
+    tiltStatusKey = tiltSupported ? 'idle' : 'unsupported';
+    saveTiltPrefs();
+    updateTiltUi();
+    if (tiltSupported) void requestTiltOnGesture();
+  }
+
+  function updateTiltDot() {
+    if (!els.tiltDot) return;
+    els.tiltDot.style.left = `${50 + clamp(tiltSteer, -1, 1) * 42}%`;
+  }
+
+  function updateTitleHint() {
+    if (!isTouchUi) return;
+    if (!tiltSupported) {
+      els.titleHint.textContent = 'Motion sensors are not available here. Use the on-screen arrows to steer.';
+    } else if (!tiltEnabled) {
+      els.titleHint.textContent =
+        tiltStatusKey === 'denied'
+          ? 'Motion access was not allowed, so tilt is off. Use the arrows, or tap TILT to try again.'
+          : 'Tilt steering is off. Tap TILT to turn it on. The on-screen arrows always work.';
+    } else if (tiltListening) {
+      els.titleHint.textContent = 'Tilt the phone left or right to steer. Tap TILT to tune sensitivity or centre. The arrows always work.';
+    } else {
+      els.titleHint.textContent = 'Tap START ENGINE to steer by tilting the phone. Tap TILT to tune it. The arrows always work.';
+    }
+  }
+
+  function updateTiltUi() {
+    if (!els.tiltPanel) return;
+    const on = isTouchUi && tiltEnabled && tiltSupported;
+    els.tiltBtn.classList.toggle('off', !on);
+    els.titleTiltBtn.classList.toggle('off', !on);
+    els.titleTiltState.textContent = on ? 'ON' : 'OFF';
+    els.tiltToggle.setAttribute('aria-checked', on ? 'true' : 'false');
+    els.tiltToggleText.textContent = on ? 'ON' : 'OFF';
+    if (document.activeElement !== els.tiltSens) els.tiltSens.value = tiltSensitivity.toFixed(2);
+    els.tiltSensVal.textContent = `${tiltSensitivity.toFixed(1)}×`;
+    els.tiltModeNote.textContent = on ? (tiltListening ? 'Motion sensors are live' : 'Motion sensors start on Start') : 'Off — arrows only';
+
+    let text: string;
+    let tone = '';
+    if (!tiltSupported) {
+      text = 'This browser does not share motion data. Use the on-screen arrows to steer.';
+      tone = 'warn';
+    } else if (!tiltEnabled) {
+      if (tiltStatusKey === 'denied') {
+        text =
+          "Motion access was not allowed, so tilt is off. On iPhone, allow Motion & Orientation Access in Settings → Safari, then tap the switch above to try again. The on-screen arrows still work.";
+        tone = 'warn';
+      } else {
+        text = 'Tilt is off. Tap the switch to turn it on. The on-screen arrows still work.';
+      }
+    } else if (!tiltListening) {
+      text = 'Tilt is ready. Tap START ENGINE, then tap Allow if iPhone asks for motion access. You can also hold the phone in your grip here and wait for the first reading.';
+    } else if (tiltRaw === null || tiltStatusKey !== 'active') {
+      text = 'Tilt is on. Hold the phone in your normal grip for a moment. The first reading sets straight ahead.';
+    } else {
+      text = 'Tilt is active. Hold steady: the marker stays in the dead zone near the middle. Tilt about 32° for full lock. Tap CENTRE to set a new straight-ahead grip.';
+      tone = 'ok';
+    }
+    els.tiltStatus.textContent = text;
+    els.tiltStatus.className = tone ? `tilt-status ${tone}` : 'tilt-status';
+    updateTiltDot();
+    updateTitleHint();
+  }
+
+  function openTiltPanel() {
+    if (!isTouchUi || tiltPanelOpen) return;
+    tiltResumeAfter = mode === 'playing' || mode === 'free' || mode === 'chase';
+    if (tiltResumeAfter) {
+      pauseGame();
+      els.paused.classList.add('hidden');
+    } else if (mode === 'paused') {
+      els.paused.classList.add('hidden');
+    }
+    els.fxPanel.classList.add('hidden');
+    els.tiltPanel.classList.remove('hidden');
+    tiltPanelOpen = true;
+    updateTiltUi();
+  }
+
+  function closeTiltPanel() {
+    if (!tiltPanelOpen) return;
+    tiltPanelOpen = false;
+    els.tiltPanel.classList.add('hidden');
+    if (tiltResumeAfter && mode === 'paused') {
+      tiltResumeAfter = false;
+      resumeGame();
+    } else {
+      tiltResumeAfter = false;
+      syncUiForMode();
+    }
+  }
+
+  // Android and other browsers without a permission prompt can start listening
+  // at once. iOS waits for the Start tap so the prompt has a user gesture.
+  if (isTouchUi && tiltEnabled && tiltSupported && !(DOE && typeof DOE.requestPermission === 'function')) {
+    attachTiltListener();
+  }
+
+  const onScreenOrientationChange = () => {
+    if (!tiltListening) return;
+    tiltZero = null;
+    tiltRaw = null;
+    tiltLast = null;
+    tiltTarget = 0;
+    tiltSteer = 0;
+    tiltStatusKey = 'idle';
+    updateTiltUi();
+  };
+  window.addEventListener('orientationchange', onScreenOrientationChange);
+  try {
+    screen.orientation?.addEventListener?.('change', onScreenOrientationChange);
+  } catch {
+    // Older Safari without ScreenOrientation events.
+  }
+
+  /* ---------------- Scene lighting per view ---------------- */
+  function applySceneLights(cine: boolean) {
+    // Cinematic keeps cool blue ambient light. Basic uses neutral warm light so
+    // the blocks keep the plain beige look of the comparison build.
+    hemi.color.setHex(cine ? 0x9fb6e8 : 0xffffff);
+    hemi.groundColor.setHex(cine ? 0x1e1c26 : 0x8c7456);
+    hemi.intensity = cine ? 0.5 : 2.25;
+    moon.color.setHex(cine ? 0xa8c0ff : 0xfff1dc);
+    moon.intensity = cine ? 0.3 : 1.3;
+    pointLights.forEach((l) => {
+      l.intensity = cine ? (l.userData.cineIntensity as number) : 0;
+    });
+  }
+
+  /* ---------------- View toggle + effects panel ---------------- */
+  function updateViewUi() {
+    els.viewName.textContent = cinematic ? 'CINEMATIC' : 'BASIC';
+    els.titleViewName.textContent = cinematic ? 'CINEMATIC' : 'BASIC';
+    els.viewBtn.classList.toggle('basic', !cinematic);
+    els.titleViewBtn.classList.toggle('basic', !cinematic);
+    els.fxPanel.classList.toggle('cine', cinematic);
+    els.fxPanel.classList.toggle('basic', !cinematic);
+    els.fxModeNote.classList.toggle('basic', !cinematic);
+    els.fxModeNote.textContent = cinematic ? 'CINEMATIC · ALL ON' : 'BASIC · PLAIN BUILD';
+    els.fxStates.forEach((s) => (s.textContent = cinematic ? 'ON' : 'OFF'));
+  }
+
+  function setView(on: boolean, silent = false) {
+    cinematic = on;
+    city.setCinematic(on);
+    car.setCinematic(on);
+    pipeline.setCinematic(on);
+    applySceneLights(on);
+    updateViewUi();
+    if (!silent && (mode === 'playing' || mode === 'free' || mode === 'chase')) {
+      showToast(
+        on
+          ? '<b>CINEMATIC VIEW</b> · instancing, PBR, reflection, bloom, volume, grade — all on'
+          : '<b>BASIC VIEW</b> · plain low-poly build, same city and same car',
+        2200,
+      );
+    }
+  }
+
+  function toggleView() {
+    setView(!cinematic);
+  }
+
+  function toggleFxPanel() {
+    els.fxPanel.classList.toggle('hidden');
+    updateViewUi();
+  }
+
+  /* ---------------- HUD ---------------- */
+  function showToast(html: string, ms = 1900) {
+    els.toast.innerHTML = html;
+    els.toast.classList.add('show');
+    window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => els.toast.classList.remove('show'), ms);
+  }
+
+  function syncUiForMode() {
+    const inGame = mode === 'playing' || mode === 'free' || mode === 'chase';
+    els.hud.classList.toggle('hidden', !inGame);
+    if (inGame) els.touch.classList.toggle('hidden', !isTouchUi);
+    els.title.classList.toggle('hidden', mode !== 'title');
+    els.paused.classList.toggle('hidden', mode !== 'paused');
+    els.result.classList.toggle('hidden', mode !== 'result');
+    if (els.chaseHud) els.chaseHud.classList.toggle('hidden', mode !== 'chase');
+    document.body.classList.toggle('chasing', mode === 'chase');
+    // Traffic is hidden on the title screen so the hero shot stays clean.
+    traffic.setVisible(mode !== 'title');
+  }
+
+  function gateHintText(g: { x: number; z: number }) {
+    const dx = g.x - C.x;
+    const dz = g.z - C.z;
+    const fx = -Math.sin(C.heading);
+    const fz = -Math.cos(C.heading);
+    const along = dx * fx + dz * fz;
+    const side = dx * -fz + dz * fx;
+    const ang = Math.atan2(side, along);
+    const dist = Math.round(Math.hypot(dx, dz));
+    let hint = 'STRAIGHT';
+    if (Math.abs(ang) > 2.45) hint = 'TURN BACK';
+    else if (ang > 0.4) hint = 'TURN RIGHT →';
+    else if (ang < -0.4) hint = '← TURN LEFT';
+    return `${dist} M · ${hint}`;
+  }
+
+  function updateChaseHud() {
+    if (!els.chaseHud) return;
+    const show = mode === 'chase';
+    els.chaseHud.classList.toggle('hidden', !show);
+    if (!show) return;
+    const starEls = els.heatStars.children;
+    for (let i = 0; i < starEls.length; i++) {
+      const el = starEls[i] as HTMLElement;
+      el.classList.toggle('lit', chase.heat >= i + 0.98);
+      el.classList.toggle('part', chase.heat > i + 0.02 && chase.heat < i + 0.98);
+    }
+    const near = police.nearest(C.x, C.z);
+    if (near) {
+      const dx = near.cop.x - C.x;
+      const dz = near.cop.z - C.z;
+      const fx = -Math.sin(C.heading);
+      const fz = -Math.cos(C.heading);
+      const along = dx * fx + dz * fz;
+      const side = dx * -fz + dz * fx;
+      const deg = (Math.atan2(side, along) * 180) / Math.PI;
+      els.copArrow.style.transform = `rotate(${deg.toFixed(1)}deg)`;
+      els.copArrow.classList.remove('hidden');
+      els.copDist.textContent = `${Math.round(near.dist)} M`;
+    } else {
+      els.copArrow.classList.add('hidden');
+      els.copDist.textContent = 'CLEAR';
+    }
+    els.payout.textContent = `$${fmt(Math.max(0, Math.round(chase.payout)))}`;
+    let note = 'STAY CLEAN';
+    if (near) {
+      if (chase.pinned) note = 'PINNED · MOVE!';
+      else if (chase.seen) note = 'IN SIGHT';
+      else note = `HIDING · ${Math.max(0, 5 - chase.unseen).toFixed(1)}s`;
+    } else if (chase.heat > 0.04) note = 'HEAT COOLING';
+    els.evadeNote.textContent = note;
+    els.evadeNote.className = `evade-note${near && chase.seen ? ' seen' : near ? ' hiding' : ''}`;
+    els.chaseBustFill.style.width = `${Math.round(clamp(chase.bust, 0, 1) * 100)}%`;
+    els.chasePayoutBox.classList.toggle('alert', chase.pinned || chase.bust > 0.6);
+  }
+
+  function updateHud(dt: number, force = false) {
+    if (!force) {
+      hudAcc += dt;
+      if (hudAcc < 0.06) return;
+      hudAcc = 0;
+    }
+    const kmh = Math.round(Math.abs(C.speedF) * 3.6);
+    els.speed.textContent = String(kmh);
+    els.speedFill.style.width = `${clamp((kmh / 230) * 100, 0, 100)}%`;
+    els.nitroFill.style.width = `${Math.round(C.nitro * 100)}%`;
+    if (mode === 'chase') {
+      els.score.textContent = `$${fmt(Math.max(0, Math.round(chase.payout)))}`;
+      els.bestMini.textContent = `BEST $${fmt(bestChase)}`;
+    } else {
+      els.score.textContent = pad6(run.score);
+      els.bestMini.textContent = `BEST ${fmt(best)}`;
+    }
+
+    if (mode === 'playing') {
+      els.timerLabel.textContent = 'TIME';
+      els.timer.textContent = Math.max(0, run.timeLeft).toFixed(1);
+      els.timer.classList.toggle('low', run.timeLeft < 8);
+      const g = city.gates[run.nextGate];
+      if (g) {
+        els.gateInfo.textContent = `GATE ${run.nextGate + 1} / ${GATE_COUNT}`;
+        els.gateHint.textContent = gateHintText(g);
+      }
+    } else if (mode === 'free') {
+      els.timerLabel.textContent = 'MODE';
+      els.timer.textContent = 'FREE';
+      els.timer.classList.remove('low');
+      els.gateInfo.textContent = 'FREE ROAM';
+      els.gateHint.textContent = districtAt(C.x, C.z);
+    } else if (mode === 'chase') {
+      els.timerLabel.textContent = 'SURVIVED';
+      els.timer.textContent = chase.time.toFixed(1);
+      els.timer.classList.remove('low');
+      els.gateInfo.textContent = `HEAT ${chase.stars} / 5`;
+      els.gateHint.textContent = chase.pinned ? 'PINNED · MOVE!' : chase.seen ? 'IN SIGHT' : 'BREAK LINE OF SIGHT';
+    } else if (mode === 'title') {
+      els.timerLabel.textContent = 'TIME';
+      els.timer.textContent = '40.0';
+      els.timer.classList.remove('low');
+      els.gateInfo.textContent = `GATE 1 / ${GATE_COUNT}`;
+      els.gateHint.textContent = 'READY';
+    }
+    updateChaseHud();
+  }
+
+  /* ---------------- Car setup + run flow ---------------- */
+  function setCarTransform(dt = 1 / 60) {
+    car.root.position.set(C.x, 0, C.z);
+    car.root.rotation.y = C.heading;
+    // Front wheels steer with the same smooth value the physics uses.
+    C.steerVis = damp(C.steerVis, C.steer * 0.46, 12, dt);
+    for (let i = 0; i < car.wheels.length; i++) {
+      const w = car.wheels[i]!;
+      if (i < 2) w.pivot.rotation.y = C.steerVis;
+      w.spinner.rotation.x = C.wheelSpin;
+    }
+    if (mode !== 'title') {
+      const pitchTarget = clamp(C.accelPitch * 0.0025, -0.055, 0.055);
+      const rollTarget = clamp(-C.yawRate * C.speedF * 0.0045, -0.1, 0.1);
+      car.body.rotation.x = damp(car.body.rotation.x, pitchTarget, 7, dt);
+      car.body.rotation.z = damp(car.body.rotation.z, rollTarget, 6, dt);
+      car.body.position.y = damp(car.body.position.y, 0, 8, dt);
+    } else {
+      car.body.rotation.x = damp(car.body.rotation.x, 0, 5, dt);
+      car.body.rotation.z = damp(car.body.rotation.z, 0, 5, dt);
+      car.body.position.y = Math.sin(time * 22) * 0.0018;
+    }
+  }
+
+  function resetCar(x: number, z: number, heading = 0) {
+    C.x = x;
+    C.z = z;
+    C.heading = heading;
+    C.vx = 0;
+    C.vz = 0;
+    C.speedF = 0;
+    C.speedR = 0;
+    C.steer = 0;
+    C.steerVis = 0;
+    C.wheelSpin = 0;
+    C.nitro = 1;
+    C.boosting = false;
+    C.accelPitch = 0;
+    C.yawRate = 0;
+    C.scrape = 0;
+    car.body.rotation.set(0, 0, 0);
+    car.body.position.y = 0;
+    car.setBoost(false);
+    car.setBrake(false);
+    lastForward.set(-Math.sin(heading), -Math.cos(heading));
+    setCarTransform(1);
+  }
+
+  function chaseTargets() {
+    const speedAbs = Math.abs(C.speedF);
+    const s01 = clamp(speedAbs / 58, 0, 1);
+    const fx = -Math.sin(C.heading);
+    const fz = -Math.cos(C.heading);
+    const rx = -fz;
+    const rz = fx;
+    // Low, close chase camera: the coupe fills the lower centre of the frame
+    // with the wing and tail bar in view, the street rising behind it.
+    const back = 7.0 + s01 * 2.2;
+    const height = 2.5 + s01 * 0.42;
+    const lat = clamp(-C.speedR * 0.085, -0.95, 0.95);
+    camPos.set(C.x - fx * back + rx * lat, height, C.z - fz * back + rz * lat);
+    const lookAhead = 10 + s01 * 12;
+    camLook.set(C.x + fx * lookAhead, 0.95, C.z + fz * lookAhead);
+  }
+
+  function snapChase() {
+    chaseTargets();
+    camera.position.copy(camPos);
+    camera.lookAt(camLook);
+    camera.fov = isTouchUi && window.innerHeight > window.innerWidth ? 56 : 49;
+    camera.updateProjectionMatrix();
+  }
+
+  function startRun() {
+    audio.ensure();
+    city.resetGates(mulberry32(1));
+    city.setGatesVisible(true);
+    run = { timeLeft: 40, score: 0, gatesDone: 0, nextGate: 0, topSpeed: 0 };
+    chase = newChase();
+    police.clear();
+    audio.setSiren(0);
+    resetCar(SPAWN.x, SPAWN.z);
+    mode = 'playing';
+    lastRun = 'gate';
+    clearInputs();
+    els.fxPanel.classList.add('hidden');
+    syncUiForMode();
+    snapChase();
+    perfWarm = 0;
+    perfAccum = 0;
+    perfFrames = 0;
+    hudAcc = 1;
+    updateHud(0, true);
+    audio.chime('start');
+    showToast('<b>GO.</b> Hit the glowing rings: down Neon Ave, around the ring road, back to the avenue. Each gate adds +7 seconds.', 3000);
+  }
+
+  function enterChase() {
+    audio.ensure();
+    city.setGatesVisible(false);
+    run = { timeLeft: 0, score: 0, gatesDone: 0, nextGate: 0, topSpeed: 0 };
+    chase = newChase();
+    police.clear();
+    audio.setSiren(0);
+    trafficHitCd = {};
+    resetCar(SPAWN.x, SPAWN.z);
+    mode = 'chase';
+    lastRun = 'chase';
+    clearInputs();
+    els.fxPanel.classList.add('hidden');
+    syncUiForMode();
+    snapChase();
+    perfWarm = 0;
+    perfAccum = 0;
+    perfFrames = 0;
+    hudAcc = 1;
+    updateHud(0, true);
+    audio.chime('start');
+    showToast('<b>STAY CLEAN.</b> Speed, red lights and crashes bring police heat. Break line of sight to shake them off.', 3600);
+  }
+
+  function finishRun(cleared: boolean) {
+    if (mode !== 'playing') return;
+    mode = 'result';
+    lastRun = 'gate';
+    let bonus = 0;
+    if (cleared) {
+      bonus = Math.round(run.timeLeft * 20 + C.nitro * 100);
+      run.score += bonus;
+    }
+    const isBest = run.score > best;
+    if (isBest) {
+      best = run.score;
+      try {
+        localStorage.setItem('neonRainBest', String(best));
+      } catch {
+        // Private mode / disabled storage: best simply lasts for this session.
+      }
+    }
+    els.resultEyebrow.textContent = cleared ? 'RUN COMPLETE' : 'TIME UP';
+    els.resultTitle.textContent = cleared ? 'STREET CLEARED.' : 'TIME UP.';
+    els.resultNote.textContent = cleared
+      ? isBest
+        ? `New best. Time bonus + nitro bonus added ${fmt(bonus)} points.`
+        : `Time bonus + nitro bonus added ${fmt(bonus)} points. Run it again for a cleaner line.`
+      : isBest
+        ? 'New best, even without all twelve gates. The clock takes this round.'
+        : `You cleared ${run.gatesDone} of ${GATE_COUNT} gates. Each gate adds 7 seconds; nitro helps you beat the clock.`;
+    els.resL1.textContent = 'SCORE';
+    els.resL2.textContent = 'GATES';
+    els.resL3.textContent = 'TOP SPEED';
+    els.resL4.textContent = 'BEST';
+    els.resultScore.textContent = fmt(run.score);
+    els.resultGates.textContent = `${run.gatesDone} / ${GATE_COUNT}`;
+    els.resultTop.innerHTML = `${Math.round(run.topSpeed)} <small>KM/H</small>`;
+    els.resultBest.textContent = fmt(best);
+    clearInputs();
+    syncUiForMode();
+    audio.quietEngine();
+    audio.chime(cleared ? 'finish' : 'fail');
+  }
+
+  function finishChase() {
+    if (mode !== 'chase') return;
+    mode = 'result';
+    lastRun = 'chase';
+    const payout = Math.max(0, Math.round(chase.payout));
+    const isBest = payout > bestChase;
+    if (isBest) {
+      bestChase = payout;
+      try {
+        localStorage.setItem('neonRainChaseBest', String(bestChase));
+      } catch {
+        // Ignore storage failures.
+      }
+    }
+    els.resultEyebrow.textContent = 'BUSTED';
+    els.resultTitle.textContent = 'BUSTED.';
