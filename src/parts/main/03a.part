@@ -1,0 +1,300 @@
+  const askTiltOnTapForKey = () => requestTiltOnGesture();
+
+  bindButton('startBtn', startSelectedMode, askTiltOnTap);
+  bindButton('titleViewBtn', toggleView);
+  bindButton('viewBtn', toggleView);
+  bindButton('fxBtn', toggleFxPanel);
+  bindButton('muteBtn', toggleMute);
+  bindButton('pauseBtn', pauseGame);
+  bindButton('resumeBtn', resumeGame);
+  bindButton('restartBtn', restartCurrent, askTiltOnTap);
+  bindButton('againBtn', restartCurrent, askTiltOnTap);
+  bindButton('freeBtn', enterFreeRoam);
+  bindButton('chaseBtn', enterChase);
+  bindButton('changeModeBtn', backToTitle);
+  bindButton('pauseModeBtn', backToTitle);
+  els.modeBtns.forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      audio.ensure();
+      const m = btn.dataset.mode;
+      if (m === 'gate' || m === 'free' || m === 'chase') {
+        startMode = m;
+        updateModeUi();
+      }
+      btn.blur();
+    });
+  });
+  bindButton('tiltBtn', openTiltPanel);
+  bindButton('titleTiltBtn', openTiltPanel);
+  bindButton('tiltPauseBtn', openTiltPanel);
+  bindButton('tiltCloseBtn', closeTiltPanel);
+  bindButton('tiltToggle', toggleTiltFromUi);
+  bindButton('tiltCentreBtn', () => {
+    calibrateTilt();
+  });
+
+  els.tiltSens.addEventListener('input', () => {
+    tiltSensitivity = clamp(parseFloat(els.tiltSens.value) || 1, TILT_SENS_MIN, TILT_SENS_MAX);
+    if (tiltListening && tiltLast && tiltRaw !== null && tiltZero !== null) {
+      tiltTarget = tiltShape(tiltRaw, tiltZero, tiltSensitivity);
+    }
+    saveTiltPrefs();
+    updateTiltUi();
+  });
+
+  document.querySelectorAll<HTMLButtonElement>('.tbtn').forEach((btn) => {
+    const act = btn.dataset.act as TouchAct;
+    const down = (e: PointerEvent) => {
+      e.preventDefault();
+      audio.ensure();
+      try {
+        btn.setPointerCapture(e.pointerId);
+      } catch {
+        // Some older browsers do not allow capture here; pointerup still fires.
+      }
+      touchState[act] = true;
+      btn.classList.add('is-down');
+    };
+    const up = () => {
+      touchState[act] = false;
+      btn.classList.remove('is-down');
+    };
+    btn.addEventListener('pointerdown', down);
+    btn.addEventListener('pointerup', up);
+    btn.addEventListener('pointercancel', up);
+    btn.addEventListener('lostpointercapture', up);
+    btn.addEventListener('contextmenu', (e) => e.preventDefault());
+  });
+
+  window.addEventListener('keydown', (e) => {
+    const code = e.code;
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(code)) e.preventDefault();
+    if (e.repeat) {
+      keys.add(code);
+      return;
+    }
+    keys.add(code);
+    audio.ensure();
+    if (tiltPanelOpen && (code === 'Escape' || code === 'KeyP')) {
+      closeTiltPanel();
+      return;
+    }
+    if (mode === 'title') {
+      if (code === 'Enter' || code === 'KeyW' || code === 'ArrowUp' || code === 'Space') {
+        if (code === 'Space') keys.delete('Space');
+        audio.ensure();
+        void askTiltOnTapForKey();
+        startSelectedMode();
+        return;
+      }
+    }
+    switch (code) {
+      case 'KeyV':
+        toggleView();
+        break;
+      case 'KeyE':
+        toggleFxPanel();
+        break;
+      case 'KeyP':
+        togglePause();
+        break;
+      case 'Escape':
+        if (!els.fxPanel.classList.contains('hidden')) {
+          els.fxPanel.classList.add('hidden');
+          e.preventDefault();
+        } else {
+          togglePause();
+        }
+        break;
+      case 'KeyM':
+        toggleMute();
+        break;
+      case 'KeyR':
+        recoverCar();
+        break;
+      case 'Enter':
+        if (mode === 'result') restartCurrent();
+        else if (mode === 'paused') resumeGame();
+        break;
+      case 'KeyT':
+        if (mode === 'title') {
+          startMode = startMode === 'gate' ? 'free' : startMode === 'free' ? 'chase' : 'gate';
+          updateModeUi();
+        }
+        break;
+      case 'Digit1':
+      case 'Digit2':
+      case 'Digit3':
+        if (mode === 'title') {
+          startMode = code === 'Digit1' ? 'gate' : code === 'Digit2' ? 'free' : 'chase';
+          updateModeUi();
+        }
+        break;
+      default:
+        break;
+    }
+  });
+
+  window.addEventListener('keyup', (e) => {
+    keys.delete(e.code);
+  });
+
+  window.addEventListener('blur', () => {
+    clearInputs();
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      if (mode === 'playing' || mode === 'free' || mode === 'chase') pauseGame();
+      else clearInputs();
+    } else {
+      lastFrame = performance.now();
+    }
+  });
+  window.addEventListener('pagehide', () => audio.setSiren(0));
+
+  canvas.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault();
+    if (mode === 'playing' || mode === 'free' || mode === 'chase') pauseGame();
+    els.loadText.textContent = 'The graphics context was lost. Reload the page to restart the engine.';
+    els.loading.classList.remove('hidden', 'done');
+  });
+
+  window.addEventListener('resize', () => {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+    pipeline.setSize(w, h, dpr);
+    updateViewUi();
+  });
+
+  /* ---------------- Debug / test hooks ---------------- */
+  (window as unknown as { __neon: unknown }).__neon = {
+    state: () => ({
+      mode,
+      cinematic,
+      x: +C.x.toFixed(2),
+      z: +C.z.toFixed(2),
+      heading: +C.heading.toFixed(3),
+      speedKmh: +(Math.abs(C.speedF) * 3.6).toFixed(1),
+      nitro: +C.nitro.toFixed(2),
+      score: Math.round(run.score),
+      timeLeft: +run.timeLeft.toFixed(2),
+      gatesDone: run.gatesDone,
+      nextGate: run.nextGate,
+      topSpeed: +run.topSpeed.toFixed(1),
+      gear: C.gear,
+      shift: +C.shiftT.toFixed(2),
+      shiftKick: +shiftKick.toFixed(2),
+      fov: +camera.fov.toFixed(1),
+      best,
+      bestChase,
+      dist: +run.dist.toFixed(1),
+      bestFree,
+      dpr,
+      touchUi: isTouchUi,
+      district: districtAt(C.x, C.z),
+      startMode,
+      lastRun,
+      gate: city.gates[run.nextGate] ? { x: city.gates[run.nextGate]!.x, z: city.gates[run.nextGate]!.z } : null,
+      drawCalls: renderer.info.render.calls,
+      triangles: renderer.info.render.triangles,
+      chase: {
+        heat: +chase.heat.toFixed(2),
+        stars: chase.stars,
+        peakStars: chase.peakStars,
+        payout: Math.round(chase.payout),
+        time: +chase.time.toFixed(1),
+        shaken: chase.shaken,
+        unseen: +chase.unseen.toFixed(2),
+        bust: +chase.bust.toFixed(2),
+        seen: chase.seen,
+        pinned: chase.pinned,
+        cops: police.cops.filter((c) => c.active).length,
+      },
+      tilt: {
+        enabled: tiltEnabled,
+        listening: tiltListening,
+        status: tiltStatusKey,
+        sens: tiltSensitivity,
+        target: +tiltTarget.toFixed(4),
+        steer: +tiltSteer.toFixed(4),
+      },
+    }),
+    tilt: {
+      state: () => ({
+        supported: tiltSupported,
+        enabled: tiltEnabled,
+        listening: tiltListening,
+        status: tiltStatusKey,
+        permission: tiltPermission,
+        raw: tiltRaw,
+        zero: tiltZero,
+        target: +tiltTarget.toFixed(4),
+        steer: +tiltSteer.toFixed(4),
+        sens: tiltSensitivity,
+        deadzone: TILT_DEADZONE,
+        full: TILT_FULL,
+        panelOpen: tiltPanelOpen,
+        heading: +C.heading.toFixed(4),
+      }),
+      // Pure curve check: same maths as the live input, using the current zero.
+      map: (beta: number, gamma: number, angle = 0) => {
+        const raw = tiltAngle(beta, gamma, angle);
+        return +tiltShape(raw, tiltZero ?? 0, clamp(tiltSensitivity, TILT_SENS_MIN, TILT_SENS_MAX)).toFixed(4);
+      },
+      // Simulate a sensor reading without a real phone.
+      feed: (beta: number, gamma: number, angle = 0) => {
+        if (!tiltListening) return null;
+        feedTilt(beta, gamma, angle);
+        return { target: +tiltTarget.toFixed(4), raw: tiltRaw };
+      },
+      enable: () => requestTiltOnGesture(),
+      disable: () => setTiltEnabled(false),
+      calibrate: () => calibrateTilt(),
+      setSensitivity: (v: number) => {
+        tiltSensitivity = clamp(v, TILT_SENS_MIN, TILT_SENS_MAX);
+        els.tiltSens.value = tiltSensitivity.toFixed(2);
+        if (tiltListening && tiltLast && tiltRaw !== null && tiltZero !== null) {
+          tiltTarget = tiltShape(tiltRaw, tiltZero, tiltSensitivity);
+        }
+        saveTiltPrefs();
+        updateTiltUi();
+        return tiltSensitivity;
+      },
+      open: openTiltPanel,
+      close: closeTiltPanel,
+    },
+    traffic: {
+      cars: () => traffic.debug(),
+      parked: () => traffic.parked.map((p) => ({ x: +p.x.toFixed(1), z: +p.z.toFixed(1) })),
+      pathOf: (i: number) => traffic.pathOf(i),
+      roadDistance: (x: number, z: number) => roadDistance(x, z),
+    },
+    police: {
+      cops: () =>
+        police.cops
+          .filter((c) => c.active)
+          .map((c) => ({ index: c.index, x: +c.x.toFixed(1), z: +c.z.toFixed(1), speed: +c.speed.toFixed(1), role: c.role })),
+      spawn: () => spawnCop(),
+      clear: () => police.clear(),
+    },
+    setHeat: (v: number) => {
+      chase.heat = clamp(v, 0, 5);
+      chase.stars = chase.heat <= 0.02 ? 0 : clamp(Math.ceil(chase.heat - 0.02), 0, 5);
+      updateHud(0, true);
+      return chase.stars;
+    },
+    setBust: (v: number) => {
+      chase.bust = clamp(v, 0, 1);
+      return chase.bust;
+    },
+    bustNow: () => {
+      chase.bust = 1;
+      finishChase();
+    },
+    startRun,
+    enterChase,
+    setView,
