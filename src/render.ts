@@ -128,7 +128,7 @@ export function createRenderPipeline(
   vol.uniforms.tDepth!.value = composer.renderTarget2.depthTexture;
   composer.addPass(vol);
 
-  const bloom = new UnrealBloomPass(new THREE.Vector2(size.x * dpr0, size.y * dpr0), 0.4, 0.6, 0.95);
+  const bloom = new UnrealBloomPass(new THREE.Vector2(size.x * dpr0, size.y * dpr0), 0.62, 0.72, 0.82);
   composer.addPass(bloom);
 
   const grade = new ShaderPass(ColorGradeShader);
