@@ -169,6 +169,10 @@
   const neonLayer = buildNeon(tex, volLights, rng, dummy);
   group.add(neonLayer.root);
 
+  /* ---------------- Street clutter and ruin: kerbs, shoulders, road edges ---------------- */
+  const clutterLayer = buildClutter(tex, rng, dummy);
+  group.add(clutterLayer.root);
+
   /* ---------------- Ground fog ---------------- */
   const fog = new THREE.FogExp2(FOG_COLOR, FOG_DENSITY);
 
@@ -220,6 +224,7 @@
       if (cableLines) cableLines.visible = on;
       sky.visible = on;
       neonLayer.setCinematic(on);
+      clutterLayer.setCinematic(on);
       scene.fog = on ? fog : null;
       scene.background = new THREE.Color(on ? 0x03050b : 0x24324a);
     },
@@ -241,6 +246,7 @@
       }
       skyMaterial.uniforms.uTime!.value = time;
       neonLayer.update(time, camera);
+      clutterLayer.update(time, dt, camera);
       gates.forEach((g, i) => {
         if (!g.group.visible) return;
         const isNext = i === nextGate;
