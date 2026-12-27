@@ -1,0 +1,311 @@
+/* ------------------------------------------------------------------ */
+/* Race visuals: route chevrons, checkpoint light gates, start gate,   */
+/* and the bot racers (traffic car shapes in racing colours + numbers).*/
+/* ------------------------------------------------------------------ */
+
+interface BotSpec {
+  name: string;
+  num: number;
+  hex: number;
+  css: string;
+  shape: CarShape;
+}
+
+const RACE_BOTS: BotSpec[] = [
+  { name: 'NOVA', num: 7, hex: 0xff3b3b, css: '#ff5a5a', shape: 'coupe' },
+  { name: 'BLAZE', num: 12, hex: 0x2f8cff, css: '#4aa3ff', shape: 'sedan' },
+  { name: 'VIPER', num: 3, hex: 0xffc400, css: '#ffd23d', shape: 'hatch' },
+  { name: 'ECHO', num: 24, hex: 0xa64dff, css: '#bd72ff', shape: 'pickup' },
+  { name: 'TITAN', num: 9, hex: 0x22dd77, css: '#45f095', shape: 'van' },
+];
+
+const RACE_MAX_CHEV = 96;
+const RACE_MAX_GATES = 12;
+
+function raceCanvasTex(w: number, h: number, draw: (c: CanvasRenderingContext2D, w: number, h: number) => void): THREE.CanvasTexture {
+  const cv = document.createElement('canvas');
+  cv.width = w;
+  cv.height = h;
+  const c = cv.getContext('2d')!;
+  draw(c, w, h);
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
+function raceChevronTex(): THREE.CanvasTexture {
+  return raceCanvasTex(128, 128, (c) => {
+    c.clearRect(0, 0, 128, 128);
+    c.lineJoin = 'round';
+    c.lineCap = 'round';
+    c.shadowColor = '#5fdcff';
+    c.shadowBlur = 10;
+    for (let k = 0; k < 3; k++) {
+      const y = 18 + k * 30;
+      c.strokeStyle = k === 0 ? '#eaffff' : '#8ceaff';
+      c.lineWidth = 12;
+      c.beginPath();
+      c.moveTo(20, y + 26);
+      c.lineTo(64, y);
+      c.lineTo(108, y + 26);
+      c.stroke();
+    }
+  });
+}
+
+function raceCheckerTex(): THREE.CanvasTexture {
+  return raceCanvasTex(256, 40, (c) => {
+    const cs = 20;
+    for (let y = 0; y < 40; y += cs) {
+      for (let x = 0; x < 256; x += cs) {
+        c.fillStyle = ((x / cs + y / cs) & 1) === 0 ? '#f4f7ff' : '#0b0d18';
+        c.fillRect(x, y, cs, cs);
+      }
+    }
+    c.fillStyle = '#5fdcff';
+    c.fillRect(0, 0, 256, 3);
+    c.fillRect(0, 37, 256, 3);
+  });
+}
+
+function raceNumberTex(num: number, css: string): THREE.CanvasTexture {
+  return raceCanvasTex(128, 80, (c) => {
+    c.clearRect(0, 0, 128, 80);
+    c.fillStyle = '#0b0d18';
+    c.fillRect(4, 4, 120, 72);
+    c.strokeStyle = css;
+    c.lineWidth = 6;
+    c.strokeRect(5, 5, 118, 70);
+    c.fillStyle = '#f4f7ff';
+    c.font = '900 58px Arial, Helvetica, sans-serif';
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillText(String(num), 64, 43);
+  });
+}
+
+function raceTagTex(name: string, num: number, css: string): THREE.CanvasTexture {
+  return raceCanvasTex(320, 72, (c) => {
+    c.clearRect(0, 0, 320, 72);
+    c.fillStyle = 'rgba(6, 8, 18, 0.86)';
+    c.beginPath();
+    c.moveTo(16, 6);
+    c.lineTo(304, 6);
+    c.lineTo(314, 36);
+    c.lineTo(304, 66);
+    c.lineTo(16, 66);
+    c.lineTo(6, 36);
+    c.closePath();
+    c.fill();
+    c.strokeStyle = css;
+    c.lineWidth = 4;
+    c.stroke();
+    c.fillStyle = css;
+    c.font = '900 34px Arial, Helvetica, sans-serif';
+    c.textAlign = 'left';
+    c.textBaseline = 'middle';
+    c.fillText(String(num), 26, 38);
+    c.fillStyle = '#f4f7ff';
+    c.fillText(name, 78, 38);
+  });
+}
+
+function mergeBoxes(list: { w: number; h: number; d: number; x: number; y: number; z: number }[]): THREE.BufferGeometry {
+  const pos: number[] = [];
+  const nor: number[] = [];
+  for (const b of list) {
+    const g = new THREE.BoxGeometry(b.w, b.h, b.d).translate(b.x, b.y, b.z).toNonIndexed();
+    const p = g.getAttribute('position');
+    const n = g.getAttribute('normal');
+    for (let i = 0; i < p.count; i++) {
+      pos.push(p.getX(i), p.getY(i), p.getZ(i));
+      nor.push(n.getX(i), n.getY(i), n.getZ(i));
+    }
+    g.dispose();
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  out.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  return out;
+}
+
+interface BotVisual {
+  grp: THREE.Group;
+  paintMat: THREE.MeshStandardMaterial;
+  spec: BotSpec;
+}
+
+interface RaceKit {
+  root: THREE.Group;
+  chev: THREE.InstancedMesh;
+  chevMat: THREE.MeshBasicMaterial;
+  gates: THREE.InstancedMesh;
+  gateMat: THREE.MeshBasicMaterial;
+  startGrp: THREE.Group;
+  finishGrp: THREE.Group;
+  bots: BotVisual[];
+  detailMat: THREE.MeshStandardMaterial;
+  dummy: THREE.Object3D;
+}
+
+function buildRaceKit(scene: THREE.Scene): RaceKit {
+  const root = new THREE.Group();
+  root.name = 'race-layer';
+  root.visible = false;
+  scene.add(root);
+
+  // Route chevrons: one instanced mesh, flat on the asphalt, additive glow.
+  const chevGeo = new THREE.PlaneGeometry(2.7, 2.0).rotateX(-Math.PI / 2);
+  const chevMat = new THREE.MeshBasicMaterial({
+    map: raceChevronTex(),
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    toneMapped: false,
+    color: 0xbfefff,
+  });
+  const chev = new THREE.InstancedMesh(chevGeo, chevMat, RACE_MAX_CHEV);
+  chev.name = 'race-chevrons';
+  chev.count = 0;
+  chev.frustumCulled = false;
+  chev.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  root.add(chev);
+
+  // Checkpoint light gates: two posts and a beam, one instanced mesh.
+  const gateGeo = mergeBoxes([
+    { w: 0.24, h: 5.2, d: 0.24, x: -9.6, y: 2.6, z: 0 },
+    { w: 0.24, h: 5.2, d: 0.24, x: 9.6, y: 2.6, z: 0 },
+    { w: 19.5, h: 0.22, d: 0.26, x: 0, y: 5.3, z: 0 },
+    { w: 2.4, h: 0.5, d: 0.3, x: 0, y: 5.65, z: 0 },
+  ]);
+  const gateMat = new THREE.MeshBasicMaterial({ color: 0xffb347, toneMapped: false });
+  const gates = new THREE.InstancedMesh(gateGeo, gateMat, RACE_MAX_GATES);
+  gates.name = 'race-gates';
+  gates.count = 0;
+  gates.frustumCulled = false;
+  root.add(gates);
+
+  // Start / finish gates with a chequered banner.
+  const checkerTex = raceCheckerTex();
+  const pillarGeo = new THREE.BoxGeometry(0.36, 6.3, 0.36);
+  const pillarMat = new THREE.MeshBasicMaterial({ color: 0x6fe6ff, toneMapped: false });
+  const bannerGeo = new THREE.PlaneGeometry(19.6, 1.7);
+  const bannerMat = new THREE.MeshBasicMaterial({ map: checkerTex, side: THREE.DoubleSide, toneMapped: false });
+  const makeCheckerGate = (): THREE.Group => {
+    const g = new THREE.Group();
+    for (const sx of [-1, 1]) {
+      const p = new THREE.Mesh(pillarGeo, pillarMat);
+      p.position.set(sx * 9.7, 3.15, 0);
+      g.add(p);
+    }
+    const banner = new THREE.Mesh(bannerGeo, bannerMat);
+    banner.position.set(0, 5.35, 0);
+    g.add(banner);
+    return g;
+  };
+  const startGrp = makeCheckerGate();
+  startGrp.name = 'race-start-gate';
+  root.add(startGrp);
+  const finishGrp = makeCheckerGate();
+  finishGrp.name = 'race-finish-gate';
+  finishGrp.visible = false;
+  root.add(finishGrp);
+
+  // Bot cars: normal traffic models, racing paint, roof number, floating name tag.
+  const detailMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.42, envMapIntensity: 0.95 });
+  const numGeo = new THREE.PlaneGeometry(1.02, 0.64).rotateX(-Math.PI / 2);
+  const bots: BotVisual[] = RACE_BOTS.map((spec) => {
+    const parts = makeCarParts(spec.shape);
+    const ss = SHAPE_SPEC[spec.shape];
+    const grp = new THREE.Group();
+    grp.name = `race-bot-${spec.num}`;
+    grp.visible = false;
+    const paintMat = new THREE.MeshStandardMaterial({ vertexColors: true, color: spec.hex, roughness: 0.42, metalness: 0.42, envMapIntensity: 0.85 });
+    const paint = new THREE.Mesh(parts.paint, paintMat);
+    paint.name = 'bot-paint';
+    grp.add(paint);
+    const detail = new THREE.Mesh(parts.detail, detailMat);
+    detail.name = 'bot-detail';
+    grp.add(detail);
+    const numMesh = new THREE.Mesh(
+      numGeo,
+      new THREE.MeshBasicMaterial({ map: raceNumberTex(spec.num, spec.css), transparent: true, depthWrite: false, toneMapped: false }),
+    );
+    numMesh.position.set(0, ss.roof + 0.065, -ss.len / 2 + ss.hood + ss.cabin / 2);
+    grp.add(numMesh);
+    const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: raceTagTex(spec.name, spec.num, spec.css), transparent: true, depthWrite: false, toneMapped: false }));
+    tag.scale.set(3.0, 0.675, 1);
+    tag.position.set(0, ss.roof + 1.0, 0);
+    grp.add(tag);
+    root.add(grp);
+    return { grp, paintMat, spec };
+  });
+  return { root, chev, chevMat, gates, gateMat, startGrp, finishGrp, bots, detailMat, dummy: new THREE.Object3D() };
+}
+
+/** Lay chevrons and checkpoint gates along the chosen course. */
+function dressCourse(kit: RaceKit, c: RaceCourse): void {
+  const N = c.pts.length;
+  const qY = new THREE.Quaternion();
+  const qX = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0));
+  const up = new THREE.Vector3(0, 1, 0);
+  const d = kit.dummy;
+  const headingAt = (i: number) => Math.atan2(-c.dirs[i]!.x, -c.dirs[i]!.z);
+
+  // Chevrons every 22 m along the racing line, up to the flag.
+  const dress = c.loop ? c.len : c.finishS;
+  const spacing = 22;
+  const count = Math.min(RACE_MAX_CHEV, Math.floor(dress / spacing));
+  for (let k = 0; k < count; k++) {
+    const s = k * spacing + 10;
+    const i = Math.min(N - 1, Math.floor(s / c.step));
+    const p = c.pts[i]!;
+    qY.setFromAxisAngle(up, headingAt(i));
+    d.position.set(p.x, 0.075, p.z);
+    d.quaternion.copy(qY).multiply(qX);
+    d.scale.set(1, 1, 1);
+    d.updateMatrix();
+    kit.chev.setMatrixAt(k, d.matrix);
+  }
+  kit.chev.count = count;
+  kit.chev.instanceMatrix.needsUpdate = true;
+
+  // Checkpoint gates every ~260 m (never within 34 m of the start line).
+  let gCount = 0;
+  for (let k = 1; k < RACE_MAX_GATES; k++) {
+    const s = k * 260;
+    if (s > dress - 40) break;
+    const i = Math.min(N - 1, Math.round(s / c.step));
+    const p = c.pts[i]!;
+    d.position.set(p.x, 0, p.z);
+    d.quaternion.setFromAxisAngle(up, headingAt(i));
+    d.scale.set(1, 1, 1);
+    d.updateMatrix();
+    kit.gates.setMatrixAt(gCount, d.matrix);
+    gCount++;
+  }
+  kit.gates.count = gCount;
+  kit.gates.instanceMatrix.needsUpdate = true;
+
+  // Start gate sits on the line at point 0; the sprint gets its own finish gate.
+  const p0 = c.pts[0]!;
+  kit.startGrp.position.set(p0.x, 0, p0.z);
+  kit.startGrp.rotation.y = headingAt(0);
+  kit.startGrp.visible = true;
+  if (c.loop) {
+    kit.finishGrp.visible = false;
+  } else {
+    let fi = N - 1;
+    for (let i = 0; i < N; i++) {
+      if (c.cum[i]! >= c.finishS) {
+        fi = i;
+        break;
+      }
+    }
+    const fp = c.pts[fi]!;
+    kit.finishGrp.position.set(fp.x, 0, fp.z);
+    kit.finishGrp.rotation.y = headingAt(fi);
+    kit.finishGrp.visible = true;
+  }
+}
