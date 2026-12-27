@@ -1,0 +1,385 @@
+      ${ROAD_PAINT}
+      void main() {
+        vec2 p = vWorldPos.xz;
+        float aaX = fwidth(p.x) * 1.2 + 0.0015;
+        float aaZ = fwidth(p.y) * 1.2 + 0.0015;
+        RoadInfo ri = roadInfo(p, max(aaX, aaZ));
+        float white, yellow, crosswalk;
+        roadPaint(p, ri, aaX, aaZ, white, yellow, crosswalk);
+        vec3 road = vec3(0.33, 0.35, 0.39);
+        // A few broad flat tone patches so the low-poly road is not a dead plate.
+        road *= 0.94 + 0.08 * smoothstep(0.2, 0.8, sin((p.x - p.y) * 0.021) * 0.5 + 0.5);
+        vec3 pave = vec3(0.43, 0.42, 0.4);
+        vec3 col = mix(pave, road, ri.inside);
+        col = mix(col, vec3(0.80, 0.81, 0.78), clamp(white + crosswalk, 0.0, 1.0) * ri.inside);
+        col = mix(col, vec3(0.88, 0.66, 0.16), yellow * ri.inside);
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* 4. Night sky dome                                                   */
+/* ------------------------------------------------------------------ */
+
+export function createSkyMaterial(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: { uTime: { value: 0 } },
+    vertexShader: /* glsl */ `
+      varying vec3 vDir;
+      void main() {
+        vDir = normalize(position);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      precision highp float;
+      uniform float uTime;
+      varying vec3 vDir;
+      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float vnoise(vec2 p) {
+        vec2 i = floor(p), f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+      }
+      float fbm(vec2 p) {
+        float s = 0.0, a = 0.5;
+        for (int i = 0; i < 4; i++) { s += a * vnoise(p); p = p * 2.03 + vec2(3.1, 1.7); a *= 0.5; }
+        return s;
+      }
+      void main() {
+        vec3 d = normalize(vDir);
+        float h = clamp(d.y, -0.1, 1.0);
+        // Deep navy night, no lavender: a narrow band of warm city glow low down.
+        vec3 zen = vec3(0.002, 0.004, 0.012);
+        vec3 mid = vec3(0.009, 0.018, 0.045);
+        vec3 horL = vec3(0.03, 0.042, 0.07);
+        vec3 horR = vec3(0.048, 0.048, 0.052);
+        vec3 hor = mix(horL, horR, smoothstep(-0.8, 0.8, d.x));
+        vec3 col = mix(hor, mid, smoothstep(0.0, 0.3, h));
+        col = mix(col, zen, smoothstep(0.2, 0.8, h));
+        vec2 cuv = d.xz / (max(d.y, 0.0) + 0.3) * 0.85 + vec2(uTime * 0.006, 0.0);
+        float cl = fbm(cuv + vec2(fbm(cuv * 0.7) * 0.8));
+        float cloudMask = smoothstep(0.42, 0.8, cl) * smoothstep(0.0, 0.18, h);
+        col = mix(col, col * 0.4 + vec3(0.012, 0.016, 0.03), cloudMask * 0.76);
+        // City glow lying low on the horizon.
+        float glow = pow(1.0 - clamp(abs(d.y) + 0.09, 0.0, 1.0), 7.0);
+        col += mix(vec3(0.075, 0.055, 0.065), vec3(0.15, 0.085, 0.045), smoothstep(0.12, 0.65, h)) * glow * 0.5;
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
+    side: THREE.BackSide,
+    depthWrite: false,
+    depthTest: false,
+    fog: false,
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* 5. Light cones (volumetric-looking shafts under the lamps)          */
+/* ------------------------------------------------------------------ */
+
+export function createConeMaterial(color: THREE.ColorRepresentation, opacity: number): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uColor: { value: new THREE.Color(color) },
+      uCamPos: { value: new THREE.Vector3() },
+      uOpacity: { value: opacity },
+      uTime: { value: 0 },
+    },
+    vertexShader: /* glsl */ `
+      varying vec3 vWorldPos;
+      varying vec3 vNormalW;
+      varying vec2 vUv2;
+      void main() {
+        mat4 im = instanceMatrix;
+        vec4 wp = modelMatrix * im * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        vNormalW = normalize(mat3(modelMatrix) * mat3(im) * normal);
+        vUv2 = uv;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      precision highp float;
+      uniform vec3 uColor, uCamPos;
+      uniform float uOpacity, uTime;
+      varying vec3 vWorldPos;
+      varying vec3 vNormalW;
+      varying vec2 vUv2;
+      void main() {
+        vec3 V = normalize(uCamPos - vWorldPos);
+        float facing = abs(dot(normalize(vNormalW), V));
+        float soft = pow(facing, 2.2);
+        // ConeGeometry UV: 1 at the apex, 0 at the wide base.
+        float along = smoothstep(0.0, 0.35, vUv2.y) * (0.18 + 0.82 * vUv2.y);
+        float dist = length(vWorldPos - uCamPos);
+        // Fade out well before the camera reaches the lamp: a cone that fills the
+        // lens (title shot, driving under a lamp) turns into one big washed-out blob.
+        float fade = smoothstep(5.0, 14.0, dist) * (1.0 - smoothstep(105.0, 150.0, dist));
+        float strength = uOpacity * soft * along * fade * (0.94 + 0.06 * sin(uTime * 1.7 + vWorldPos.z * 0.3));
+        gl_FragColor = vec4(uColor * strength, 1.0);
+      }
+    `,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    toneMapped: false,
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* 6. Post: volumetric in-scatter + bloom + colour grade               */
+/* ------------------------------------------------------------------ */
+
+export const VolumetricShader = {
+  name: 'VolumetricFogShader',
+  uniforms: {
+    tDiffuse: { value: null as THREE.Texture | null },
+    tDepth: { value: null as THREE.Texture | null },
+    uProjInv: { value: new THREE.Matrix4() },
+    uCamWorld: { value: new THREE.Matrix4() },
+    uCamPos: { value: new THREE.Vector3() },
+    uLightPos: { value: Array.from({ length: MAX_VOL_LIGHTS }, () => new THREE.Vector3()) },
+    uLightColor: { value: Array.from({ length: MAX_VOL_LIGHTS }, () => new THREE.Vector3()) },
+    uLightCount: { value: 0 },
+    uDensity: { value: 0.016 },
+    uFogDensity: { value: FOG_DENSITY },
+    uFogColor: { value: noisyUniformColor() },
+    uMaxDist: { value: 180 },
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = vec4(position.xy, 0.0, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    precision highp float;
+    #define MAX_LIGHTS ${MAX_VOL_LIGHTS}
+    uniform sampler2D tDiffuse;
+    uniform sampler2D tDepth;
+    uniform mat4 uProjInv;
+    uniform mat4 uCamWorld;
+    uniform vec3 uCamPos;
+    uniform vec3 uLightPos[MAX_LIGHTS];
+    uniform vec3 uLightColor[MAX_LIGHTS];
+    uniform int uLightCount;
+    uniform float uDensity, uFogDensity, uMaxDist;
+    uniform vec3 uFogColor;
+    varying vec2 vUv;
+
+    void main() {
+      vec3 base = texture2D(tDiffuse, vUv).rgb;
+      float depth = texture2D(tDepth, vUv).x;
+
+      // Reconstruct the world position behind this pixel.
+      vec4 clip = vec4(vUv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
+      vec4 view = uProjInv * clip;
+      view /= view.w;
+      vec3 world = (uCamWorld * vec4(view.xyz, 1.0)).xyz;
+
+      vec3 ray = world - uCamPos;
+      float sceneDist = length(ray);
+      vec3 rd = ray / max(sceneDist, 0.001);
+      float tEnd = min(sceneDist, uMaxDist);
+
+      // Single-scattering airlight from a point light in a uniform medium.
+      // The closed form of integral(dt / (h^2 + (t-tc)^2)) gives a soft halo
+      // around every lamp, sign and headlight that grows with fog density.
+      vec3 scatter = vec3(0.0);
+      for (int i = 0; i < MAX_LIGHTS; i++) {
+        if (i >= uLightCount) break;
+        vec3 L = uLightPos[i] - uCamPos;
+        float tc = dot(L, rd);
+        float h2 = max(dot(L, L) - tc * tc, 1.3);
+        float h = sqrt(h2);
+        float integral = (atan((tEnd - tc) / h) - atan(-tc / h)) / h;
+        integral = max(integral, 0.0);
+        float falloff = 1.0 / (1.0 + h2 * 0.0035);
+        scatter += uLightColor[i] * integral * falloff;
+      }
+      scatter *= uDensity;
+
+      // A low, cool haze layer on top of the scene fog. Sky pixels (depth 1)
+      // receive the fog tint as well, so the horizon melts into the city glow.
+      float haze = 1.0 - exp(-sceneDist * sceneDist * uFogDensity * uFogDensity * 0.16);
+      vec3 col = mix(base, uFogColor, haze * 0.3) + scatter;
+      gl_FragColor = vec4(col, 1.0);
+    }
+  `,
+};
+
+export const ColorGradeShader = {
+  name: 'TealOrangeGradeShader',
+  uniforms: {
+    tDiffuse: { value: null as THREE.Texture | null },
+    uTime: { value: 0 },
+    uResolution: { value: new THREE.Vector2(1, 1) },
+    uExposure: { value: 1.12 },
+    uVignette: { value: 0.55 },
+    uSpeed: { value: 0 },
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = vec4(position.xy, 0.0, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    precision highp float;
+    uniform sampler2D tDiffuse;
+    uniform float uTime, uExposure, uVignette, uSpeed;
+    uniform vec2 uResolution;
+    varying vec2 vUv;
+
+    vec3 aces(vec3 x) {
+      const float a = 2.51, b = 0.03, c = 2.43, d = 0.59, e = 0.14;
+      return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+    }
+    vec3 linearToSRGB(vec3 c) {
+      return mix(c * 12.92, 1.055 * pow(max(c, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));
+    }
+    float hash(vec2 p) {
+      return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
+    }
+
+    void main() {
+      vec2 dir = vUv - 0.5;
+      float r2 = dot(dir, dir);
+      float ca = (0.0004 + r2 * 0.0022) * (1.0 + uSpeed * 1.4);
+      vec2 uvR = vUv + dir * ca;
+      vec2 uvB = vUv - dir * ca;
+
+      vec3 col;
+      if (uSpeed > 0.02 && r2 > 0.015) {
+        // Strength-dependent radial speed blur, kept to five taps.
+        vec3 sum = vec3(0.0);
+        float wsum = 0.0;
+        for (int i = 0; i < 5; i++) {
+          float t = (float(i) / 4.0 - 0.5);
+          float w = 1.0 - abs(t) * 0.75;
+          vec2 suv = vUv + dir * t * uSpeed * 0.032 * (0.4 + r2 * 2.4);
+          sum.r += texture2D(tDiffuse, suv + dir * ca).r * w;
+          sum.g += texture2D(tDiffuse, suv).g * w;
+          sum.b += texture2D(tDiffuse, suv - dir * ca).b * w;
+          wsum += w;
+        }
+        col = sum / wsum;
+      } else {
+        col = vec3(texture2D(tDiffuse, uvR).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, uvB).b);
+      }
+
+      // Soft filmic lens: mix in a small four-tap blur.
+      vec2 px = 1.0 / uResolution;
+      vec3 soft = texture2D(tDiffuse, vUv + px * vec2(1.1, 0.9)).rgb
+                + texture2D(tDiffuse, vUv + px * vec2(-1.1, 0.9)).rgb
+                + texture2D(tDiffuse, vUv + px * vec2(1.1, -0.9)).rgb
+                + texture2D(tDiffuse, vUv + px * vec2(-1.1, -0.9)).rgb;
+      col = mix(col, soft * 0.25, 0.3);
+
+      col *= uExposure;
+      col = aces(col);
+
+      // Teal and cyan shadows, warm amber highlights.
+      float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
+      vec3 shadowTint = col * vec3(0.7, 1.0, 1.2) + vec3(0.0, 0.005, 0.018);
+      vec3 highTint = col * vec3(1.14, 1.0, 0.82) + vec3(0.026, 0.008, 0.0);
+      col = mix(shadowTint, highTint, smoothstep(0.1, 0.72, lum));
+      col = clamp(col, 0.0, 1.0);
+
+      // Stronger S-curve for deep night blacks, muted highlights.
+      col = mix(col, col * col * (3.0 - 2.0 * col), 0.7);
+      float l2 = dot(col, vec3(0.2126, 0.7152, 0.0722));
+      col = mix(vec3(l2), col, 1.02);
+
+      // Vignette and film grain.
+      float vig = smoothstep(1.0, 0.26, sqrt(r2) * 1.32);
+      col *= mix(1.0, vig, uVignette);
+      float g = hash(vUv * uResolution + fract(uTime) * vec2(37.0, 17.0));
+      col += (g - 0.5) * 0.028;
+      col = clamp(col, 0.0, 1.0);
+      gl_FragColor = vec4(linearToSRGB(col), 1.0);
+    }
+  `,
+};
+
+/* ------------------------------------------------------------------ */
+/* 7. GPU rain streaks                                                 */
+/* ------------------------------------------------------------------ */
+
+export function createRain(count: number, area: THREE.Vector2, height: number): THREE.LineSegments {
+  const base = new Float32Array(count * 2 * 3);
+  const end = new Float32Array(count * 2);
+  const pos = new Float32Array(count * 2 * 3);
+  for (let i = 0; i < count; i++) {
+    const x = Math.random() * area.x * 2;
+    const z = Math.random() * area.y * 2;
+    const y = Math.random() * height;
+    for (let k = 0; k < 2; k++) {
+      base[(i * 2 + k) * 3] = x;
+      base[(i * 2 + k) * 3 + 1] = y;
+      base[(i * 2 + k) * 3 + 2] = z;
+      end[i * 2 + k] = k;
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('aBase', new THREE.BufferAttribute(base, 3));
+  geo.setAttribute('aEnd', new THREE.BufferAttribute(end, 1));
+  const mat = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      uCamPos: { value: new THREE.Vector3() },
+      uArea: { value: area.clone() },
+      uHeight: { value: height },
+      uSpeed: { value: 0 },
+      uOpacity: { value: 0.2 },
+    },
+    vertexShader: /* glsl */ `
+      attribute vec3 aBase;
+      attribute float aEnd;
+      uniform vec3 uCamPos;
+      uniform vec2 uArea;
+      uniform float uTime, uHeight, uSpeed;
+      varying float vFade;
+      void main() {
+        float speed = 18.0 + fract(aBase.x * 3.17 + aBase.z * 1.31) * 11.0;
+        vec2 ext = uArea;
+        float wx = uCamPos.x - ext.x + mod(aBase.x - uCamPos.x + ext.x, ext.x * 2.0);
+        float wz = uCamPos.z - ext.y + mod(aBase.z - uCamPos.z + ext.y, ext.y * 2.0);
+        float wy = mod(aBase.y - uTime * speed, uHeight) - 1.0;
+        float len = 0.36 + speed * 0.028 + uSpeed * 0.05;
+        vec3 wp = vec3(wx, wy, wz);
+        wp.y += aEnd * len;
+        wp.x += aEnd * (0.16 + uSpeed * 0.05) * len;
+        // Wrap drops around the camera, fading at the near and far edges.
+        float d = distance(wp.xz, uCamPos.xz);
+        vFade = smoothstep(0.8, 3.0, d) * (1.0 - smoothstep(ext.y * 0.7, ext.y, d)) * (1.0 - aEnd * 0.55);
+        gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      precision highp float;
+      uniform float uOpacity;
+      varying float vFade;
+      void main() {
+        gl_FragColor = vec4(vec3(0.5, 0.64, 0.85) * vFade * uOpacity, 1.0);
+      }
+    `,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    toneMapped: false,
+    fog: false,
+  });
+  mat.uniforms.uArea!.value = area.clone();
+  const lines = new THREE.LineSegments(geo, mat);
+  lines.frustumCulled = false;
+  lines.renderOrder = 20;
+  return lines;
+}
