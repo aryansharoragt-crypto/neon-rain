@@ -102,6 +102,29 @@ export class GameAudio {
     this.engineGain?.gain.setTargetAtTime(0.022 + throttle * 0.05 + (boosting ? 0.035 : 0), t, 0.08);
   }
 
+  /** A short, quiet rev spike on each gear change. */
+  gearShift(level = 1) {
+    if (!this.ctx || !this.master) return;
+    const ctx = this.ctx;
+    const t0 = ctx.currentTime;
+    const o = ctx.createOscillator();
+    const f = ctx.createBiquadFilter();
+    const g = ctx.createGain();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(105, t0);
+    o.frequency.exponentialRampToValueAtTime(225, t0 + 0.07);
+    o.frequency.exponentialRampToValueAtTime(150, t0 + 0.17);
+    f.type = 'lowpass';
+    f.frequency.setValueAtTime(680, t0);
+    f.Q.value = 1.2;
+    g.gain.setValueAtTime(0, t0);
+    g.gain.linearRampToValueAtTime(0.042 * Math.max(0, Math.min(1.5, level)), t0 + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.19);
+    o.connect(f).connect(g).connect(this.master);
+    o.start(t0);
+    o.stop(t0 + 0.23);
+  }
+
   quietEngine() {
     if (!this.ctx || !this.engineGain) return;
     this.engineGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.12);
