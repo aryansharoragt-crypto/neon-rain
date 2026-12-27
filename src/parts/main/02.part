@@ -516,31 +516,3 @@
         C.z += pk.nz * pk.pen;
         const vn = vx * pk.nx + vz * pk.nz;
         if (vn < 0) {
-          wallImpact = Math.max(wallImpact, -vn * 0.75);
-          vx -= pk.nx * vn * 1.15;
-          vz -= pk.nz * vn * 1.15;
-          vx *= 0.84;
-          vz *= 0.84;
-          C.scrape = Math.max(C.scrape, 0.5);
-        }
-      }
-    }
-
-    // Speed lost from bending the heading frame is kept by rebuild + friction above.
-    speedF = vx * fwdX + vz * fwdZ;
-    speedR = vx * rightX + vz * rightZ;
-
-    // Traffic keeps driving in every live mode; the parked player blocks the title street.
-    traffic.update(dt, time, { x: C.x, z: C.z, speed: Math.hypot(vx, vz) }, true);
-
-    // Police chase: heat, units, contacts and payout.
-    if (mode === 'chase') {
-      const pp = { x: C.x, z: C.z, vx, vz, heading: C.heading, speed: speedF };
-      updateChaseLogic(dt, pp, Math.abs(speedF), wallImpact);
-      C.x = pp.x;
-      C.z = pp.z;
-      vx = pp.vx;
-      vz = pp.vz;
-      speedF = vx * fwdX + vz * fwdZ;
-      speedR = vx * rightX + vz * rightZ;
-    }
