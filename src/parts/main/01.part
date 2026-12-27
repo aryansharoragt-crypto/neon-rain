@@ -200,16 +200,26 @@
   }
 
   function syncUiForMode() {
-    const inGame = mode === 'playing' || mode === 'free' || mode === 'chase';
+    const inGame = mode === 'playing' || mode === 'free' || mode === 'chase' || mode === 'race';
     els.hud.classList.toggle('hidden', !inGame);
     if (inGame) els.touch.classList.toggle('hidden', !isTouchUi);
     els.title.classList.toggle('hidden', mode !== 'title');
     els.paused.classList.toggle('hidden', mode !== 'paused');
     els.result.classList.toggle('hidden', mode !== 'result');
     if (els.chaseHud) els.chaseHud.classList.toggle('hidden', mode !== 'chase');
+    const raceHudEl = document.getElementById('raceHud');
+    if (raceHudEl) raceHudEl.classList.toggle('hidden', mode !== 'race');
+    const raceCountEl = document.getElementById('raceCount');
+    if (raceCountEl && mode !== 'race') raceCountEl.classList.add('hidden');
     document.body.classList.toggle('chasing', mode === 'chase');
-    // Traffic is hidden on the title screen so the hero shot stays clean.
-    traffic.setVisible(mode !== 'title');
+    document.body.classList.toggle('racing', mode === 'race');
+    // Traffic is hidden on the title screen so the hero shot stays clean, and
+    // during a race so no NPC car blocks the racing line.
+    traffic.setVisible(mode !== 'title' && mode !== 'race');
+    // Race markers and bots show only while a race is live.
+    race.setVisible(mode === 'race');
+    const setup = document.getElementById('raceSetup');
+    if (setup) setup.classList.add('hidden');
   }
 
   function gateHintText(g: { x: number; z: number }) {
