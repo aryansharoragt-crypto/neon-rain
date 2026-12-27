@@ -381,11 +381,36 @@
     let speedR = vx * rightX + vz * rightZ;
 
     const boosting = canDrive && nitroBtn && gas && C.nitro > 0.02 && speedF > 1;
+    // ---- gears: four forward gears, each starts with a short hard push ----
+    let gearNow = C.gear;
+    while (gearNow < 4 && speedF >= GEAR_UP[gearNow]!) gearNow++;
+    while (gearNow > 1 && speedF < GEAR_UP[gearNow - 1]! - GEAR_DOWN_HYST) gearNow--;
+    if (gearNow > C.gear) {
+      C.gear = gearNow;
+      if (gas && speedF > 0.5) {
+        // Upshift under power: a small dip, then the next push begins.
+        C.shiftT = GEAR_PUSH_TIME;
+        if (!boosting) speedF = Math.max(0, speedF - GEAR_DIP);
+        shiftKick = 1;
+        shake = Math.max(shake, 0.1 + 0.08 * clamp(speedF / 48, 0, 1));
+        triggerSpeedFlash();
+        audio.gearShift(1);
+      }
+    } else if (gearNow < C.gear) {
+      // Lifting off or braking: drop a gear quietly, with no jolt and no dip.
+      C.gear = gearNow;
+      C.shiftT = 0;
+    }
+    // The push is strongest on the first frames after the shift and fades out.
+    let pushMul = 1;
+    if (gas && speedF > 0.2 && C.shiftT > 0) {
+      pushMul = 1 + GEAR_PUSH_GAIN * (C.shiftT / GEAR_PUSH_TIME);
+    }
     const maxF = boosting ? 62 : 48;
     let accel = 0;
     if (gas) {
       if (speedF < -0.4) accel += 26;
-      else accel += (boosting ? 29 : 22) * Math.pow(Math.max(0.04, 1 - speedF / maxF), 0.7);
+      else accel += (boosting ? 29 : 22) * Math.pow(Math.max(0.04, 1 - speedF / maxF), 0.7) * pushMul;
     }
     if (brake) {
       if (speedF > 0.6) accel -= 31;
@@ -400,6 +425,7 @@
     if (speedF > maxF) speedF = Math.max(maxF, speedF - 13 * dt);
     if (speedF < -14) speedF = -14;
     if (!gas && !brake && Math.abs(speedF) < 0.12) speedF = 0;
+    if (gas && speedF > 0.2 && C.shiftT > 0) C.shiftT = Math.max(0, C.shiftT - dt);
 
     // ---- lateral grip: low when the handbrake is pulled, so the tail steps out ----
     const grip = hand ? 1.65 : 6.4;
