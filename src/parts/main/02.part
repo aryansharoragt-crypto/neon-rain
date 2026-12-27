@@ -74,7 +74,7 @@
   }
 
   function pauseGame() {
-    if (mode !== 'playing' && mode !== 'free' && mode !== 'chase') return;
+    if (mode !== 'playing' && mode !== 'free' && mode !== 'chase' && mode !== 'race') return;
     pausedFrom = mode;
     mode = 'paused';
     clearInputs();
@@ -102,20 +102,21 @@
       return;
     }
     if (mode === 'paused') resumeGame();
-    else if (mode === 'playing' || mode === 'free' || mode === 'chase') pauseGame();
+    else if (mode === 'playing' || mode === 'free' || mode === 'chase' || mode === 'race') pauseGame();
     else if (mode === 'result') enterFreeRoam();
   }
 
   function backToTitle() {
     if (mode === 'paused') mode = pausedFrom;
-    // The result screen (after a Gate Run, free roam or a police chase) must
+    // The result screen (after a Gate Run, free roam, police chase or race) must
     // also return to the title, so the mode chips can pick a new mode.
-    if (mode === 'playing' || mode === 'free' || mode === 'chase' || mode === 'result') {
+    if (mode === 'playing' || mode === 'free' || mode === 'chase' || mode === 'result' || mode === 'race') {
       clearInputs();
       audio.quietEngine();
       audio.setSiren(0);
       city.setGatesVisible(false);
       police.clear();
+      race.clear();
       chase = newChase();
       if (tiltPanelOpen) closeTiltPanel();
       resetCar(SPAWN.x, SPAWN.z);
@@ -128,97 +129,10 @@
   }
 
   function restartCurrent() {
-    if (lastRun === 'chase') enterChase();
+    if (lastRun === 'race') startRace();
+    else if (lastRun === 'chase') enterChase();
     else if (lastRun === 'free') enterFreeRoam();
     else startRun();
-  }
-
-  // Put the car back on the nearest lane of the nearest street, pointed with traffic.
-  function recoverCar() {
-    if (mode !== 'playing' && mode !== 'free' && mode !== 'chase') return;
-    // Expressway first: snap to the nearest lane of the curve.
-    if (C.z < HW.z1 - 3) {
-      const z = clamp(C.z, HW.z0 + 40, HW.z1 - 8);
-      let across = -HW.lanes[0]!;
-      let bestD = Infinity;
-      for (const off of HW.lanes) {
-        for (const s of [1, -1]) {
-          const d = Math.abs(C.x - hwX(C.z) - s * off);
-          if (d < bestD) {
-            bestD = d;
-            across = s * off;
-          }
-        }
-      }
-      C.x = hwX(z) + across;
-      C.z = z;
-      const heading = hwHeading(z) + (across > 0 ? Math.PI : 0);
-      C.heading = heading;
-      C.vx = 0;
-      C.vz = 0;
-      C.speedF = 0;
-      C.speedR = 0;
-      C.steer = 0;
-      C.scrape = 0;
-      C.nitro = Math.max(C.nitro, 0.3);
-      lastForward.set(-Math.sin(heading), -Math.cos(heading));
-      snapChase();
-      showToast('<b>BACK ON THE ROAD</b> · nearest expressway lane', 1500);
-      return;
-    }
-    let bestRoad: { axis: 'z' | 'x'; pos: number; half: number; lanes: number[]; z0: number; z1: number; x0: number; x1: number } | null = null;
-    let bestD = Infinity;
-    for (const v of VROADS) {
-      const d = Math.abs(C.x - v.pos) + (C.z < v.z0 ? v.z0 - C.z : C.z > v.z1 ? C.z - v.z1 : 0);
-      if (d < bestD) {
-        bestD = d;
-        bestRoad = { axis: 'z', pos: v.pos, half: v.half, lanes: v.lanes, z0: v.z0, z1: v.z1, x0: 0, x1: 0 };
-      }
-    }
-    for (const h of HROADS) {
-      const d = Math.abs(C.z - h.pos) + (C.x < h.x0 ? h.x0 - C.x : C.x > h.x1 ? C.x - h.x1 : 0);
-      if (d < bestD) {
-        bestD = d;
-        bestRoad = { axis: 'x', pos: h.pos, half: h.half, lanes: h.lanes, z0: 0, z1: 0, x0: h.x0, x1: h.x1 };
-      }
-    }
-    if (!bestRoad) return;
-    const r = bestRoad;
-    // Pick the nearest lane on the correct side of the centre line.
-    let laneAcrossBest = r.lanes[0]!;
-    let bestLaneD = Infinity;
-    for (const off of r.lanes) {
-      for (const s of [1, -1]) {
-        const a = r.axis === 'z' ? s * off : -s * off;
-        const d = Math.abs((r.axis === 'z' ? C.x - r.pos : C.z - r.pos) - a);
-        if (d < bestLaneD) {
-          bestLaneD = d;
-          laneAcrossBest = a;
-        }
-      }
-    }
-    const across = laneAcrossBest;
-    let heading = 0;
-    if (r.axis === 'z') {
-      C.x = r.pos + across;
-      C.z = clamp(C.z, r.z0 + 5, r.z1 - 5);
-      heading = across <= 0 ? 0 : Math.PI;
-    } else {
-      C.z = r.pos + across;
-      C.x = clamp(C.x, r.x0 + 5, r.x1 - 5);
-      heading = across <= 0 ? -Math.PI / 2 : Math.PI / 2;
-    }
-    C.heading = heading;
-    C.vx = 0;
-    C.vz = 0;
-    C.speedF = 0;
-    C.speedR = 0;
-    C.steer = 0;
-    C.scrape = 0;
-    C.nitro = Math.max(C.nitro, 0.3);
-    lastForward.set(-Math.sin(heading), -Math.cos(heading));
-    snapChase();
-    showToast('<b>BACK ON THE ROAD</b> · nearest lane found', 1500);
   }
 
   function collectGate() {
