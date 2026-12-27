@@ -126,6 +126,7 @@
       dummy.scale.set(1, c.hScale, c.lScale);
       dummy.updateMatrix();
       shapeMeshes[c.shape]!.setMatrixAt(c.slot, dummy.matrix);
+      detailMeshes[c.shape]!.setMatrixAt(c.slot, dummy.matrix);
       const rx = -fz;
       const rz = fx;
       const lx = c.hx * 0.7;
@@ -170,6 +171,7 @@
       poolMesh.setColorAt(ka + 1, tmpColor);
     }
     for (const m of shapeMeshes) m.instanceMatrix.needsUpdate = true;
+    for (const m of detailMeshes) m.instanceMatrix.needsUpdate = true;
     hp.needsUpdate = true;
     tp.needsUpdate = true;
     ip.needsUpdate = true;
@@ -185,6 +187,8 @@
     dummy.scale.set(1, c.hScale, c.lScale);
     dummy.updateMatrix();
     shapeMeshes[c.shape]!.setMatrixAt(c.slot, dummy.matrix);
+    detailMeshes[c.shape]!.setMatrixAt(c.slot, dummy.matrix);
   });
   for (const m of shapeMeshes) m.instanceMatrix.needsUpdate = true;
+  for (const m of detailMeshes) m.instanceMatrix.needsUpdate = true;
 
