@@ -52,9 +52,14 @@
       for (let i = 0; i < n; i++) {
         time += dt;
         if (mode !== 'title' && mode !== 'paused') simulate(dt);
+        if (mode === 'race') {
+          const fin = race.update(dt, time, { x: C.x, z: C.z, heading: C.heading, speed: C.speedF });
+          if (fin) finishRace(fin);
+        }
       }
       setCarTransform(dt);
       updateHud(0, true);
+      if (mode === 'race') updateRaceHud();
       return { mode, x: +C.x.toFixed(2), z: +C.z.toFixed(2), heading: +C.heading.toFixed(3), kmh: +(Math.abs(C.speedF) * 3.6).toFixed(1) };
     },
     setKeys: (list: string[]) => {
@@ -68,6 +73,52 @@
     },
     finish: (cleared: boolean) => finishRun(cleared),
     collectGate,
+    race: {
+      start: (setup?: Partial<RaceSetup>) => {
+        startRace(setup);
+        return mode;
+      },
+      state: () => race.debug(),
+      hud: () => race.hud(),
+      openSetup: openRaceSetup,
+      finishPlayer: () => {
+        race.finishPlayerNow();
+        return mode;
+      },
+      clear: () => race.clear(),
+      aim: (x: number, z: number, k?: number) => race.aim(x, z, k),
+      route: () => race.route(),
+      // Closest solid obstacle (building, rail, clutter, pole) to the route, in metres.
+      routeClearance: () => {
+        const boxD = (b: { x: number; z: number; yaw: number; hx: number; hz: number }, x: number, z: number) => {
+          const c = Math.cos(b.yaw);
+          const s = Math.sin(b.yaw);
+          const dx = x - b.x;
+          const dz = z - b.z;
+          const lx = dx * c - dz * s;
+          const lz = dx * s + dz * c;
+          const qx = clamp(lx, -b.hx, b.hx);
+          const qz = clamp(lz, -b.hz, b.hz);
+          return Math.hypot(lx - qx, lz - qz);
+        };
+        let worst = 99;
+        let at: { x: number; z: number } | null = null;
+        let offRoad = 0;
+        for (const p of race.route()) {
+          let d = 99;
+          for (const b of BUILDING_BOXES) if (Math.abs(p.x - b.x) < b.rad + 12 && Math.abs(p.z - b.z) < b.rad + 12) d = Math.min(d, boxD(b, p.x, p.z));
+          for (const b of RAIL_BOXES) if (Math.abs(p.x - b.x) < b.rad + 12 && Math.abs(p.z - b.z) < b.rad + 12) d = Math.min(d, boxD(b, p.x, p.z));
+          for (const b of CLUTTER_BOXES) if (Math.abs(p.x - b.x) < b.rad + 12 && Math.abs(p.z - b.z) < b.rad + 12) d = Math.min(d, boxD(b, p.x, p.z));
+          for (const o of POLES) if (Math.abs(p.x - o.x) < 12 && Math.abs(p.z - o.z) < 12) d = Math.min(d, Math.hypot(p.x - o.x, p.z - o.z) - o.r);
+          if (d < worst) {
+            worst = d;
+            at = p;
+          }
+          if (roadDistance(p.x, p.z) > 0.3) offRoad++;
+        }
+        return { min: +worst.toFixed(2), at, offRoad };
+      },
+    },
     pose: (x: number, z: number, heading = 0) => {
       resetCar(x, z, heading);
       snapChase();
