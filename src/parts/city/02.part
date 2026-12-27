@@ -165,6 +165,10 @@
     gates.push({ group: g, ring, halo, x: 0, z: -120, lane: 0, color: i % 2, r: 2.35 });
   }
 
+  /* ---------------- Cyberpunk neon layer: ad boards, holograms, steam ---------------- */
+  const neonLayer = buildNeon(tex, volLights, rng, dummy);
+  group.add(neonLayer.root);
+
   /* ---------------- Ground fog ---------------- */
   const fog = new THREE.FogExp2(FOG_COLOR, FOG_DENSITY);
 
@@ -215,6 +219,7 @@
       conesCool.visible = on;
       if (cableLines) cableLines.visible = on;
       sky.visible = on;
+      neonLayer.setCinematic(on);
       scene.fog = on ? fog : null;
       scene.background = new THREE.Color(on ? 0x03050b : 0x24324a);
     },
@@ -235,6 +240,7 @@
         (cm.uniforms.uCamPos!.value as THREE.Vector3).copy(camera.position);
       }
       skyMaterial.uniforms.uTime!.value = time;
+      neonLayer.update(time, camera);
       gates.forEach((g, i) => {
         if (!g.group.visible) return;
         const isNext = i === nextGate;

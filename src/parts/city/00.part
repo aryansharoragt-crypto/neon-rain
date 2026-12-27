@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { FOG_COLOR, FOG_DENSITY, GATE_COUNT, REFLECT_LAYER } from './config';
-import { GATE_ROUTE, GROUND, HW, type GateSpec } from './layout';
+import { FOG_COLOR, FOG_DENSITY, GATE_COUNT, REFLECT_LAYER, ROAD_HALF } from './config';
+import { GATE_ROUTE, GROUND, HW, hwHeading, hwX, type GateSpec } from './layout';
 import type { GameTextures, SignAtlas } from './textures';
 import {
   createBuildingMaterial,
@@ -50,14 +50,14 @@ export interface City {
   dispose(): void;
 }
 
-// Warm white, red, amber and cyan dominate; only a few pink accents remain.
+// Cyberpunk neon: hot pink, cyan and orange lead, with warm white for contrast.
 const SIGN_PALETTE = [
-  '#ff3b30', '#35dcff', '#ffb43a', '#ff4a3a', '#ff7a2a', '#ff3b30', '#35dcff', '#ffe6c8',
-  '#ff3b30', '#ff5546', '#ffbf4d', '#35dcff', '#ff4a3a', '#3fc8ff', '#ff8f2a', '#ffe6c8',
-  '#ffc04a', '#35dcff', '#ff4a3a', '#ffb43a', '#ffb43a', '#ff3b30', '#35dcff', '#ffe6c8',
-  '#ffb43a', '#ff4a3a', '#35dcff', '#ff5545', '#ff3b30', '#ffb43a', '#ff9b36', '#ff48a5',
+  '#ff2d9a', '#19e3ff', '#ff8a1f', '#ff2d6b', '#ff6a1a', '#19e3ff', '#ff8a1f', '#ffe6f4',
+  '#ff2d9a', '#ff8a1f', '#ffb347', '#19e3ff', '#ff2d6b', '#19e3ff', '#ff8a1f', '#ffd9ec',
+  '#ffb347', '#19e3ff', '#ff2d9a', '#ff8a1f', '#ff8a1f', '#ff2d9a', '#19e3ff', '#ffe6f4',
+  '#ffb347', '#ff6a1a', '#19e3ff', '#ff2d6b', '#ff2d9a', '#ff8a1f', '#ff9b36', '#ff48a5',
 ];
-const HORIZ_PALETTE = ['#ffb43a', '#ff3b30', '#ff5545', '#ffe0b0', '#ffb43a', '#ff3b30', '#35dcff', '#ffe6c8'];
+const HORIZ_PALETTE = ['#ff8a1f', '#ff2d9a', '#ff6a1a', '#ffe0f0', '#ffb347', '#ff2d9a', '#19e3ff', '#ffe6f4'];
 
 function mulberry32(seed: number) {
   let a = seed >>> 0;
