@@ -1,0 +1,183 @@
+/* ------------------------------------------------------------------ */
+/* Race logic: bot driving along the course, progress and ranking.     */
+/* ------------------------------------------------------------------ */
+
+interface BotState {
+  i: number;
+  x: number;
+  z: number;
+  heading: number;
+  speed: number;
+  s: number; // distance along the lap / course; negative on the grid of a sprint
+  lap: number; // start-line crossings completed (loop tracks)
+  finished: boolean;
+  finishTime: number;
+  lapStart: number;
+  bestLap: number;
+  slowT: number; // seconds left of the post-crash slowdown
+  avoid: number; // -1 left / +1 right: dodge offset around a car ahead
+  avoidT: number;
+  top: number;
+  accel: number;
+  brake: number;
+}
+
+/** Corner speed limit (m/s) at each route point for a given lateral grip. */
+function limitSpeeds(c: RaceCourse, latAccel: number): number[] {
+  return c.curvature.map((k) => (k > 1e-4 ? Math.min(999, Math.sqrt(latAccel / k)) : 999));
+}
+
+/** Race distance used for ranking: negative behind the line, growing every lap. */
+function botTotal(b: BotState, c: RaceCourse): number {
+  if (!c.loop) return b.s;
+  return b.lap === 0 ? b.s - c.len : (b.lap - 1) * c.len + b.s;
+}
+
+function advanceBot(b: BotState, c: RaceCourse, vlim: number[], dt: number, raceTime: number, held: boolean): void {
+  const N = c.pts.length;
+  const L = c.len;
+  if (held) {
+    b.speed = 0;
+    return;
+  }
+  const sMod = c.loop ? ((b.s % L) + L) % L : Math.max(0, Math.min(L, b.s));
+  let target = b.top;
+  if (b.finished) target = c.loop ? target * 0.84 : b.s >= L - 4 ? 0 : target * 0.5;
+
+  // Aim at a point on the racing line ahead of the car.
+  const la = 4 + Math.round(b.speed * 0.17);
+  const cur = Math.floor(sMod / c.step);
+  let ti = cur + la;
+  if (c.loop) ti = ((ti % N) + N) % N;
+  else ti = Math.min(N - 1, ti);
+  const tp0 = c.pts[ti]!;
+  const td = c.dirs[ti]!;
+  // Sideways dodge offset (right = +1) around a car just ahead.
+  const tp = { x: tp0.x - td.z * b.avoid * 2.7, z: tp0.z + td.x * b.avoid * 2.7 };
+  const desired = Math.atan2(-(tp.x - b.x), -(tp.z - b.z));
+  const diff = raceWrap(desired - b.heading);
+  const maxTurn = 2.7 * dt;
+  b.heading += Math.max(-maxTurn, Math.min(maxTurn, diff));
+  if (Math.abs(diff) > 0.3) target *= Math.max(0.3, 1 - (Math.abs(diff) - 0.3) * 0.9);
+
+  // Brake early for corners: work back from each corner limit.
+  for (let k = 1; k <= 26; k++) {
+    let j = cur + k;
+    if (c.loop) j %= N;
+    else if (j >= N) break;
+    const v = vlim[j]!;
+    if (v < 200) {
+      const dist = k * c.step;
+      const allowed = Math.sqrt(v * v + 2 * b.brake * dist);
+      if (allowed < target) target = allowed;
+    }
+  }
+
+  if (b.slowT > 0) {
+    b.slowT = Math.max(0, b.slowT - dt);
+    target = Math.min(target, 5.5);
+  }
+  if (b.speed < target) b.speed = Math.min(target, b.speed + b.accel * dt);
+  else b.speed = Math.max(target, b.speed - (b.brake + (b.slowT > 0 ? 9 : 0)) * dt);
+
+  b.x += -Math.sin(b.heading) * b.speed * dt;
+  b.z += -Math.cos(b.heading) * b.speed * dt;
+  b.s += b.speed * dt;
+
+  if (c.loop) {
+    if (b.s >= L) {
+      b.s -= L;
+      const over = b.s;
+      if (b.lap === 0) {
+        b.lap = 1;
+        b.lapStart = raceTime;
+      } else if (!b.finished) {
+        const lt = raceTime - b.lapStart;
+        if (!b.bestLap || lt < b.bestLap) b.bestLap = lt;
+        b.lap += 1;
+        b.lapStart = raceTime;
+        if (b.lap > c.laps) {
+          b.finished = true;
+          b.finishTime = Math.max(0, raceTime - over / Math.max(1, b.speed));
+        }
+      }
+    }
+  } else if (!b.finished && b.s >= c.finishS) {
+    const over = b.s - c.finishS;
+    b.finished = true;
+    b.finishTime = Math.max(0, raceTime - over / Math.max(1, b.speed));
+  }
+}
+
+/** Where the player is on the course: nearest route point plus the along-line offset. */
+function playerAlong(p: { x: number; z: number }, c: RaceCourse): number {
+  const N = c.pts.length;
+  let bi = 0;
+  let bd = Infinity;
+  for (let i = 0; i < N; i++) {
+    const dx = p.x - c.pts[i]!.x;
+    const dz = p.z - c.pts[i]!.z;
+    const d2 = dx * dx + dz * dz;
+    if (d2 < bd) {
+      bd = d2;
+      bi = i;
+    }
+  }
+  const pt = c.pts[bi]!;
+  const d = c.dirs[bi]!;
+  let s = c.cum[bi]! + (p.x - pt.x) * d.x + (p.z - pt.z) * d.z;
+  if (!c.loop && bi === N - 1) s = Math.min(c.len, Math.max(s, -60));
+  return s;
+}
+
+/** Circle against a bot car box: nearest overlap, normal pointing from the bot to the circle. */
+function botCircleHit(
+  b: BotState,
+  halfW: number,
+  halfL: number,
+  x: number,
+  z: number,
+  r: number,
+  vx: number,
+  vz: number,
+): RaceHit | null {
+  const cs = Math.cos(b.heading);
+  const sn = Math.sin(b.heading);
+  const dx = x - b.x;
+  const dz = z - b.z;
+  const lx = dx * cs - dz * sn;
+  const lz = dx * sn + dz * cs;
+  const qx = Math.max(-halfW, Math.min(halfW, lx));
+  const qz = Math.max(-halfL, Math.min(halfL, lz));
+  const ddx = lx - qx;
+  const ddz = lz - qz;
+  const d2 = ddx * ddx + ddz * ddz;
+  if (d2 >= r * r) return null;
+  let nlx: number;
+  let nlz: number;
+  let pen: number;
+  if (d2 > 1e-8) {
+    const d = Math.sqrt(d2);
+    nlx = ddx / d;
+    nlz = ddz / d;
+    pen = r - d;
+  } else {
+    const px = halfW - Math.abs(lx);
+    const pz = halfL - Math.abs(lz);
+    if (px < pz) {
+      nlx = lx >= 0 ? 1 : -1;
+      nlz = 0;
+      pen = px + r;
+    } else {
+      nlx = 0;
+      nlz = lz >= 0 ? 1 : -1;
+      pen = pz + r;
+    }
+  }
+  const nx = nlx * cs + nlz * sn;
+  const nz = -nlx * sn + nlz * cs;
+  const bvx = -Math.sin(b.heading) * b.speed;
+  const bvz = -Math.cos(b.heading) * b.speed;
+  const closing = -((vx - bvx) * nx + (vz - bvz) * nz);
+  return { index: b.i, nx, nz, pen, closing };
+}

@@ -1,0 +1,80 @@
+/* ------------------------------------------------------------------ */
+/* Race DOM: title chip, setup sheet, race HUD panel and countdown.    */
+/* Built here at load time, so the page markup stays untouched.        */
+/* ------------------------------------------------------------------ */
+
+function buildRaceDom(): void {
+  if (typeof document === 'undefined' || document.getElementById('raceHud')) return;
+
+  // Mode chip on the title screen. Added before main.ts reads the chip list.
+  const row = document.querySelector('#title .mode-row');
+  if (row) {
+    const chip = document.createElement('button');
+    chip.className = 'mode-chip';
+    chip.type = 'button';
+    chip.dataset.mode = 'race';
+    chip.textContent = 'RACE';
+    row.appendChild(chip);
+  }
+  const badges = document.querySelector('.title-badges');
+  if (badges && badges.innerHTML.includes('THREE MODES')) badges.innerHTML = badges.innerHTML.replace('THREE MODES', 'FOUR MODES');
+
+  // Race HUD strip inside the game HUD.
+  const hud = document.getElementById('hud');
+  const panel = document.createElement('div');
+  panel.id = 'raceHud';
+  panel.className = 'race-hud hidden';
+  panel.innerHTML = [
+    '<div class="race-cell"><span>POS</span><b id="racePos">1 / 5</b></div>',
+    '<div class="race-cell"><span id="raceLapLabel">LAP</span><b id="raceLap">1 / 3</b></div>',
+    '<div class="race-cell"><span>TIME</span><b id="raceTime">0:00.0</b></div>',
+    '<div class="race-cell"><span id="raceBestLabel">BEST LAP</span><b id="raceBest">—</b></div>',
+    '<div class="race-arrow" aria-hidden="true"><i id="raceArrow"></i></div>',
+  ].join('');
+  hud?.appendChild(panel);
+
+  const count = document.createElement('div');
+  count.id = 'raceCount';
+  count.className = 'race-count hidden';
+  count.setAttribute('aria-live', 'off');
+  hud?.appendChild(count);
+
+  // Setup sheet shown over the title when RACE is selected and START is pressed.
+  const setup = document.createElement('div');
+  setup.id = 'raceSetup';
+  setup.className = 'overlay modal hidden';
+  setup.setAttribute('role', 'dialog');
+  setup.setAttribute('aria-modal', 'true');
+  setup.setAttribute('aria-labelledby', 'raceSetupTitle');
+  setup.innerHTML = [
+    '<div class="modal-card race-card">',
+    '<p class="eyebrow">STREET RACE · AGAINST BOTS</p>',
+    '<h2 id="raceSetupTitle">RACE SETUP.</h2>',
+    '<p>Pick a track, the number of bots and the difficulty. You start at the back of the grid. Beat them to the flag.</p>',
+    '<div class="race-opt-group"><span class="race-opt-label">TRACK</span>',
+    '<div class="race-opts race-opts-track" id="raceTrackOpts">',
+    '<button class="race-opt" type="button" data-track="circuit"><b>RING CIRCUIT</b><small>3 laps · Neon Ave, ring road &amp; cross street</small></button>',
+    '<button class="race-opt" type="button" data-track="sprint"><b>EXPRESSWAY SPRINT</b><small>1.7 km · Neon Ave to the highway</small></button>',
+    '</div></div>',
+    '<div class="race-opt-row">',
+    '<div class="race-opt-group"><span class="race-opt-label">BOTS</span><div class="race-opts" id="raceBotOpts">',
+    '<button class="race-opt small" type="button" data-bots="3">3</button>',
+    '<button class="race-opt small" type="button" data-bots="4">4</button>',
+    '<button class="race-opt small" type="button" data-bots="5">5</button>',
+    '</div></div>',
+    '<div class="race-opt-group"><span class="race-opt-label">DIFFICULTY</span><div class="race-opts" id="raceDiffOpts">',
+    '<button class="race-opt small" type="button" data-diff="easy">EASY</button>',
+    '<button class="race-opt small" type="button" data-diff="normal">NORMAL</button>',
+    '<button class="race-opt small" type="button" data-diff="hard">HARD</button>',
+    '</div></div>',
+    '</div>',
+    '<div class="modal-actions">',
+    '<button id="raceGoBtn" class="cta" type="button"><span>START RACE</span><b>→</b></button>',
+    '<button id="raceBackBtn" class="cta ghost" type="button">BACK</button>',
+    '</div>',
+    '</div>',
+  ].join('');
+  document.getElementById('app')?.appendChild(setup);
+}
+
+buildRaceDom();
