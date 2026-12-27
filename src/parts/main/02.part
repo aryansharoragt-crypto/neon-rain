@@ -192,7 +192,7 @@
         const a = r.axis === 'z' ? s * off : -s * off;
         const d = Math.abs((r.axis === 'z' ? C.x - r.pos : C.z - r.pos) - a);
         if (d < bestLaneD) {
-          bestD = d;
+          bestLaneD = d;
           laneAcrossBest = a;
         }
       }
