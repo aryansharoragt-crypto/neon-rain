@@ -1,6 +1,8 @@
 # Neon Rain
 
-A browser 3D driving game: one yellow coupe, one straight rain-soaked street at night, twelve neon gates, and a live switch between a plain low-poly build and a six-effect cinematic pipeline.
+A browser 3D driving game: one yellow wide-body coupe, one straight rain-soaked street at night, twelve neon gates, and a live switch between a plain low-poly build and a six-effect cinematic pipeline. On a phone you can steer by tilting the device.
+
+The **Cinematic** look is tuned to a moody Tokyo-style night: a deep navy sky, tall narrow buildings packed close on both sides, dense vertical signboards in warm white, red, amber, and cyan, red overhead traffic signals, cables and receding street lamps, and a soaked mirror road with vertical light smears, puddles, mist, and a teal/amber filmic grade. The car is a low, wide yellow coupe with a black hood and roof centre, a large swan-neck rear wing, black arches and wheels, a segmented red LED tail bar, quad exhausts, a door number, and blue-white underglow.
 
 **Play live:** https://aryansharoragt-crypto.github.io/neon-rain/  
 **Source:** https://github.com/aryansharoragt-crypto/neon-rain  
@@ -12,7 +14,7 @@ A browser 3D driving game: one yellow coupe, one straight rain-soaked street at 
 | --- | --- |
 | ![Cinematic gameplay](docs/cinematic.jpg) | ![Basic gameplay](docs/basic.jpg) |
 
-The same street, camera, and car in both shots. Press **V** (or the VIEW pill) to switch instantly.
+The same street, camera, and car placement in both shots. In Basic view the coupe and buildings use flat materials, the road is matte grey, and all six effects are bypassed. Press **V** (or the VIEW pill) to switch instantly.
 
 ## How to play
 
@@ -32,30 +34,47 @@ The same street, camera, and car in both shots. Press **V** (or the VIEW pill) t
 | Mute | `M` |
 | Start / restart | `Enter` |
 
-**Touch controls:** on-screen **GAS**, **BRAKE**, **◀ ▶**, **DRIFT**, and **NITRO** buttons appear automatically on touch devices, or with `?touch=1`. The gas and nitro buttons can be held together.
+**Touch controls:** on-screen **GAS**, **BRAKE**, **◀ ▶**, **DRIFT**, and **NITRO** buttons appear automatically on touch devices, or with `?touch=1`. The gas and nitro buttons can be held together. On a phone you can also steer by tilting, and a **TILT** chip above the pedals opens the tilt settings. The on-screen arrows always work as a fallback.
 
 **After a run:** choose **Drive Again** for a new gate layout, or **Free Roam** for no timer and no gates. The title screen also has a view toggle, so you can compare Basic and Cinematic before starting.
+
+## Tilt steering on a phone
+
+Tilt steering turns the car when you lean the phone left or right. It is on by default on phones and never runs on desktop: keyboard controls are unchanged.
+
+- **iPhone, first time:** tap **START ENGINE**. When Safari asks for motion access, tap **Allow**. Tilt starts on the first reading, and that grip becomes straight ahead. If you tap **Don't Allow**, the game shows a short line saying tilt is off and the on-screen arrows still work. To try again, open **TILT** and flip the switch on, or allow **Settings → Safari → Motion & Orientation Access** and then turn tilt on.
+- **Android:** tilt starts automatically; no permission prompt is needed.
+- **No motion support:** the tilt panel says so, and the arrows stay available.
+
+**Tune it:** open **TILT** from the title screen, the pause card, or the in-game **TILT** chip.
+
+- **Tilt steering** switch: turns tilt off or on.
+- **Sensitivity** slider (0.5× to 1.5×): 1.0× reaches full lock at about 20° of tilt.
+- **CENTRE**: sets the current hold angle as straight ahead. Use it after you change your grip.
+- The marker in the bar shows the smoothed steering value. It stays in the middle inside the dead zone so the car does not drift when the phone is held steady.
+
+Tilt on/off and sensitivity are saved in `localStorage`. The curve is: read `deviceorientation` (`gamma` in portrait, blended with `beta` for landscape using the screen angle), subtract the zero point, ignore a ±0.05 dead zone (about 4.5°), ramp to full lock over 0.24, multiply by sensitivity, clamp to ±1, then smooth each frame. Keys and the on-screen steer buttons take priority over tilt whenever they are held.
+
+![Tilt settings panel](docs/tilt.jpg)
 
 ## The six upgrades
 
 | # | Upgrade | What it does in Neon Rain | What is approximated |
 | --- | --- | --- | --- |
-| 1 | **Procedural instancing** | One `InstancedMesh` draws 655 building blocks in three rows on each side of the street. Signs, sign boxes, street lamps, glow points, and lamp cones are also instanced. A seeded generator places them, so the run is always the same street, but gate lanes are reshuffled. | Buildings are boxes with inset roof caps, not hand-modelled architecture. |
-| 2 | **PBR textures** | CC0 1K photo maps from Poly Haven drive brick, painted concrete, rust, asphalt, and normal/roughness detail. The road uses normal + roughness maps; the car uses `MeshPhysicalMaterial` clearcoat paint, bronze rims, and glass. | Textures are tiled and tinted procedurally. Buildings use a custom shader that combines PBR maps with procedural windows, not a full glTF asset set. |
-| 3 | **Planar reflections** | A second camera is mirrored across the road plane and renders the street to a half-resolution render target (capped at 640×360). The road shader projects that image with puddle masks, fresnel, roughness blur, and wheel-rut streaks. The car, signs, lamps, and gates all reflect. | It is a mirrored planar camera, not screen-space reflections. Only the road plane reflects; objects below the plane and off-screen geometry are not handled specially. |
-| 4 | **Emissive bloom** | Neon signs use an HDR atlas shader with flicker. Lit windows, shopfronts, gate rings, lamp strips, and the car's lights push past white and bleed through `UnrealBloomPass` (strength 0.6, radius 0.65, threshold 0.95). | Neon sign artwork is drawn to canvas with Japanese-style text and abstract symbols. It is decoration, not real shop names. |
+| 1 | **Procedural instancing** | One `InstancedMesh` draws the whole street of building blocks (six to eleven metre frontages, 18–59 m tall in a narrow canyon) in three rows per side. Sign quads, sign boxes, lamps, lamp cones, glow points, and overhead cables are also instanced. A seeded generator places them, so the run is always the same street, but gate lanes are reshuffled. | Buildings are boxes with procedural window shaders, not hand-modelled architecture. |
+| 2 | **PBR textures** | CC0 1K photo maps from Poly Haven drive brick, painted concrete, rust, asphalt, and normal/roughness detail. The road uses normal + roughness maps; the car uses `MeshPhysicalMaterial` clearcoat paint, dark glass, alloy wheels, and chrome details, with a canvas-drawn LED tail texture and door number. | Textures are tiled and tinted procedurally. Buildings use a custom shader that combines PBR maps with procedural windows, not a full glTF asset set. |
+| 3 | **Planar reflections** | A second camera is mirrored across the road plane and renders the street to a half-resolution render target (capped at 640×360). The road shader projects that image with puddle masks, fresnel, four-tap vertical smear, and wheel-rut streaks. The car, signs, lamps, signals, and gates all reflect. | It is a mirrored planar camera, not screen-space reflections. Only the road plane reflects; objects below the plane and off-screen geometry are not handled specially. |
+| 4 | **Emissive bloom** | Signs use an HDR atlas shader with painted light-box panels and flicker. Lit windows, warm shopfronts, gate rings, lamp strips, red signals, and the car's LED bar and exhaust rings push past white and bleed through `UnrealBloomPass` (strength 0.4, radius 0.6, threshold 0.95). | Sign artwork is drawn to canvas with the bundled kanji font and abstract symbols. It is decoration, not real shop names. |
 | 5 | **Volumetric light** | A post pass reconstructs world position from depth and adds single-scattered airlight halos around up to 12 nearby lights (lamps, signs, headlights, next gate). Additive cone meshes add visible shafts under the lamps, and a depth-hazed fog layer sits on top of the scene fog. | This is an analytic single-scattering approximation with no shadow occlusion or raymarching, so light halos can pass through solid geometry. |
-| 6 | **Color grading** | The final pass applies exposure, ACES filmic tonemapping, teal shadows and warm highlights, an S-curve for deeper blacks, a saturation lift, vignette, film grain, chromatic aberration, and speed-based radial blur. | It is a hand-tuned look, not a LUT or physically based camera model. |
+| 6 | **Color grading** | The final pass applies exposure, ACES filmic tonemapping, teal/cyan shadows and amber highlights, a stronger S-curve for deep night blacks, softer saturation, a mild four-tap lens softness, stronger vignette, film grain, light chromatic aberration, and speed-based radial blur. | It is a hand-tuned look, not a LUT or physically based camera model. |
 
-In **Basic** view, the pipeline is bypassed: buildings are flat coloured blocks lit by brighter ambient light, the road is matte grey with flat painted lines, signs lose HDR gain/flicker/bloom, rain, fog, reflections, and the grade pass are off, and the renderer draws straight to the canvas. The effects panel (`EFFECTS` / `E`) lists all six and flips them to OFF.
+In **Basic** view, the pipeline is bypassed: buildings are flat beige blocks lit by neutral ambient light, the car swaps to flat yellow and black materials, the road is matte grey with flat painted lines, signs lose HDR gain/flicker/bloom, rain, fog, reflections, grade, cones, and cables are off, and the renderer draws straight to the canvas. The effects panel (`EFFECTS` / `E`) lists all six and flips them to OFF.
 
 ![Effects panel](docs/effects-panel.jpg)
 
 ## Phone layout
 
-![Phone layouts](docs/mobile.jpg)
-
-Left: 390×844 portrait. Right: 844×390 landscape. These are real viewport sizes captured during testing. The HUD moves under the top bar in portrait so the speedometer never sits under the steering buttons. Landscape keeps the speedometer between the two control clusters.
+On touch screens the HUD moves under the top bar in portrait so the speedometer never sits under the steering buttons. Landscape keeps the speedometer between the two control clusters. The **TILT**, **DRIFT**, and **NITRO** chips sit above the pedals on the right, with the steer arrows on the left. The tilt panel switches to a compact layout in short landscape view. The tilt panel screenshot above was captured at 1024×659 with the touch UI forced on (`?touch=1`).
 
 ## Run it locally
 
@@ -80,35 +99,39 @@ GitHub Pages is served from GitHub Actions (workflow file: `.github/workflows/de
 
 The built output is also committed in `dist/` so the served files are in the repo. If you change the source, rebuild (`npm run build`) before pushing so the committed `dist/` matches what the workflow deploys.
 
+> Note for maintainers: GitHub Pages serves this project from `/neon-rain/`. Use the normal `npm run build` (base `/neon-rain/`) for `dist/`. A build with `--base=./` is only for throwing a quick preview on a root-hosted site and must not be committed as the Pages build.
+
 ### URL switches
 
 - `?view=basic` — start in Basic view.
-- `?touch=1` — force the touch controls on a desktop browser.
+- `?touch=1` — force the touch controls and tilt UI on a desktop browser.
 - `?fixed=1` — disable the automatic quality governor (used for testing).
 
 ### Debug hooks
 
 `window.__shaderErrors` collects any GLSL compile errors. `window.__neon` exposes `state()`, `startRun()`, `enterFreeRoam()`, `setView(bool)`, `teleport(x, z, speed)`, `skipToNextGate()`, `collectGate()`, `setTime(t)`, `finish(cleared)`, and `three` (scene, camera, renderer, pipeline, city, car).
 
+Tilt testing hooks live on `window.__neon.tilt`: `state()`, `map(beta, gamma, angle)`, `feed(beta, gamma, angle)` (simulates a sensor reading), `enable()`, `disable()`, `calibrate()`, `setSensitivity(v)`, `open()`, and `close()`. With the touch UI on, real `deviceorientation` events dispatched on `window` also drive steering.
+
 ## Performance
 
-- One draw call for the 655 buildings, one each for the sign quads, and one each for body boxes, lamps, glow points, and cones.
+- One draw call for the whole instanced building street, one each for the sign quads, and one each for sign body boxes, lamps, glow points, and cones.
 - The chase render runs at capped device pixel ratio: 1.5 max on desktop, 1.0 max on phones. The mirror target is half resolution with a 640×360 cap.
-- On phones (or small screens), MSAA is off, the rain line count drops from 3,600 to 1,700, and the renderer starts at a lower pixel ratio.
+- On phones (or small screens), MSAA is off, the rain line count drops from 2,000 to 1,100, and the renderer starts at a lower pixel ratio.
 - The quality governor watches frame time during play. If Cinematic view runs below 40 FPS, it lowers the render resolution step by step (to 0.8 on desktop, 0.65 on phones) and shows a short notice.
 - Mobile detection uses `(pointer: coarse)`, small touch screens, or `?touch=1`.
 
-**What was measured:** builds, shader compilation, and gameplay logic were tested in a cloud browser at 1024×659 and in phone-sized frames at 390×844 and 844×390. Real frame rate on an iPhone and on a 16 GB Windows laptop in Microsoft Edge was **not** measured. The cloud browser runs without a real phone GPU and runs slowly, so treat its timing as a logic test only. On those devices, the governor and capped pixel ratio are the fallbacks; if Cinematic is too heavy, the Basic toggle always works.
+**What was measured:** builds, shader compilation, gameplay logic, and tilt steering were tested in a cloud browser at 1024×659. Tilt was driven by real dispatched `deviceorientation` events and the debug `feed` hook, including the dead zone, both tilt directions, sensitivity, centre, key priority, button fallback, tilt off, and a mocked permission denial. Phone frames at 390×844 and 844×390 were tested for the earlier layout; the new **TILT** chip was checked by layout math and fits without overlap. Real frame rate and physical tilt on an iPhone or Android phone were **not** measured. The cloud browser runs without a real phone GPU and runs slowly, so treat its timing as a logic test only. On those devices, the governor and capped pixel ratio are the fallbacks; if Cinematic is too heavy, the Basic toggle always works.
 
 ## Project layout
 
 ```
-index.html            HUD, title, pause, result, FX panel, touch controls
+index.html            HUD, title, pause, result, FX panel, tilt panel, touch controls
 src/main.ts           Boot, input, arcade car physics, run flow, HUD, camera, quality governor
 src/render.ts         EffectComposer chain, planar MirrorPass, environment capture, adaptive size
 src/shaders.ts        Building/sign/road/sky/light-cone/volumetric/grade/rain shaders
 src/city.ts           Seeded instanced city, signs, lamps, gates, volumetric light list
-src/car.ts            Procedural yellow coupe, wheels, lights, sprites, contact shadow
+src/car.ts            Procedural yellow wide-body coupe, swan-neck wing, LED bar, underglow, wheels
 src/textures.ts       Texture loading and canvas-drawn sign atlases
 src/audio.ts          WebAudio engine, rain, and gate chimes (no audio files)
 src/config.ts         Shared constants
@@ -148,10 +171,11 @@ None of them shipped the exact Basic-vs-Cinematic switch of the same scene, and 
 
 ## Known limitations
 
-- **Not photorealism.** The scene is a stylised low-poly street with strong lighting and post effects. Cars, buildings, and signs are procedural. It will not match the rendered reel frame for frame.
+- **Not photorealism or a pixel-exact copy.** The scene is a stylised procedural street with strong lighting and post effects, pushed toward the reel frames (deep navy night, dense warm vertical signs, red signals, wet mirror road, mist, low wide yellow coupe). It will not match the rendered reel frame for frame.
+- **Tilt steering was not tried on a physical phone.** The steering curve and event handling were verified with simulated `deviceorientation` events in the cloud browser, and the iOS permission denial text was verified with a mocked denial. The real iOS permission sheet, the landscape tilt sign on a real handset, and sensor noise/rate still need a quick check on the user's iPhone.
 - **Volumetric fog is analytic**, not ray-marched, so halos are not blocked by walls. Lamp light shafts are cone meshes, not simulated beams.
 - **Reflections only cover the flat road plane** and only what the mirrored camera sees.
 - **No traffic, pedestrians, or collisions with other cars.** The challenge is the clock and lane changes through the gates.
-- **Touch controls were tested with synthetic pointer events** in phone-sized frames, not on a physical iPhone.
+- **Touch controls were tested with synthetic pointer events** in phone-sized frames, not on a physical iPhone. The on-screen steer buttons were re-tested with a synthetic hold while tilt was off.
 - **Real-device performance is unmeasured.** Phones default to a lighter pipeline and the governor lowers resolution if needed, but a slow device may still need Basic view.
 - **The phone test harness is not shipped.** It was removed from `public/` before the Pages build.

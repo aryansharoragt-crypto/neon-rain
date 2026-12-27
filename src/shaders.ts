@@ -98,7 +98,7 @@ export function createBuildingMaterial(tex: {
         if (abs(n.y) > 0.5) {
           // Flat tar roof, only visible on the shorter buildings.
           float h = hash21(floor(vWorldPos.xz * 0.62));
-          col = vec3(0.014, 0.018, 0.03) * (0.6 + 0.8 * h);
+          col = vec3(0.008, 0.011, 0.02) * (0.6 + 0.8 * h);
           col *= 0.55 + 0.45 * clamp(n.y, 0.0, 1.0);
         } else {
           bool xface = abs(n.x) > 0.5;
@@ -116,17 +116,17 @@ export function createBuildingMaterial(tex: {
             albedo = texture2D(uBrickMap, tuv).rgb;
             nTex = texture2D(uBrickNormal, tuv).xyz * 2.0 - 1.0;
             roughTex = texture2D(uBrickRough, tuv).r;
-            wallTint = vec3(0.98, 0.80, 0.72) * mix(0.62, 1.08, tone);
+            wallTint = vec3(0.52, 0.42, 0.37) * mix(0.46, 0.92, tone);
           } else if (style < 1.5) {
             albedo = texture2D(uConcMap, tuv).rgb;
             nTex = texture2D(uConcNormal, tuv).xyz * 2.0 - 1.0;
             roughTex = texture2D(uConcRough, tuv).r;
-            wallTint = vec3(0.56, 0.66, 0.88) * mix(0.58, 1.05, tone);
+            wallTint = vec3(0.28, 0.36, 0.52) * mix(0.44, 0.94, tone);
           } else {
             albedo = texture2D(uRustMap, tuv).rgb;
             nTex = texture2D(uRustNormal, tuv).xyz * 2.0 - 1.0;
             roughTex = texture2D(uRustRough, tuv).r;
-            wallTint = vec3(0.72, 0.64, 0.60) * mix(0.55, 1.0, tone);
+            wallTint = vec3(0.38, 0.34, 0.32) * mix(0.42, 0.88, tone);
           }
           albedo *= wallTint;
 
@@ -166,37 +166,39 @@ export function createBuildingMaterial(tex: {
           float rndColor = hash21(vec2(colId * 3.71 + face, rowId * 5.13) + seed * 11.0);
           float rndBlind = hash21(vec2(colId * 9.11, rowId * 1.77) + seed * 7.0 + face);
           float rowDark = step(0.16, hash21(vec2(rowId * 4.7 + face, seed * 23.0)));
-          float lit = step(rnd, litRatio) * rowDark;
+          float lit = step(rnd, litRatio * 0.68) * rowDark;
           // Horizontal blinds cover the upper part of some windows.
           float blind = mix(1.0, 0.45 + 0.55 * smoothstep(rndBlind, rndBlind + 0.08, v), step(0.55, rndBlind));
-          vec3 warm = vec3(1.0, 0.67, 0.36);
-          vec3 cool = vec3(0.55, 0.78, 1.0);
-          vec3 pink = vec3(1.0, 0.42, 0.62);
-          vec3 winColor = rndColor < 0.55 ? warm : (rndColor < 0.85 ? cool : pink);
-          float winGain = (0.92 + 1.02 * rndBlind) * blind;
+          // Mostly warm amber and cream rooms; cyan is rare, red rarer still.
+          vec3 warm = vec3(1.0, 0.62, 0.32);
+          vec3 cream = vec3(1.0, 0.84, 0.62);
+          vec3 cool = vec3(0.42, 0.68, 0.96);
+          vec3 red = vec3(1.0, 0.3, 0.2);
+          vec3 winColor = rndColor < 0.58 ? warm : (rndColor < 0.86 ? cream : (rndColor < 0.97 ? cool : red));
+          float winGain = (0.42 + 0.62 * rndBlind) * blind;
 
           // Storefront light, always busier than the floors above.
           float sRnd = hash21(vec2(sId * 2.13 + face * 9.0, seed * 37.0));
-          float sLit = step(sRnd, 0.58);
-          vec3 sColor = sRnd < 0.22 ? vec3(1.0, 0.45, 0.65) : (sRnd < 0.46 ? vec3(0.5, 0.9, 1.0) : vec3(1.0, 0.74, 0.42));
+          float sLit = step(sRnd, 0.5);
+          vec3 sColor = sRnd < 0.5 ? vec3(1.0, 0.87, 0.66) : (sRnd < 0.82 ? vec3(1.0, 0.66, 0.34) : (sRnd < 0.96 ? vec3(0.55, 0.85, 1.0) : vec3(1.0, 0.32, 0.2)));
           float interior = 0.72 + 0.38 * smoothstep(0.0, 0.8, v);
           // A few dark display shapes inside each shop window.
           float shelf = step(0.55, fract(sv * 5.0 + sId * 0.31)) * 0.28;
-          vec3 shopEmit = sColor * shopWin * sLit * (0.72 + 0.62 * (1.0 - rndBlind)) * interior * (1.0 - shelf);
+          vec3 shopEmit = sColor * shopWin * sLit * (0.6 + 0.48 * (1.0 - rndBlind)) * interior * (1.0 - shelf);
           // Unlit shops read as dark glass with a faint cool reflection.
           shopEmit += vec3(0.025, 0.045, 0.075) * shopWin * (1.0 - sLit);
 
           vec3 winEmit = winColor * win * wallRegion * lit * winGain;
-          winEmit += vec3(0.018, 0.032, 0.06) * win * wallRegion * (1.0 - lit);
+          winEmit += vec3(0.01, 0.018, 0.034) * win * wallRegion * (1.0 - lit);
 
           // ---- Surface lighting (PBR maps feed albedo, relief and roughness) ----
           float streetFace = xface ? max(0.0, -sign(vWorldPos.x) * n.x) : 0.5;
-          vec3 neon = mix(vec3(1.0, 0.16, 0.52), vec3(0.08, 0.72, 1.0), smoothstep(-8.0, 8.0, vWorldPos.x));
-          float wash = exp(-max(y, 0.0) * 0.105) * (0.3 + 0.7 * streetFace);
+          vec3 neon = mix(vec3(1.0, 0.34, 0.16), vec3(0.14, 0.62, 0.88), smoothstep(-8.0, 8.0, vWorldPos.x));
+          float wash = exp(-max(y, 0.0) * 0.12) * (0.3 + 0.7 * streetFace);
           float skyAmb = 0.32 + 0.22 * n.y + nTex.y * 0.16 * (1.0 - roughTex * 0.5);
-          vec3 light = vec3(0.13, 0.18, 0.27) * max(skyAmb, 0.0);
-          light += neon * wash * 0.72;
-          light += vec3(0.95, 0.68, 0.42) * exp(-y * 0.07) * streetFace * 0.16;
+          vec3 light = vec3(0.052, 0.072, 0.115) * max(skyAmb, 0.0);
+          light += neon * wash * 0.42;
+          light += vec3(1.0, 0.7, 0.42) * exp(-y * 0.085) * streetFace * 0.2;
 
           col = albedo * light;
 
@@ -207,13 +209,13 @@ export function createBuildingMaterial(tex: {
           // Dark glass base plus emissive panes. The roughness map adds shine
           // breaks on the non-emissive glass, so it reads as glazing, not paint.
           float glassMask = clamp(win * wallRegion + shopWin, 0.0, 1.0);
-          col = mix(col, vec3(0.012, 0.018, 0.032) + neon * 0.035 * (1.0 - roughTex), glassMask);
+          col = mix(col, vec3(0.007, 0.011, 0.02) + neon * 0.028 * (1.0 - roughTex), glassMask);
           col += winEmit + shopEmit;
           // Subtle wet highlights on masonry ledges.
-          col += vec3(0.04, 0.06, 0.10) * (nTex.y * 0.5 + 0.5) * (1.0 - roughTex) * streetFace * 0.35;
+          col += vec3(0.035, 0.055, 0.09) * (nTex.y * 0.5 + 0.5) * (1.0 - roughTex) * streetFace * 0.3;
 
           // Colored sign wash on the lower storefront wall.
-          col += neon * exp(-y * 0.32) * 0.035 * streetFace;
+          col += neon * exp(-y * 0.32) * 0.028 * streetFace;
         }
 
         float dist = length(vWorldPos - uCamPos);
@@ -414,16 +416,16 @@ export function createRoadCinematicMaterial(tex: {
         white *= 0.7 + 0.3 * n2.g;
         yellow *= 0.72 + 0.28 * n2.b;
 
-        // ---- Base asphalt, tinted cool for a rainy night ----
-        vec3 base = albedo * vec3(0.82, 0.88, 1.02) * (0.8 + 0.34 * n1.r);
-        base = mix(base, vec3(0.72, 0.74, 0.77), white * 0.92);
-        base = mix(base, vec3(0.9, 0.63, 0.10), yellow * 0.94);
+        // ---- Base asphalt, dark and cool for a rainy night ----
+        vec3 base = albedo * vec3(0.5, 0.56, 0.68) * (0.6 + 0.36 * n1.r);
+        base = mix(base, vec3(0.56, 0.58, 0.62), white * 0.62);
+        base = mix(base, vec3(0.78, 0.54, 0.08), yellow * 0.72);
 
         // ---- Puddles: broad noise + wheel ruts + curb run-off ----
         float rut = exp(-pow((abs(p.x) - 2.15) / 0.95, 2.0)) + exp(-pow((abs(p.x) - 6.45) / 0.95, 2.0));
         float curb = smoothstep(6.6, 8.7, abs(p.x));
         float field = n1.r * 0.60 + n2.b * 0.22 + rut * 0.16 + curb * 0.18 - 0.20;
-        float puddle = smoothstep(0.40, 0.56, field);
+        float puddle = smoothstep(0.34, 0.5, field);
         puddle *= (1.0 - white * 0.74) * (1.0 - yellow * 0.6);
         float roughWet = mix(clamp(roughTex * 0.95, 0.0, 1.0), 0.04, puddle);
 
@@ -434,10 +436,13 @@ export function createRoadCinematicMaterial(tex: {
         float lampB = exp(-(pow(p.x + 6.8, 2.0) + zB * zB) / 19.0);
         float lamps = lampA + lampB;
         float wave = 0.5 + 0.5 * sin(p.y * 0.055 + n1.b * 2.2);
-        vec3 light = vec3(0.055, 0.07, 0.11);
-        light += vec3(1.0, 0.71, 0.42) * lampA * 0.92;
-        light += vec3(0.62, 0.80, 1.0) * lampB * 0.62;
-        light += mix(vec3(0.13, 0.04, 0.095), vec3(0.03, 0.10, 0.14), smoothstep(0.35, 0.65, wave)) * (0.35 + 0.5 * exp(-abs(p.x) * 0.16));
+        float curbSpill = smoothstep(4.6, 8.9, abs(p.x));
+        vec3 light = vec3(0.02, 0.028, 0.045);
+        light += vec3(1.0, 0.8, 0.55) * lampA * 1.0;
+        light += vec3(0.82, 0.8, 0.72) * lampB * 0.68;
+        // Warm shopfront spill along both kerbs.
+        light += vec3(1.0, 0.64, 0.34) * (0.04 + curbSpill * 0.2) * (0.7 + 0.3 * n2.g);
+        light += mix(vec3(0.10, 0.045, 0.03), vec3(0.025, 0.07, 0.095), smoothstep(0.35, 0.65, wave)) * (0.18 + 0.24 * exp(-abs(p.x) * 0.16));
 
         // Headlight pool, driven by the same forward vector as the car.
         vec2 rel = p - uCarPos.xz;
@@ -445,7 +450,7 @@ export function createRoadCinematicMaterial(tex: {
         float sideD = dot(rel, vec2(-uCarForward.y, uCarForward.x));
         float beamW = 0.75 + max(ahead, 0.0) * 0.17;
         float beam = exp(-pow(sideD / beamW, 2.0) * 2.1) * smoothstep(-0.5, 2.8, ahead) * exp(-max(ahead, 0.0) * 0.05);
-        light += vec3(1.0, 0.82, 0.57) * beam * 2.2;
+        light += vec3(1.0, 0.82, 0.57) * beam * 1.9;
 
         vec3 col = base * light;
         col *= 0.92 + 0.16 * max(nrm.y, 0.0);
@@ -458,21 +463,21 @@ export function createRoadCinematicMaterial(tex: {
         // Offsets are negative in V: the bright streak runs down the image,
         // toward the viewer, the way a wet street pulls light toward your feet.
         ruv.x += nrm.x * 0.008 * (0.3 + puddle);
-        vec3 refl = texture2D(tReflect, ruv - vec2(ripple * 0.4, 0.004 + vj)).rgb * 0.38;
-        refl += texture2D(tReflect, ruv - vec2(ripple * 1.4, 0.014 + vj * 1.5)).rgb * 0.27;
-        refl += texture2D(tReflect, ruv - vec2(ripple * 2.4, 0.029 + vj * 2.1)).rgb * 0.21;
-        refl += texture2D(tReflect, ruv - vec2(ripple * 3.5, 0.050 + vj * 2.8)).rgb * 0.14;
+        vec3 refl = texture2D(tReflect, ruv - vec2(ripple * 0.35, 0.006 + vj)).rgb * 0.34;
+        refl += texture2D(tReflect, ruv - vec2(ripple * 1.3, 0.018 + vj * 1.5)).rgb * 0.28;
+        refl += texture2D(tReflect, ruv - vec2(ripple * 2.3, 0.036 + vj * 2.1)).rgb * 0.22;
+        refl += texture2D(tReflect, ruv - vec2(ripple * 3.4, 0.062 + vj * 2.8)).rgb * 0.16;
 
         vec3 V = normalize(uCamPos - world);
         float fres = pow(1.0 - clamp(V.y, 0.0, 1.0), 3.0);
-        float wet = clamp(puddle * (0.42 + 0.64 * fres) + (0.17 + 0.36 * fres) * (1.0 - white * 0.65) * (1.0 - puddle * 0.35), 0.0, 1.0);
+        float wet = clamp(puddle * (0.62 + 0.5 * fres) + (0.22 + 0.32 * fres) * (1.0 - white * 0.7) * (1.0 - puddle * 0.3), 0.0, 1.0);
         wet *= uWetness * uReflectStrength;
-        col *= 1.0 - puddle * 0.28;
-        col += refl * wet * 1.58 * vec3(0.92, 0.96, 1.02);
+        col *= 1.0 - puddle * 0.2;
+        col += refl * wet * 1.82 * vec3(0.92, 0.97, 1.04);
         // Damp sheen / specular edge from the lamps on the rough, non-puddle tarmac.
-        col += vec3(1.0, 0.72, 0.45) * lamps * (1.0 - roughWet) * 0.12;
-        // A touch of neon haze in the water between puddles.
-        col += vec3(0.35, 0.12, 0.3) * wet * 0.06;
+        col += vec3(1.0, 0.78, 0.52) * lamps * (1.0 - roughWet) * 0.16;
+        // Cool water haze between puddles.
+        col += vec3(0.1, 0.14, 0.19) * wet * 0.05;
 
         float dist = length(world - uCamPos);
         float fogF = 1.0 - exp(-uFogDensity * uFogDensity * dist * dist);
@@ -545,20 +550,21 @@ export function createSkyMaterial(): THREE.ShaderMaterial {
       void main() {
         vec3 d = normalize(vDir);
         float h = clamp(d.y, -0.1, 1.0);
-        vec3 zen = vec3(0.005, 0.008, 0.024);
-        vec3 mid = vec3(0.028, 0.034, 0.088);
-        vec3 horL = vec3(0.13, 0.045, 0.15);
-        vec3 horR = vec3(0.21, 0.075, 0.045);
+        // Deep navy night, no lavender: a narrow band of warm city glow low down.
+        vec3 zen = vec3(0.002, 0.004, 0.012);
+        vec3 mid = vec3(0.009, 0.018, 0.045);
+        vec3 horL = vec3(0.03, 0.042, 0.07);
+        vec3 horR = vec3(0.048, 0.048, 0.052);
         vec3 hor = mix(horL, horR, smoothstep(-0.8, 0.8, d.x));
         vec3 col = mix(hor, mid, smoothstep(0.0, 0.3, h));
-        col = mix(col, zen, smoothstep(0.22, 0.82, h));
+        col = mix(col, zen, smoothstep(0.2, 0.8, h));
         vec2 cuv = d.xz / (max(d.y, 0.0) + 0.3) * 0.85 + vec2(uTime * 0.006, 0.0);
         float cl = fbm(cuv + vec2(fbm(cuv * 0.7) * 0.8));
         float cloudMask = smoothstep(0.42, 0.8, cl) * smoothstep(0.0, 0.18, h);
-        col = mix(col, col * 0.42 + vec3(0.028, 0.025, 0.055), cloudMask * 0.78);
+        col = mix(col, col * 0.4 + vec3(0.012, 0.016, 0.03), cloudMask * 0.76);
         // City glow lying low on the horizon.
         float glow = pow(1.0 - clamp(abs(d.y) + 0.09, 0.0, 1.0), 7.0);
-        col += mix(vec3(0.22, 0.07, 0.19), vec3(0.3, 0.12, 0.055), smoothstep(0.15, 0.7, h)) * glow * 0.62;
+        col += mix(vec3(0.075, 0.055, 0.065), vec3(0.15, 0.085, 0.045), smoothstep(0.12, 0.65, h)) * glow * 0.5;
         gl_FragColor = vec4(col, 1.0);
       }
     `,
@@ -636,10 +642,10 @@ export const VolumetricShader = {
     uLightPos: { value: Array.from({ length: MAX_VOL_LIGHTS }, () => new THREE.Vector3()) },
     uLightColor: { value: Array.from({ length: MAX_VOL_LIGHTS }, () => new THREE.Vector3()) },
     uLightCount: { value: 0 },
-    uDensity: { value: 0.0135 },
+    uDensity: { value: 0.016 },
     uFogDensity: { value: FOG_DENSITY },
     uFogColor: { value: noisyUniformColor() },
-    uMaxDist: { value: 210 },
+    uMaxDist: { value: 180 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -698,7 +704,7 @@ export const VolumetricShader = {
       // A low, cool haze layer on top of the scene fog. Sky pixels (depth 1)
       // receive the fog tint as well, so the horizon melts into the city glow.
       float haze = 1.0 - exp(-sceneDist * sceneDist * uFogDensity * uFogDensity * 0.16);
-      vec3 col = mix(base, uFogColor, haze * 0.25) + scatter;
+      vec3 col = mix(base, uFogColor, haze * 0.3) + scatter;
       gl_FragColor = vec4(col, 1.0);
     }
   `,
@@ -742,7 +748,7 @@ export const ColorGradeShader = {
     void main() {
       vec2 dir = vUv - 0.5;
       float r2 = dot(dir, dir);
-      float ca = (0.0009 + r2 * 0.0045) * (1.0 + uSpeed * 1.6);
+      float ca = (0.0004 + r2 * 0.0022) * (1.0 + uSpeed * 1.4);
       vec2 uvR = vUv + dir * ca;
       vec2 uvB = vUv - dir * ca;
 
@@ -765,26 +771,34 @@ export const ColorGradeShader = {
         col = vec3(texture2D(tDiffuse, uvR).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, uvB).b);
       }
 
+      // Soft filmic lens: mix in a small four-tap blur.
+      vec2 px = 1.0 / uResolution;
+      vec3 soft = texture2D(tDiffuse, vUv + px * vec2(1.1, 0.9)).rgb
+                + texture2D(tDiffuse, vUv + px * vec2(-1.1, 0.9)).rgb
+                + texture2D(tDiffuse, vUv + px * vec2(1.1, -0.9)).rgb
+                + texture2D(tDiffuse, vUv + px * vec2(-1.1, -0.9)).rgb;
+      col = mix(col, soft * 0.25, 0.3);
+
       col *= uExposure;
       col = aces(col);
 
-      // Teal shadows, orange highlights.
+      // Teal and cyan shadows, warm amber highlights.
       float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
-      vec3 shadowTint = col * vec3(0.84, 1.03, 1.16) + vec3(0.0, 0.008, 0.024);
-      vec3 highTint = col * vec3(1.12, 1.0, 0.86) + vec3(0.024, 0.007, 0.0);
-      col = mix(shadowTint, highTint, smoothstep(0.12, 0.78, lum));
+      vec3 shadowTint = col * vec3(0.7, 1.0, 1.2) + vec3(0.0, 0.005, 0.018);
+      vec3 highTint = col * vec3(1.14, 1.0, 0.82) + vec3(0.026, 0.008, 0.0);
+      col = mix(shadowTint, highTint, smoothstep(0.1, 0.72, lum));
       col = clamp(col, 0.0, 1.0);
 
-      // S-curve for deeper night blacks, plus a little extra saturation.
-      col = mix(col, col * col * (3.0 - 2.0 * col), 0.54);
+      // Stronger S-curve for deep night blacks, muted highlights.
+      col = mix(col, col * col * (3.0 - 2.0 * col), 0.7);
       float l2 = dot(col, vec3(0.2126, 0.7152, 0.0722));
-      col = mix(vec3(l2), col, 1.15);
+      col = mix(vec3(l2), col, 1.02);
 
       // Vignette and film grain.
-      float vig = smoothstep(0.98, 0.24, sqrt(r2) * 1.25);
+      float vig = smoothstep(1.0, 0.26, sqrt(r2) * 1.32);
       col *= mix(1.0, vig, uVignette);
       float g = hash(vUv * uResolution + fract(uTime) * vec2(37.0, 17.0));
-      col += (g - 0.5) * 0.022;
+      col += (g - 0.5) * 0.028;
       col = clamp(col, 0.0, 1.0);
       gl_FragColor = vec4(linearToSRGB(col), 1.0);
     }
@@ -821,7 +835,7 @@ export function createRain(count: number, area: THREE.Vector2, height: number): 
       uArea: { value: area.clone() },
       uHeight: { value: height },
       uSpeed: { value: 0 },
-      uOpacity: { value: 0.5 },
+      uOpacity: { value: 0.2 },
     },
     vertexShader: /* glsl */ `
       attribute vec3 aBase;
@@ -836,7 +850,7 @@ export function createRain(count: number, area: THREE.Vector2, height: number): 
         float wx = uCamPos.x - ext.x + mod(aBase.x - uCamPos.x + ext.x, ext.x * 2.0);
         float wz = uCamPos.z - ext.y + mod(aBase.z - uCamPos.z + ext.y, ext.y * 2.0);
         float wy = mod(aBase.y - uTime * speed, uHeight) - 1.0;
-        float len = 0.55 + speed * 0.035 + uSpeed * 0.06;
+        float len = 0.36 + speed * 0.028 + uSpeed * 0.05;
         vec3 wp = vec3(wx, wy, wz);
         wp.y += aEnd * len;
         wp.x += aEnd * (0.16 + uSpeed * 0.05) * len;
@@ -851,7 +865,7 @@ export function createRain(count: number, area: THREE.Vector2, height: number): 
       uniform float uOpacity;
       varying float vFade;
       void main() {
-        gl_FragColor = vec4(vec3(0.56, 0.72, 1.0) * vFade * uOpacity, 1.0);
+        gl_FragColor = vec4(vec3(0.5, 0.64, 0.85) * vFade * uOpacity, 1.0);
       }
     `,
     transparent: true,

@@ -8,8 +8,8 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <title>Neon Rain — night drive</title>
     <meta name="description" content="Drive a yellow coupe down a rainy neon street. Switch live between a plain low-poly build and a six-effect cinematic pipeline." />
-    <script type="module" crossorigin src="/neon-rain/assets/index-B7RNeiY4.js"></script>
-    <link rel="stylesheet" crossorigin href="/neon-rain/assets/index-Dfhks_zK.css">
+    <script type="module" crossorigin src="/neon-rain/assets/index-BQko4OxM.js"></script>
+    <link rel="stylesheet" crossorigin href="/neon-rain/assets/index-JzcukZHY.css">
   </head>
   <body>
     <div id="app">
@@ -115,6 +115,7 @@
           </div>
           <div class="touch-drive">
             <div class="touch-aux">
+              <button id="tiltBtn" class="tbtn small tilt-chip" type="button" aria-label="Tilt steering settings">TILT</button>
               <button class="tbtn small" type="button" data-act="hand" aria-label="Handbrake">DRIFT</button>
               <button class="tbtn small nitro" type="button" data-act="nitro" aria-label="Nitro">NITRO</button>
             </div>
@@ -141,6 +142,7 @@
           <div class="title-cta">
             <button id="startBtn" class="cta" type="button"><span>START ENGINE</span><b>→</b></button>
             <button id="titleViewBtn" class="cta ghost" type="button">VIEW: <b id="titleViewName">CINEMATIC</b></button>
+            <button id="titleTiltBtn" class="cta ghost touch-only" type="button">TILT: <b id="titleTiltState">ON</b></button>
           </div>
 
           <div class="howto">
@@ -156,7 +158,7 @@
             <div><kbd>M</kbd><span>Mute</span></div>
           </div>
 
-          <p class="title-hint">On a phone, use the on-screen pedals. Landscape gives the widest view.</p>
+          <p class="title-hint" id="titleHint">On a phone, use the on-screen pedals. Landscape gives the widest view.</p>
         </div>
 
         <div class="title-fx" aria-hidden="true">
@@ -178,7 +180,33 @@
           <div class="modal-actions">
             <button id="resumeBtn" class="cta" type="button"><span>RESUME</span><b>→</b></button>
             <button id="restartBtn" class="cta ghost" type="button">RESTART RUN</button>
+            <button id="tiltPauseBtn" class="cta ghost touch-only" type="button">TILT <b>◎</b></button>
           </div>
+        </div>
+      </div>
+
+      <!-- Tilt steering settings (phones only) -->
+      <div id="tiltPanel" class="overlay modal hidden" role="dialog" aria-modal="true" aria-labelledby="tiltTitle">
+        <div class="modal-card tilt-card">
+          <p class="eyebrow">PHONE MOTION</p>
+          <h2 id="tiltTitle">TILT STEERING.</h2>
+          <p>Tilt the phone left or right to turn. Hold it in a comfortable grip. The marker should sit in the middle before you tap Gas.</p>
+          <div class="tilt-row">
+            <div><b>Tilt steering</b><span id="tiltModeNote">Use the phone's motion sensors</span></div>
+            <button id="tiltToggle" class="tilt-switch" type="button" role="switch" aria-checked="true" aria-label="Tilt steering"><i></i><span id="tiltToggleText">ON</span></button>
+          </div>
+          <div class="tilt-row tilt-sens-row">
+            <label for="tiltSens">Sensitivity</label>
+            <input id="tiltSens" type="range" min="0.5" max="1.5" step="0.05" value="1" />
+            <b id="tiltSensVal">1.0×</b>
+          </div>
+          <div class="tilt-meter" id="tiltMeter" aria-hidden="true"><i id="tiltDot"></i><span class="tilt-mid"></span></div>
+          <p id="tiltStatus" class="tilt-status">Tilt is off. Turn it on, then hold the phone steady.</p>
+          <div class="modal-actions">
+            <button id="tiltCentreBtn" class="cta" type="button"><span>CENTRE</span><b>◎</b></button>
+            <button id="tiltCloseBtn" class="cta ghost" type="button">BACK</button>
+          </div>
+          <p class="tilt-help">On iPhone: tap Start, then tap Allow for motion access. If you tap Don't Allow, tilt stays off and the on-screen arrows still work. You can turn tilt on again here, or in Settings → Safari → Motion &amp; Orientation Access. On Android, tilt works directly. The on-screen arrows always work too. Desktop keys do not change.</p>
         </div>
       </div>
 

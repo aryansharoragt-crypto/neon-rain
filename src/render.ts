@@ -128,18 +128,18 @@ export function createRenderPipeline(
   vol.uniforms.tDepth!.value = composer.renderTarget2.depthTexture;
   composer.addPass(vol);
 
-  const bloom = new UnrealBloomPass(new THREE.Vector2(size.x * dpr0, size.y * dpr0), 0.6, 0.65, 0.95);
+  const bloom = new UnrealBloomPass(new THREE.Vector2(size.x * dpr0, size.y * dpr0), 0.4, 0.6, 0.95);
   composer.addPass(bloom);
 
   const grade = new ShaderPass(ColorGradeShader);
-  grade.uniforms.uExposure!.value = 0.97;
-  grade.uniforms.uVignette!.value = 0.6;
+  grade.uniforms.uExposure!.value = 0.83;
+  grade.uniforms.uVignette!.value = 0.78;
   composer.addPass(grade);
 
   const mirror = new MirrorPass();
   mirror.resize(size.x * dpr0, size.y * dpr0);
 
-  const mobileRain = opts.mobile ? 1700 : 3600;
+  const mobileRain = opts.mobile ? 1100 : 2000;
   const rain = createRain(mobileRain, new THREE.Vector2(24, 32), 22);
   rain.layers.set(0);
   scene.add(rain);
