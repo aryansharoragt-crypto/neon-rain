@@ -1,5 +1,5 @@
 import { makeSteamTexture } from './neon';
-
+import { buildClutter } from './clutter';
 interface NeonLayer {
   root: THREE.Group;
   update(time: number, camera: THREE.Camera): void;
