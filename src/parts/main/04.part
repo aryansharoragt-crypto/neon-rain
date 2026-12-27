@@ -1,0 +1,94 @@
+    enterFreeRoam,
+    pause: pauseGame,
+    resume: resumeGame,
+    toggleFxPanel,
+    teleport: (x: number, z: number, speed = 0, heading = 0) => {
+      resetCar(x, z, heading);
+      C.vx = -Math.sin(heading) * speed;
+      C.vz = -Math.cos(heading) * speed;
+      C.speedF = speed;
+      snapChase();
+      updateHud(0, true);
+    },
+    skipToNextGate: () => {
+      const g = city.gates[run.nextGate];
+      if (!g) return;
+      const rot = g.group.rotation.y;
+      let x = g.x;
+      let z = g.z + 9;
+      let heading = 0; // default: approach heading -Z
+      if (Math.abs(rot) > 0.5) {
+        // Ring gates: use the route order to pick the approach direction.
+        const idx = run.nextGate;
+        if (idx === 3 || idx === 4) { x = g.x - 10; z = g.z; heading = -Math.PI / 2; } // eastbound
+        else { x = g.x + 10; z = g.z; heading = Math.PI / 2; } // westbound
+      } else if (run.nextGate >= 5 && run.nextGate <= 8) {
+        z = g.z - 10;
+        heading = Math.PI; // northbound
+      }
+      resetCar(x, z, heading);
+      C.vx = -Math.sin(heading) * 24;
+      C.vz = -Math.cos(heading) * 24;
+      C.speedF = 24;
+      snapChase();
+      updateHud(0, true);
+    },
+    setTime: (t: number) => {
+      run.timeLeft = t;
+    },
+    // Advance the simulation without waiting for frames (logic tests on slow machines).
+    step: (n = 1, dt = 1 / 60) => {
+      for (let i = 0; i < n; i++) {
+        time += dt;
+        if (mode !== 'title' && mode !== 'paused') simulate(dt);
+      }
+      setCarTransform(dt);
+      updateHud(0, true);
+      return { mode, x: +C.x.toFixed(2), z: +C.z.toFixed(2), heading: +C.heading.toFixed(3), kmh: +(Math.abs(C.speedF) * 3.6).toFixed(1) };
+    },
+    setKeys: (list: string[]) => {
+      keys.clear();
+      for (const k of list) keys.add(k);
+      return [...keys];
+    },
+    touch: (act: TouchAct, down: boolean) => {
+      touchState[act] = down;
+      return touchState[act];
+    },
+    finish: (cleared: boolean) => finishRun(cleared),
+    collectGate,
+    pose: (x: number, z: number, heading = 0) => {
+      resetCar(x, z, heading);
+      snapChase();
+    },
+    three: { scene, camera, renderer, pipeline, city, car },
+  };
+
+  /* ---------------- Go ---------------- */
+  resetCar(SPAWN.x, SPAWN.z);
+  city.resetGates(mulberry32(1));
+  city.setGatesVisible(false);
+  setView(initialCinematic, true);
+  updateModeUi();
+  syncUiForMode();
+  updateTiltUi();
+  updateHud(0, true);
+  updateCamera(0);
+
+  setProgress(0.97, 'Ready');
+  requestAnimationFrame((now) => {
+    lastFrame = now;
+    requestAnimationFrame(frame);
+    window.setTimeout(() => {
+      els.loading.classList.add('done');
+      window.setTimeout(() => els.loading.classList.add('hidden'), 650);
+    }, 180);
+  });
+}
+
+boot().catch((err) => {
+  console.error(err);
+  els.loadText.textContent = 'Could not start the game: ' + (err instanceof Error ? err.message : String(err));
+  els.loadBar.style.width = '100%';
+  els.loadBar.style.background = '#ff5347';
+});
