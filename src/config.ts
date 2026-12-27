@@ -1,0 +1,14 @@
+export const ROAD_HALF = 9;
+export const SIDEWALK_W = 5.5;
+export const BUILDING_X = ROAD_HALF + SIDEWALK_W;
+export const STREET_FRONT = 52;
+export const STREET_BACK = -2060;
+export const PLAY_MAX_Z = 28;
+export const PLAY_MIN_Z = -1880;
+export const CAMERA_FAR = 540;
+export const REFLECT_LAYER = 1;
+export const LANES = [-6.45, -2.15, 2.15, 6.45];
+export const GATE_COUNT = 12;
+export const FOG_COLOR = 0x131827;
+export const FOG_DENSITY = 0.0062;
+export const TITLE_Z = 8;

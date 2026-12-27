@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
+    <meta name="theme-color" content="#05060d" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <title>Neon Rain — night drive</title>
+    <meta name="description" content="Drive a yellow coupe down a rainy neon street. Switch live between a plain low-poly build and a six-effect cinematic pipeline." />
+    <script type="module" crossorigin src="/neon-rain/assets/index-B7RNeiY4.js"></script>
+    <link rel="stylesheet" crossorigin href="/neon-rain/assets/index-Dfhks_zK.css">
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="game" aria-label="Neon Rain 3D game"></canvas>
+
+      <!-- Loading -->
+      <div id="loading">
+        <div class="load-box">
+          <div class="load-logo">NEON <span>RAIN</span></div>
+          <p class="eyebrow">WARMING THE STREET</p>
+          <div class="load-bar"><i id="loadBar"></i></div>
+          <p id="loadText">Loading textures…</p>
+        </div>
+      </div>
+
+      <!-- In-game HUD -->
+      <div id="hud" class="hidden">
+        <div class="hud-top">
+          <div class="brand-mini"><i></i>NEON RAIN</div>
+          <div class="run-info">
+            <div class="timer-wrap">
+              <span class="tiny" id="timerLabel">TIME</span>
+              <b id="timer">40.0</b>
+            </div>
+            <div class="run-stats">
+              <span id="gateInfo">GATE 1 / 12</span><span class="sep">·</span><span id="gateHint">GATE AHEAD</span>
+            </div>
+          </div>
+          <div class="hud-actions">
+            <button id="fxBtn" class="pill" type="button">EFFECTS</button>
+            <button id="viewBtn" class="pill view-pill" type="button" title="Switch between Basic and Cinematic (V)">
+              <span class="view-kicker">VIEW</span><b id="viewName">CINEMATIC</b><kbd>V</kbd>
+            </button>
+            <button id="muteBtn" class="icon-btn" type="button" aria-label="Mute sound" title="Mute (M)">♪</button>
+            <button id="pauseBtn" class="icon-btn" type="button" aria-label="Pause" title="Pause (P)">II</button>
+          </div>
+        </div>
+
+        <div id="fxPanel" class="fx-panel hidden" aria-live="polite">
+          <div class="fx-head">
+            <span class="eyebrow">SIX UPGRADES, ONE SCENE</span>
+            <span id="fxModeNote" class="fx-mode-note">CINEMATIC · ALL ON</span>
+          </div>
+          <ol class="fx-list">
+            <li>
+              <span class="fx-num">01</span>
+              <div><b>Instanced city</b><p><span class="fx-cine">One InstancedMesh places hundreds of buildings in three rows per side.</span><span class="fx-basic">Same placements, now drawn as flat beige blocks.</span></p></div>
+              <span class="fx-state" data-fx="1">ON</span>
+            </li>
+            <li>
+              <span class="fx-num">02</span>
+              <div><b>PBR textures</b><p><span class="fx-cine">CC0 photo maps drive brick, concrete, rust, wet asphalt, and clearcoat paint.</span><span class="fx-basic">Photo maps off. Plain colours and no surface relief.</span></p></div>
+              <span class="fx-state" data-fx="2">ON</span>
+            </li>
+            <li>
+              <span class="fx-num">03</span>
+              <div><b>Planar reflections</b><p><span class="fx-cine">A mirrored camera renders the street. The road shader smears it into puddles and wheel ruts.</span><span class="fx-basic">No mirror pass. The road is matte grey with flat painted lines.</span></p></div>
+              <span class="fx-state" data-fx="3">ON</span>
+            </li>
+            <li>
+              <span class="fx-num">04</span>
+              <div><b>Emissive bloom</b><p><span class="fx-cine">Neon signs, windows, lamps, gates, and tail lights push past white and bleed through UnrealBloomPass.</span><span class="fx-basic">Sign artwork stays, but gain, flicker, and bloom are off.</span></p></div>
+              <span class="fx-state" data-fx="4">ON</span>
+            </li>
+            <li>
+              <span class="fx-num">05</span>
+              <div><b>Volumetric light</b><p><span class="fx-cine">Haze and analytic fog halos surround every nearby light. Additive cones show the lamp shafts.</span><span class="fx-basic">No fog, no light halos, no lamp shafts.</span></p></div>
+              <span class="fx-state" data-fx="5">ON</span>
+            </li>
+            <li>
+              <span class="fx-num">06</span>
+              <div><b>Color grade</b><p><span class="fx-cine">ACES tonemap, teal shadows, warm highlights, contrast, vignette, grain, and speed blur.</span><span class="fx-basic">Direct output. No grade and no speed blur.</span></p></div>
+              <span class="fx-state" data-fx="6">ON</span>
+            </li>
+          </ol>
+          <p class="fx-foot">Press <kbd>V</kbd> or tap the VIEW pill to compare. Press <kbd>E</kbd> to close this panel.</p>
+        </div>
+
+        <div id="toast" class="toast" aria-live="polite"></div>
+
+        <div class="hud-bottom">
+          <div class="speedo">
+            <div class="speed-line"><b id="speed">0</b><span class="unit">KM/H</span></div>
+            <div class="meter"><i id="speedFill"></i></div>
+            <div class="nitro-line">
+              <span>NITRO</span>
+              <div class="nitro-meter"><i id="nitroFill"></i></div>
+              <span class="nitro-key">SHIFT / N</span>
+            </div>
+          </div>
+          <div class="score-box">
+            <span class="score-label">SCORE</span>
+            <b id="score">000000</b>
+            <span id="bestMini">BEST 0</span>
+          </div>
+        </div>
+
+        <!-- Touch controls (shown on phones/tablets, or with ?touch=1) -->
+        <div id="touch" class="touch hidden">
+          <div class="touch-steer">
+            <button class="tbtn steer" type="button" data-act="left" aria-label="Steer left">◀</button>
+            <button class="tbtn steer" type="button" data-act="right" aria-label="Steer right">▶</button>
+          </div>
+          <div class="touch-drive">
+            <div class="touch-aux">
+              <button class="tbtn small" type="button" data-act="hand" aria-label="Handbrake">DRIFT</button>
+              <button class="tbtn small nitro" type="button" data-act="nitro" aria-label="Nitro">NITRO</button>
+            </div>
+            <div class="touch-pedals">
+              <button class="tbtn pedal brake" type="button" data-act="brake" aria-label="Brake and reverse">BRAKE</button>
+              <button class="tbtn pedal gas" type="button" data-act="gas" aria-label="Accelerate">GAS</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Title -->
+      <div id="title" class="overlay title-screen">
+        <div class="title-top">
+          <div class="brandmark"><i></i>NEON RAIN <small>夜の雨</small></div>
+          <div class="title-badges">WEBGL 3D <span>·</span> ONE STREET <span>·</span> SIX UPGRADES</div>
+        </div>
+
+        <div class="title-copy">
+          <p class="eyebrow">AFTER HOURS · NIGHT DRIVE</p>
+          <h1>NEON<br /><span>RAIN</span></h1>
+          <p class="lede">A yellow coupe. A rain-soaked street. Twelve neon gates. Switch between the plain low-poly build and the full cinematic pipeline whenever you want.</p>
+
+          <div class="title-cta">
+            <button id="startBtn" class="cta" type="button"><span>START ENGINE</span><b>→</b></button>
+            <button id="titleViewBtn" class="cta ghost" type="button">VIEW: <b id="titleViewName">CINEMATIC</b></button>
+          </div>
+
+          <div class="howto">
+            <div><kbd>W</kbd><kbd>↑</kbd><span>Gas</span></div>
+            <div><kbd>S</kbd><kbd>↓</kbd><span>Brake / reverse</span></div>
+            <div><kbd>A</kbd><kbd>D</kbd><kbd>←</kbd><kbd>→</kbd><span>Steer</span></div>
+            <div><kbd>Space</kbd><span>Handbrake</span></div>
+            <div><kbd>Shift</kbd><kbd>N</kbd><span>Nitro</span></div>
+            <div><kbd>V</kbd><span>Basic / cinematic</span></div>
+            <div><kbd>E</kbd><span>Effects list</span></div>
+            <div><kbd>R</kbd><span>Back on road</span></div>
+            <div><kbd>P</kbd><span>Pause</span></div>
+            <div><kbd>M</kbd><span>Mute</span></div>
+          </div>
+
+          <p class="title-hint">On a phone, use the on-screen pedals. Landscape gives the widest view.</p>
+        </div>
+
+        <div class="title-fx" aria-hidden="true">
+          <div><span>01</span><b>INSTANCED CITY</b></div>
+          <div><span>02</span><b>PBR TEXTURES</b></div>
+          <div><span>03</span><b>PLANAR REFLECTIONS</b></div>
+          <div><span>04</span><b>EMISSIVE BLOOM</b></div>
+          <div><span>05</span><b>VOLUMETRIC LIGHT</b></div>
+          <div><span>06</span><b>COLOR GRADE</b></div>
+        </div>
+      </div>
+
+      <!-- Pause -->
+      <div id="paused" class="overlay modal hidden">
+        <div class="modal-card">
+          <p class="eyebrow">PAUSED</p>
+          <h2>ENGINE IDLE.</h2>
+          <p>The street waits. Take a breath, then get back on the gas.</p>
+          <div class="modal-actions">
+            <button id="resumeBtn" class="cta" type="button"><span>RESUME</span><b>→</b></button>
+            <button id="restartBtn" class="cta ghost" type="button">RESTART RUN</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Result -->
+      <div id="result" class="overlay modal hidden">
+        <div class="modal-card result-card">
+          <p class="eyebrow" id="resultEyebrow">RUN COMPLETE</p>
+          <h2 id="resultTitle">STREET CLEARED.</h2>
+          <p id="resultNote">Clean lines, warm tyres.</p>
+          <div class="result-grid">
+            <div><span>SCORE</span><b id="resultScore">0</b></div>
+            <div><span>GATES</span><b id="resultGates">12 / 12</b></div>
+            <div><span>TOP SPEED</span><b id="resultTop">0 <small>KM/H</small></b></div>
+            <div><span>BEST</span><b id="resultBest">0</b></div>
+          </div>
+          <div class="modal-actions">
+            <button id="againBtn" class="cta" type="button"><span>DRIVE AGAIN</span><b>→</b></button>
+            <button id="freeBtn" class="cta ghost" type="button">FREE ROAM</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>
