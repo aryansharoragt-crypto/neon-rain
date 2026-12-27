@@ -191,6 +191,14 @@
     toastTimer = window.setTimeout(() => els.toast.classList.remove('show'), ms);
   }
 
+  function triggerSpeedFlash() {
+    const el = els.speedLines;
+    if (!el) return;
+    el.classList.remove('flash');
+    void el.offsetWidth; // restart the CSS animation on a fast double shift
+    el.classList.add('flash');
+  }
+
   function syncUiForMode() {
     const inGame = mode === 'playing' || mode === 'free' || mode === 'chase';
     els.hud.classList.toggle('hidden', !inGame);
@@ -270,6 +278,7 @@
     els.speed.textContent = String(kmh);
     els.speedFill.style.width = `${clamp((kmh / 230) * 100, 0, 100)}%`;
     els.nitroFill.style.width = `${Math.round(C.nitro * 100)}%`;
+    if (els.gear) els.gear.textContent = String(C.gear);
     if (mode === 'chase') {
       els.score.textContent = `$${fmt(Math.max(0, Math.round(chase.payout)))}`;
       els.bestMini.textContent = `BEST $${fmt(bestChase)}`;
@@ -349,6 +358,9 @@
     C.accelPitch = 0;
     C.yawRate = 0;
     C.scrape = 0;
+    C.gear = 1;
+    C.shiftT = GEAR_PUSH_TIME; // gear 1 starts with a push as soon as gas is pressed
+    shiftKick = 0;
     car.body.rotation.set(0, 0, 0);
     car.body.position.y = 0;
     car.setBoost(false);
