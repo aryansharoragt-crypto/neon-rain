@@ -1,3 +1,5 @@
+import { makeBeamTexture } from './neon';
+
   for (const m of shapeMeshes) if (m.instanceColor) m.instanceColor.needsUpdate = true;
   // Parked cars never move, so write their matrices once.
   parked.forEach((p) => {
@@ -38,7 +40,7 @@
   const poolGeo = new THREE.PlaneGeometry(1, 1);
   poolGeo.rotateX(-Math.PI / 2);
   const poolMat = new THREE.MeshBasicMaterial({
-    map: tex.beam, transparent: true, blending: THREE.AdditiveBlending,
+    map: makeBeamTexture(), transparent: true, blending: THREE.AdditiveBlending,
     depthWrite: false, toneMapped: false, fog: false, side: THREE.DoubleSide,
   });
   const poolMesh = new THREE.InstancedMesh(poolGeo, poolMat, Math.max(1, cars.length * 2));
