@@ -1,0 +1,258 @@
+    for (let i = 1; i <= 6; i++) {
+      const t = i / 6;
+      const u = 1 - t;
+      car.path.push({
+        x: u * u * A.x + 2 * u * t * C.x + t * t * B.x,
+        z: u * u * A.z + 2 * u * t * C.z + t * t * B.z,
+        lim: 6.8,
+      });
+    }
+    // Continue on the new road: first point a little way past the corner.
+    const newLim = TRAFFIC_SPEED[nRoad.kind];
+    appendStraight(car.path, nRoad, nAxis, outAlongStart, outAlongStart + ndir * 12, ndir, aOut, newLim, false);
+    road = nRoad;
+    axis = nAxis;
+    dir = ndir;
+    lane = newLane;
+    along = outAlongStart + ndir * 12;
+    nodes--;
+  }
+  car.endRoad = road;
+  car.endAxis = axis;
+  car.endDir = dir;
+  car.endLane = lane;
+  car.endAlong = along;
+}
+
+function appendStraight(
+  path: PathPoint[],
+  road: AnyRoad,
+  axis: 'z' | 'x',
+  fromAlong: number,
+  toAlong: number,
+  dir: number,
+  across: number,
+  lim: number,
+  skipFirst: boolean,
+) {
+  const span = (toAlong - fromAlong) * dir;
+  if (span <= 0.2) return;
+  const steps = Math.max(1, Math.round(span / 4));
+  for (let i = 0; i < steps; i++) {
+    const f = skipFirst ? (i + 1) / steps : (i + 0.5) / steps;
+    const s = fromAlong + span * f * dir;
+    const p = worldPoint(road, axis, s, across);
+    path.push({ x: p.x, z: p.z, lim });
+  }
+}
+
+function allRoads(): { road: AnyRoad; axis: 'z' | 'x' }[] {
+  return [...VROADS.map((r) => ({ road: r as AnyRoad, axis: 'z' as const })), ...HROADS.map((r) => ({ road: r as AnyRoad, axis: 'x' as const }))];
+}
+
+function roadRange(r: { road: AnyRoad; axis: 'z' | 'x' }): [number, number] {
+  return r.axis === 'z' ? [(r.road as VRoad).z0, (r.road as VRoad).z1] : [(r.road as HRoad).x0, (r.road as HRoad).x1];
+}
+
+function makeTrafficCar(id: number, rng: () => number, color: RGB): TrafficCar {
+  const roads = allRoads();
+  for (let attempt = 0; attempt < 30; attempt++) {
+    const r = roads[Math.floor(rng() * roads.length)]!;
+    const lanes = r.road.lanes;
+    const lane = Math.floor(rng() * lanes.length);
+    const dir = (rng() < 0.5 ? 1 : -1) as 1 | -1;
+    const [lo, hi] = roadRange(r);
+    // Keep spawns on the part of the road that lies between junctions.
+    const crossings = crossingsFor(r.road, r.axis);
+    const posList = crossings.map((c) => c.pos).sort((a, b) => a - b);
+    if (posList.length < 2) continue;
+    const seg = Math.floor(rng() * (posList.length - 1));
+    const a = posList[seg]!;
+    const b = posList[seg + 1]!;
+    const along = a + (b - a) * (0.15 + rng() * 0.7);
+    if (along < lo + 6 || along > hi - 6) continue;
+    // Keep the first stretch of Neon Ave clear for the player start and title shot,
+    // and keep spawns on the avenue inside the traffic network (between the ring roads).
+    if (r.road === VROADS[2] && along > -72 && along < 44) continue;
+    if (r.road === VROADS[2] && (along < -345 || along > 30)) continue;
+    // Leave room to reach the next junction before the first turn decision.
+    const nextAhead = crossings
+      .map((c) => c.pos)
+      .filter((p) => (p - along) * dir > 0)
+      .sort((p, q) => (p - q) * dir)[0];
+    if (nextAhead === undefined || (nextAhead - along) * dir < 15) continue;
+    const across = laneAcross(r.axis, dir, lanes[lane]!);
+    const p = worldPoint(r.road, r.axis, along, across);
+    const car: TrafficCar = {
+      id,
+      path: [],
+      idx: 0,
+      x: p.x,
+      z: p.z,
+      heading: r.axis === 'z' ? (dir < 0 ? 0 : Math.PI) : dir > 0 ? -Math.PI / 2 : Math.PI / 2,
+      speed: TRAFFIC_SPEED[r.road.kind] * 0.6,
+      slow: 0,
+      color,
+      hScale: 0.92 + rng() * 0.22,
+      lScale: 0.92 + rng() * 0.16,
+      endRoad: r.road,
+      endAxis: r.axis,
+      endDir: dir,
+      endLane: lane,
+      endAlong: along,
+      hw: false,
+      hwDir: -1,
+      hwLane: 0,
+    };
+    appendStraight(car.path, r.road, r.axis, along, along + dir * 8, dir, across, TRAFFIC_SPEED[r.road.kind], false);
+    car.endAlong = along + dir * 8;
+    extendPath(car, rng, 7);
+    if (car.path.length > 3) return car;
+  }
+  // Fallback: a car on the avenue heading south.
+  const v = VROADS[2]!;
+  const car: TrafficCar = {
+    id, path: [], idx: 0, x: v.pos - 2.15, z: -40, heading: 0, speed: 8, slow: 0, color,
+    hScale: 1, lScale: 1, endRoad: v, endAxis: 'z', endDir: -1, endLane: 0, endAlong: -40, hw: false, hwDir: -1, hwLane: 0,
+  };
+  extendPath(car, rng, 7);
+  return car;
+}
+
+function makeHwCar(id: number, rng: () => number, color: RGB): TrafficCar {
+  const v = VROADS[2]!;
+  const dir = (rng() < 0.5 ? -1 : 1) as 1 | -1;
+  const lane = Math.floor(rng() * HW.lanes.length);
+  const z = HW.z0 + 140 + rng() * (HW.z1 - HW.z0 - 260);
+  const across = laneAcross('z', dir, HW.lanes[lane]!);
+  return {
+    id,
+    path: [],
+    idx: 0,
+    x: hwX(z) + across,
+    z,
+    heading: dir < 0 ? hwHeading(z) : hwHeading(z) + Math.PI,
+    speed: 16,
+    slow: 0,
+    color,
+    hScale: 0.94 + rng() * 0.2,
+    lScale: 0.94 + rng() * 0.14,
+    endRoad: v,
+    endAxis: 'z',
+    endDir: dir,
+    endLane: lane,
+    endAlong: z,
+    hw: true,
+    hwDir: dir,
+    hwLane: lane,
+  };
+}
+
+export function createTraffic(
+  scene: THREE.Scene,
+  tex: GameTextures,
+  opts: { count: number; parked: number; seed?: number; hwCars?: number; hwParked?: number },
+): TrafficSystem {
+  let seed = (opts.seed ?? 99) >>> 0;
+  const rng = () => {
+    seed |= 0;
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+
+  const cars: TrafficCar[] = [];
+  for (let i = 0; i < opts.count; i++) cars.push(makeTrafficCar(i, rng, CAR_COLORS[i % CAR_COLORS.length]!));
+  // Expressway traffic: a few cars in each direction that follow the bends.
+  const hwCount = opts.hwCars ?? (opts.count > 16 ? 6 : 4);
+  for (let i = 0; i < hwCount; i++) {
+    cars.push(makeHwCar(cars.length, rng, CAR_COLORS[(i + 3) % CAR_COLORS.length]!));
+  }
+
+  /* ---------------- Parked cars along the kerbs of cross streets and the ring ---------------- */
+  const parked: ParkedCar[] = [];
+  const tryPark = (x: number, z: number, heading: number) => {
+    for (const p of parked) if (Math.hypot(p.x - x, p.z - z) < 9) return false;
+    parked.push({ x, z, heading, color: CAR_COLORS[Math.floor(rng() * CAR_COLORS.length)]!, hScale: 0.92 + rng() * 0.2, lScale: 0.94 + rng() * 0.12 });
+    return true;
+  };
+  for (let guard = 0; guard < 300 && parked.length < opts.parked; guard++) {
+    const useRing = rng() < 0.35;
+    const r: { road: AnyRoad; axis: 'z' | 'x' } = useRing
+      ? rng() < 0.5
+        ? { road: VROADS[rng() < 0.5 ? 0 : 4]!, axis: 'z' }
+        : { road: HROADS[rng() < 0.5 ? 0 : 6]!, axis: 'x' }
+      : { road: HROADS[[1, 3, 5][Math.floor(rng() * 3)]!]!, axis: 'x' };
+    const [lo, hi] = roadRange(r);
+    const along = lo + 12 + rng() * (hi - lo - 24);
+    // Keep clear of junctions.
+    const crossings = crossingsFor(r.road, r.axis);
+    if (crossings.some((c) => Math.abs(c.pos - along) < c.half + 7)) continue;
+    const side = rng() < 0.5 ? 1 : -1;
+    const across = side * (r.road.half - (useRing ? 1.6 : 0.95));
+    const p = worldPoint(r.road, r.axis, along, across);
+    // Left-hand traffic: the kerb on the negative side carries traffic moving in the positive direction.
+    let heading: number;
+    if (r.axis === 'x') heading = across < 0 ? -Math.PI / 2 : Math.PI / 2;
+    else heading = across < 0 ? 0 : Math.PI;
+    tryPark(p.x, p.z, heading);
+  }
+  // Parked cars along the expressway shoulders.
+  const hwParked = opts.hwParked ?? (opts.parked > 12 ? 10 : 6);
+  for (let guard = 0, placed = 0; guard < 240 && placed < hwParked; guard++) {
+    const z = HW.z0 + 90 + rng() * (HW.z1 - HW.z0 - 170);
+    if (OVERPASSES.some((o) => Math.abs(o.z - z) < 18)) continue;
+    const side = rng() < 0.5 ? -1 : 1;
+    const across = side * (HW.half - 1.25);
+    const x = hwX(z) + across;
+    if (parked.some((p) => Math.hypot(p.x - x, p.z - z) < 12)) continue;
+    const yaw = hwHeading(z);
+    parked.push({
+      x,
+      z,
+      heading: across < 0 ? yaw : yaw + Math.PI,
+      color: CAR_COLORS[Math.floor(rng() * CAR_COLORS.length)]!,
+      hScale: 0.92 + rng() * 0.2,
+      lScale: 0.94 + rng() * 0.12,
+    });
+    placed++;
+  }
+
+  const geo = makeCarGeometry();
+  const bodyMat = new THREE.MeshStandardMaterial({ vertexColors: true, color: 0xffffff, roughness: 0.42, metalness: 0.45, envMapIntensity: 0.75 });
+  const nTotal = cars.length + parked.length;
+  const mesh = new THREE.InstancedMesh(geo, bodyMat, Math.max(1, nTotal));
+  mesh.name = 'traffic-cars';
+  mesh.frustumCulled = false;
+  mesh.layers.enable(REFLECT_LAYER);
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  const tmpColor = new THREE.Color();
+  cars.forEach((c, i) => {
+    tmpColor.setRGB(c.color[0], c.color[1], c.color[2]);
+    mesh.setColorAt(i, tmpColor);
+  });
+  parked.forEach((p, i) => {
+    tmpColor.setRGB(p.color[0], p.color[1], p.color[2]);
+    mesh.setColorAt(cars.length + i, tmpColor);
+  });
+  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  scene.add(mesh);
+
+  // Parked cars never move, so write their matrices once.
+  const dummy = new THREE.Object3D();
+  parked.forEach((p, i) => {
+    dummy.position.set(p.x, 0, p.z);
+    dummy.rotation.set(0, p.heading, 0);
+    dummy.scale.set(1, p.hScale, p.lScale);
+    dummy.updateMatrix();
+    mesh.setMatrixAt(cars.length + i, dummy.matrix);
+  });
+
+  /* ---------------- Head and tail lights as two additive Points clouds ---------------- */
+  const nCap = Math.max(1, cars.length);
+  const mkLights = (size: number, rgb: RGB, opacity: number) => {
+    const g = new THREE.BufferGeometry();
+    const p = new Float32Array(nCap * 3);
+    p.fill(9999);
+    g.setAttribute('position', new THREE.BufferAttribute(p, 3));
