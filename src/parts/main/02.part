@@ -1,0 +1,516 @@
+    els.resultNote.textContent = `The units boxed you in after ${chase.time.toFixed(1)} seconds at ${chase.peakStars} of 5 stars. ${isBest ? 'New best chase payout.' : 'Push your luck again: break line of sight to shake them off.'}`;
+    els.resL1.textContent = 'PAYOUT';
+    els.resL2.textContent = 'SHAKEN OFF';
+    els.resL3.textContent = 'TOP SPEED';
+    els.resL4.textContent = 'BEST CHASE';
+    els.resultScore.textContent = `$${fmt(payout)}`;
+    els.resultGates.textContent = `${chase.shaken}`;
+    els.resultTop.innerHTML = `${Math.round(run.topSpeed)} <small>KM/H</small>`;
+    els.resultBest.textContent = `$${fmt(bestChase)}`;
+    chase.siren = 0;
+    clearInputs();
+    syncUiForMode();
+    audio.setSiren(0);
+    audio.quietEngine();
+    audio.chime('fail');
+  }
+
+  function enterFreeRoam() {
+    audio.ensure();
+    city.setGatesVisible(false);
+    run = { timeLeft: 0, score: 0, gatesDone: 0, nextGate: 0, topSpeed: 0 };
+    chase = newChase();
+    police.clear();
+    audio.setSiren(0);
+    resetCar(SPAWN.x, SPAWN.z);
+    mode = 'free';
+    lastRun = 'free';
+    clearInputs();
+    els.fxPanel.classList.add('hidden');
+    syncUiForMode();
+    snapChase();
+    perfWarm = 0;
+    perfAccum = 0;
+    perfFrames = 0;
+    hudAcc = 1;
+    updateHud(0, true);
+    audio.chime('start');
+    showToast('<b>FREE ROAM</b> · no timer, no gates. Neon Ave, the back alleys, the cross streets and the fast ring road.', 3200);
+  }
+
+  function pauseGame() {
+    if (mode !== 'playing' && mode !== 'free' && mode !== 'chase') return;
+    pausedFrom = mode;
+    mode = 'paused';
+    clearInputs();
+    audio.quietEngine();
+    audio.setSiren(0);
+    els.fxPanel.classList.add('hidden');
+    syncUiForMode();
+  }
+
+  function resumeGame() {
+    if (mode !== 'paused') return;
+    mode = pausedFrom;
+    audio.ensure();
+    clearInputs();
+    syncUiForMode();
+    perfWarm = 0;
+    perfAccum = 0;
+    perfFrames = 0;
+    lastFrame = performance.now();
+  }
+
+  function togglePause() {
+    if (tiltPanelOpen) {
+      closeTiltPanel();
+      return;
+    }
+    if (mode === 'paused') resumeGame();
+    else if (mode === 'playing' || mode === 'free' || mode === 'chase') pauseGame();
+    else if (mode === 'result') enterFreeRoam();
+  }
+
+  function backToTitle() {
+    if (mode === 'paused') mode = pausedFrom;
+    if (mode === 'playing' || mode === 'free' || mode === 'chase') {
+      clearInputs();
+      audio.quietEngine();
+      audio.setSiren(0);
+      city.setGatesVisible(false);
+      police.clear();
+      chase = newChase();
+      resetCar(SPAWN.x, SPAWN.z);
+      mode = 'title';
+      els.fxPanel.classList.add('hidden');
+      syncUiForMode();
+      updateHud(0, true);
+    }
+  }
+
+  function restartCurrent() {
+    if (lastRun === 'chase') enterChase();
+    else startRun();
+  }
+
+  // Put the car back on the nearest lane of the nearest street, pointed with traffic.
+  function recoverCar() {
+    if (mode !== 'playing' && mode !== 'free' && mode !== 'chase') return;
+    let bestRoad: { axis: 'z' | 'x'; pos: number; half: number; lanes: number[]; z0: number; z1: number; x0: number; x1: number } | null = null;
+    let bestD = Infinity;
+    for (const v of VROADS) {
+      const d = Math.abs(C.x - v.pos) + (C.z < v.z0 ? v.z0 - C.z : C.z > v.z1 ? C.z - v.z1 : 0);
+      if (d < bestD) {
+        bestD = d;
+        bestRoad = { axis: 'z', pos: v.pos, half: v.half, lanes: v.lanes, z0: v.z0, z1: v.z1, x0: 0, x1: 0 };
+      }
+    }
+    for (const h of HROADS) {
+      const d = Math.abs(C.z - h.pos) + (C.x < h.x0 ? h.x0 - C.x : C.x > h.x1 ? C.x - h.x1 : 0);
+      if (d < bestD) {
+        bestD = d;
+        bestRoad = { axis: 'x', pos: h.pos, half: h.half, lanes: h.lanes, z0: 0, z1: 0, x0: h.x0, x1: h.x1 };
+      }
+    }
+    if (!bestRoad) return;
+    const r = bestRoad;
+    // Pick the nearest lane on the correct side of the centre line.
+    let laneAcrossBest = r.lanes[0]!;
+    let bestLaneD = Infinity;
+    for (const off of r.lanes) {
+      for (const s of [1, -1]) {
+        const a = r.axis === 'z' ? s * off : -s * off;
+        const d = Math.abs((r.axis === 'z' ? C.x - r.pos : C.z - r.pos) - a);
+        if (d < bestLaneD) {
+          bestLaneD = d;
+          laneAcrossBest = a;
+        }
+      }
+    }
+    const across = laneAcrossBest;
+    let heading = 0;
+    if (r.axis === 'z') {
+      C.x = r.pos + across;
+      C.z = clamp(C.z, r.z0 + 5, r.z1 - 5);
+      heading = across <= 0 ? 0 : Math.PI;
+    } else {
+      C.z = r.pos + across;
+      C.x = clamp(C.x, r.x0 + 5, r.x1 - 5);
+      heading = across <= 0 ? -Math.PI / 2 : Math.PI / 2;
+    }
+    C.heading = heading;
+    C.vx = 0;
+    C.vz = 0;
+    C.speedF = 0;
+    C.speedR = 0;
+    C.steer = 0;
+    C.scrape = 0;
+    C.nitro = Math.max(C.nitro, 0.3);
+    lastForward.set(-Math.sin(heading), -Math.cos(heading));
+    snapChase();
+    showToast('<b>BACK ON THE ROAD</b> · nearest lane found', 1500);
+  }
+
+  function collectGate() {
+    if (mode !== 'playing') return;
+    const g = city.gates[run.nextGate];
+    if (!g) return;
+    g.group.visible = false;
+    const bonus = 100 + run.nextGate * 15 + Math.floor(run.timeLeft * 3);
+    run.score += bonus;
+    run.gatesDone += 1;
+    run.timeLeft = Math.min(99, run.timeLeft + 7);
+    C.nitro = Math.min(1, C.nitro + 0.35);
+    const idx = run.nextGate;
+    run.nextGate += 1;
+    shake = Math.max(shake, 0.16);
+    if (run.nextGate >= GATE_COUNT) {
+      finishRun(true);
+    } else {
+      audio.chime('gate');
+      showToast(`<b>GATE ${idx + 1}/${GATE_COUNT}</b> · +7s · +${bonus}`, 1500);
+    }
+    updateHud(0, true);
+  }
+
+  function toggleMute() {
+    audio.ensure();
+    audio.setMuted(!audio.muted);
+    els.muteBtn.classList.toggle('muted', audio.muted);
+    els.muteBtn.textContent = audio.muted ? '×' : '♪';
+    els.muteBtn.setAttribute('aria-label', audio.muted ? 'Unmute sound' : 'Mute sound');
+    if (mode === 'playing' || mode === 'free' || mode === 'chase') showToast(audio.muted ? '<b>SOUND OFF</b>' : '<b>SOUND ON</b>', 1000);
+  }
+
+  /* ---------------- Traffic hits and police chase logic ---------------- */
+  function trafficHit(index: number, id: number, impact: number) {
+    if ((trafficHitCd[id] ?? -1) > time) return;
+    trafficHitCd[id] = time + 0.7;
+    const hitCar = traffic.cars[index];
+    if (hitCar) hitCar.slow = 1.2;
+    shake = Math.max(shake, 0.22);
+    if (impact < 2) return;
+    if (mode === 'playing') {
+      run.timeLeft = Math.max(0.3, run.timeLeft - 1.2);
+      run.score = Math.max(0, run.score - 60);
+      showToast('<b>TRAFFIC HIT</b> · −1.2 s · −60 score', 1500);
+    } else if (mode === 'chase') {
+      chase.heat = Math.min(5, chase.heat + 0.5);
+      chase.payout = Math.max(0, chase.payout - 70);
+      showToast('<b>TRAFFIC HIT</b> · heat up · −$70', 1400);
+    } else if (mode === 'free') {
+      showToast('<b>TRAFFIC HIT</b> · watch the lanes', 1100);
+    }
+  }
+
+  function spawnCop() {
+    const active = police.cops.filter((c) => c.active).length;
+    if (active >= 4) return;
+    const cands: Junction[] = [];
+    for (const j of JUNCTIONS) {
+      const d = Math.hypot(j.x - C.x, j.z - C.z);
+      if (d >= 48 && d <= 150) cands.push(j);
+    }
+    if (!cands.length) {
+      for (const j of JUNCTIONS) {
+        if (Math.hypot(j.x - C.x, j.z - C.z) > 34) cands.push(j);
+      }
+    }
+    if (!cands.length) return;
+    // Prefer a junction the player cannot see, so units arrive from around the block.
+    const hiddenCands = cands.filter((j) => segmentHitsBlock(j.x, j.z, C.x, C.z));
+    const pool = hiddenCands.length ? hiddenCands : cands;
+    const j = pool[Math.floor(Math.random() * pool.length)]!;
+    const sx = j.x + (Math.random() < 0.5 ? 2.2 : -2.2);
+    const sz = j.z + (Math.random() < 0.5 ? 2.2 : -2.2);
+    const heading = Math.atan2(-(C.x - sx), -(C.z - sz));
+    const cop = police.spawn(sx, sz, heading, active);
+    if (cop) {
+      audio.chime('start');
+      showToast(
+        active === 0
+          ? '<b>POLICE IN PURSUIT</b> · break line of sight to lose them'
+          : `<b>UNIT ${active + 1} JOINING</b> · more units for higher heat`,
+        1900,
+      );
+    }
+  }
+
+  function updateChaseLogic(
+    dt: number,
+    p: { x: number; z: number; vx: number; vz: number; heading: number; speed: number },
+    speedAbs: number,
+    wallImpact: number,
+  ) {
+    if (mode !== 'chase') return;
+    chase.time += dt;
+    wallToastCd = Math.max(0, wallToastCd - dt);
+    chase.wallCd = Math.max(0, chase.wallCd - dt);
+    // Payout for time survived; higher heat pays more per second.
+    chase.payout += (18 + chase.stars * 14) * dt;
+
+    // ---- Heat sources: speeding, running a red light, hitting walls ----
+    if (speedAbs > 29) chase.heat += clamp((speedAbs - 29) / 24, 0, 1) * 0.45 * dt;
+    const jn = junctionAt(C.x, C.z);
+    if (jn) {
+      if (chase.redNode !== jn.id) {
+        chase.redNode = jn.id;
+        if (speedAbs > 11.5) {
+          chase.heat = Math.min(5, chase.heat + 0.4);
+          showToast('<b>RED LIGHT</b> · heat +', 1200);
+        }
+      }
+    } else {
+      chase.redNode = -1;
+    }
+    if (wallImpact > 5.5 && chase.wallCd <= 0) {
+      chase.wallCd = 0.7;
+      chase.heat = Math.min(5, chase.heat + 0.15);
+      chase.payout = Math.max(0, chase.payout - 15);
+      if (wallToastCd <= 0) {
+        wallToastCd = 1.4;
+        showToast('<b>CRASH</b> · heat + · −$15', 1100);
+      }
+    }
+
+    const starsBefore = chase.stars;
+    chase.heat = clamp(chase.heat, 0, 5);
+    chase.stars = chase.heat <= 0.02 ? 0 : clamp(Math.ceil(chase.heat - 0.02), 0, 5);
+    chase.peakStars = Math.max(chase.peakStars, chase.stars);
+    if (chase.stars > starsBefore) {
+      showToast(
+        `<b>HEAT ${'★'.repeat(chase.stars)}</b> · ${chase.stars >= 2 ? 'more units incoming' : 'police in pursuit'}`,
+        1600,
+      );
+    }
+
+    // ---- Police units: chase, ram, box in, pin ----
+    const frameP = police.update(dt, time, p, chase.stars, true);
+    chase.seen = frameP.seen;
+    chase.pinned = frameP.pinned;
+    chase.siren = frameP.siren;
+    for (const ct of frameP.contacts) {
+      chase.bust = Math.min(1, chase.bust + ct.bust);
+      if (ct.impact > 6) {
+        shake = Math.max(shake, 0.32);
+        chase.heat = Math.min(5, chase.heat + 0.1);
+        chase.payout = Math.max(0, chase.payout - 20);
+      }
+    }
+    if (chase.pinned) chase.bust = Math.min(1, chase.bust + 0.42 * dt);
+    else chase.bust = Math.max(0, chase.bust - 0.06 * dt);
+
+    // ---- Cooling and shaking units off while out of sight ----
+    if (frameP.active > 0) {
+      if (frameP.seen) {
+        chase.unseen = 0;
+      } else {
+        chase.unseen += dt;
+        if (chase.unseen > 3.2) chase.heat = Math.max(0, chase.heat - 0.55 * dt);
+        if (chase.unseen > 5.0) {
+          const gone = police.removeFarthest(p.x, p.z);
+          if (gone) {
+            const bonus = 250 + 80 * Math.max(1, chase.stars);
+            chase.shaken += 1;
+            chase.payout += bonus;
+            chase.heat = Math.max(0, chase.heat - 0.65);
+            chase.unseen = 1.6;
+            chase.copTimer = 3.2;
+            audio.chime('gate');
+            showToast(`<b>SHAKEN OFF</b> · +$${bonus}`, 1700);
+          }
+        }
+      }
+    } else {
+      chase.unseen = 0;
+      chase.heat = Math.max(0, chase.heat - 0.3 * dt);
+    }
+
+    // ---- Units spawn with the star level ----
+    const target = chase.stars <= 0 ? 0 : Math.min(4, chase.stars);
+    const activeNow = police.cops.filter((c) => c.active).length;
+    chase.copTimer = Math.max(0, chase.copTimer - dt);
+    if (activeNow < target && chase.copTimer <= 0 && (chase.unseen < 3.0 || activeNow === 0)) {
+      chase.copTimer = activeNow === 0 ? 0.5 : 2.2;
+      spawnCop();
+    }
+
+    chase.heat = clamp(chase.heat, 0, 5);
+    chase.stars = chase.heat <= 0.02 ? 0 : clamp(Math.ceil(chase.heat - 0.02), 0, 5);
+
+    if (chase.bust >= 1) finishChase();
+  }
+
+  /* ---------------- Physics ---------------- */
+  function simulate(dt: number) {
+    if (mode === 'title') {
+      C.speedF = 0;
+      C.speedR = 0;
+      C.boosting = false;
+      lastForward.set(0, -1);
+      return;
+    }
+    const canDrive = mode === 'playing' || mode === 'free' || mode === 'chase';
+    const gas = canDrive && (keys.has('KeyW') || keys.has('ArrowUp') || touchState.gas);
+    const brake = canDrive && (keys.has('KeyS') || keys.has('ArrowDown') || touchState.brake);
+    const hand = canDrive && (keys.has('Space') || touchState.hand);
+    const nitroBtn = keys.has('ShiftLeft') || keys.has('ShiftRight') || keys.has('KeyN') || touchState.nitro;
+    const keySteer = canDrive
+      ? (keys.has('KeyA') || keys.has('ArrowLeft') || touchState.left ? 1 : 0) -
+        (keys.has('KeyD') || keys.has('ArrowRight') || touchState.right ? 1 : 0)
+      : 0;
+    // Phone tilt is smoothed here, every frame. Keys and arrow buttons take
+    // priority; when neither is pressed the tilt value drives the steering.
+    tiltSteer = damp(tiltSteer, canDrive && tiltListening && tiltEnabled ? tiltTarget : 0, 9, dt);
+    const steerInput = canDrive ? (keySteer !== 0 ? keySteer : -tiltSteer) : 0;
+
+    const beforeX = C.x;
+    const beforeZ = C.z;
+
+    // ---- steering input, smoothed ----
+    C.steer = damp(C.steer, steerInput, steerInput === 0 ? 9 : 6.2, dt);
+
+    // ---- engine / brakes ----
+    let fwdX = -Math.sin(C.heading);
+    let fwdZ = -Math.cos(C.heading);
+    let rightX = -fwdZ;
+    let rightZ = fwdX;
+    let vx = C.vx;
+    let vz = C.vz;
+    let speedF = vx * fwdX + vz * fwdZ;
+    let speedR = vx * rightX + vz * rightZ;
+
+    const boosting = canDrive && nitroBtn && gas && C.nitro > 0.02 && speedF > 1;
+    const maxF = boosting ? 62 : 48;
+    let accel = 0;
+    if (gas) {
+      if (speedF < -0.4) accel += 26;
+      else accel += (boosting ? 29 : 22) * Math.pow(Math.max(0.04, 1 - speedF / maxF), 0.7);
+    }
+    if (brake) {
+      if (speedF > 0.6) accel -= 31;
+      else if (speedF > -13.5) accel -= 11;
+    }
+    // Aero + rolling resistance keeps cruising natural and caps the top end.
+    accel -= speedF * 0.035 + speedF * Math.abs(speedF) * 0.0009;
+    if (!gas && !brake) accel -= Math.sign(speedF) * 0.55;
+    if (hand) accel -= Math.sign(speedF) * 7.5;
+
+    speedF += accel * dt;
+    if (speedF > maxF) speedF = Math.max(maxF, speedF - 13 * dt);
+    if (speedF < -14) speedF = -14;
+    if (!gas && !brake && Math.abs(speedF) < 0.12) speedF = 0;
+
+    // ---- lateral grip: low when the handbrake is pulled, so the tail steps out ----
+    const grip = hand ? 1.65 : 6.4;
+    speedR *= Math.exp(-grip * dt);
+    if (!gas && !brake) speedR *= Math.exp(-2.5 * dt);
+
+    // ---- yaw ----
+    const lowSpeed = clamp(Math.abs(speedF) / 4.5, 0, 1);
+    const steerLock = 1 - 0.55 * clamp(Math.abs(speedF) / 58, 0, 1);
+    let yawRate = C.steer * 1.6 * lowSpeed * steerLock * Math.sign(speedF || 1);
+    if (hand) yawRate *= 1.45;
+    if (Math.abs(speedF) < 0.25) yawRate = 0;
+    C.heading += yawRate * dt;
+
+    // ---- rebuild velocity in the new heading frame ----
+    fwdX = -Math.sin(C.heading);
+    fwdZ = -Math.cos(C.heading);
+    rightX = -fwdZ;
+    rightZ = fwdX;
+    vx = fwdX * speedF + rightX * speedR;
+    vz = fwdZ * speedF + rightZ * speedR;
+    C.x += vx * dt;
+    C.z += vz * dt;
+
+    // ---- city blocks: push out and scrape along the building wall ----
+    let wallImpact = 0;
+    const R = 1.12;
+    for (const b of BLOCKS) {
+      const cx = clamp(C.x, b.x0, b.x1);
+      const cz = clamp(C.z, b.z0, b.z1);
+      const dx = C.x - cx;
+      const dz = C.z - cz;
+      const d2 = dx * dx + dz * dz;
+      if (d2 >= R * R) continue;
+      let nx: number;
+      let nz: number;
+      let pen: number;
+      if (d2 > 1e-6) {
+        const d = Math.sqrt(d2);
+        nx = dx / d;
+        nz = dz / d;
+        pen = R - d;
+      } else {
+        const l = C.x - b.x0;
+        const rr = b.x1 - C.x;
+        const t = C.z - b.z0;
+        const bb = b.z1 - C.z;
+        const m = Math.min(l, rr, t, bb);
+        if (m === l) { nx = -1; nz = 0; pen = l + R; }
+        else if (m === rr) { nx = 1; nz = 0; pen = rr + R; }
+        else if (m === t) { nx = 0; nz = -1; pen = t + R; }
+        else { nx = 0; nz = 1; pen = bb + R; }
+      }
+      C.x += nx * pen;
+      C.z += nz * pen;
+      const vn = vx * nx + vz * nz;
+      if (vn < 0) {
+        wallImpact = Math.max(wallImpact, -vn);
+        vx -= nx * vn * 1.2;
+        vz -= nz * vn * 1.2;
+        vx *= 0.86;
+        vz *= 0.86;
+        C.scrape = Math.max(C.scrape, 0.6);
+      }
+    }
+    // ---- edge of the world: ring barriers and the avenue dead ends ----
+    const wMinX = WORLD.minX + 1.35;
+    const wMaxX = WORLD.maxX - 1.35;
+    const wMinZ = WORLD.minZ + 1.25;
+    const wMaxZ = WORLD.maxZ - 1.1;
+    if (C.x > wMaxX) {
+      C.x = wMaxX;
+      if (vx > 0) { wallImpact = Math.max(wallImpact, vx); vx *= -0.2; vz *= 0.9; C.scrape = Math.max(C.scrape, 0.6); }
+    } else if (C.x < wMinX) {
+      C.x = wMinX;
+      if (vx < 0) { wallImpact = Math.max(wallImpact, -vx); vx *= -0.2; vz *= 0.9; C.scrape = Math.max(C.scrape, 0.6); }
+    }
+    if (C.z > wMaxZ) {
+      C.z = wMaxZ;
+      if (vz > 0) { wallImpact = Math.max(wallImpact, vz); vz *= -0.2; vx *= 0.9; C.scrape = Math.max(C.scrape, 0.6); }
+    } else if (C.z < wMinZ) {
+      C.z = wMinZ;
+      if (vz < 0) { wallImpact = Math.max(wallImpact, -vz); vz *= -0.2; vx *= 0.9; C.scrape = Math.max(C.scrape, 0.6); }
+    }
+
+    // ---- traffic and parked cars: speed loss, push out, penalties ----
+    if (mode !== 'result' && mode !== 'paused') {
+      const tc = traffic.hitCar(C.x, C.z, 1.05);
+      if (tc) {
+        C.x += tc.nx * tc.pen;
+        C.z += tc.nz * tc.pen;
+        const vn = vx * tc.nx + vz * tc.nz;
+        if (vn < 0) {
+          vx -= tc.nx * vn * 1.3;
+          vz -= tc.nz * vn * 1.3;
+          vx *= 0.82;
+          vz *= 0.82;
+        }
+        vx *= 0.9;
+        vz *= 0.9;
+        // Closing speed counts the other car's own motion too, so a car running
+        // into a stopped player still costs time and score.
+        const other = traffic.cars[tc.index];
+        const oh = other ? other.heading : 0;
+        const os = other ? other.speed : 0;
+        const closing = -((vx - -Math.sin(oh) * os) * tc.nx + (vz - -Math.cos(oh) * os) * tc.nz);
+        trafficHit(tc.index, tc.id, closing);
+      }
+      const pk = traffic.hitParked(C.x, C.z, 1.05);
+      if (pk) {
+        C.x += pk.nx * pk.pen;
+        C.z += pk.nz * pk.pen;
+        const vn = vx * pk.nx + vz * pk.nz;
+        if (vn < 0) {
