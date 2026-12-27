@@ -15,6 +15,7 @@ import {
 } from './layout';
 import { OVERPASSES } from './street';
 import type { GameTextures } from './textures';
+import { makeBeamTexture } from './neon';
 
 /* ------------------------------------------------------------------ */
 /* Night car geometry: five real car shapes, two material groups each. */
@@ -50,7 +51,7 @@ const SHAPE_SPEC: Record<CarShape, ShapeSpec> = {
   pickup: { len: 5.25, wid: 1.97, belt: 1.04, hood: 1.22, cabin: 1.56, roof: 1.86, tailSlope: 0.12, rear: 'bed', tireR: 0.38, tireW: 0.27, axleF: 1.68, axleR: 1.66 },
 };
 
-/** Half width and half length per shape, used for collision and the road light pools. */
+/** Half width and half length per shape, used for collision and road light pools. */
 export const SHAPE_HALF: Record<CarShape, [number, number]> = {
   sedan: [SHAPE_SPEC.sedan.wid / 2, SHAPE_SPEC.sedan.len / 2],
   hatch: [SHAPE_SPEC.hatch.wid / 2, SHAPE_SPEC.hatch.len / 2],

@@ -1,5 +1,3 @@
-import { makeBeamTexture } from './neon';
-
   for (const m of shapeMeshes) if (m.instanceColor) m.instanceColor.needsUpdate = true;
   // Parked cars never move, so write their matrices once.
   parked.forEach((p) => {
