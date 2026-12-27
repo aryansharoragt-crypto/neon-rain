@@ -95,12 +95,16 @@
 
     camera.position.x += Math.sin(time * 43) * 0.012 * s01 * s01 + Math.sin(time * 57) * shake * 0.09;
     camera.position.y += Math.cos(time * 51) * 0.01 * s01 * s01 + Math.sin(time * 63) * shake * 0.055;
+    // Gear change: a short shove back and up, kept small for phone comfort.
+    camera.position.x -= fx * shiftKick * 0.2;
+    camera.position.y += shiftKick * 0.06;
     camera.lookAt(camLook);
 
     const baseFov = isTouchUi && window.innerHeight > window.innerWidth ? 56 : 49;
-    camera.fov = damp(camera.fov, baseFov + s01 * 8 + (C.boosting ? 3 : 0), 4, dt);
+    camera.fov = damp(camera.fov, baseFov + s01 * 8 + (C.boosting ? 3 : 0), 4, dt) + shiftKick * 5;
     camera.updateProjectionMatrix();
     shake = Math.max(0, shake - dt * 2.4);
+    shiftKick = Math.max(0, shiftKick - dt * 3.2);
   }
 
   /* ---------------- Volumetric lights ---------------- */
@@ -446,6 +450,10 @@
       gatesDone: run.gatesDone,
       nextGate: run.nextGate,
       topSpeed: +run.topSpeed.toFixed(1),
+      gear: C.gear,
+      shift: +C.shiftT.toFixed(2),
+      shiftKick: +shiftKick.toFixed(2),
+      fov: +camera.fov.toFixed(1),
       best,
       bestChase,
       dpr,
