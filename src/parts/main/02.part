@@ -399,7 +399,7 @@
     speedF += accel * dt;
     if (speedF > maxF) speedF = Math.max(maxF, speedF - 13 * dt);
     if (speedF < -14) speedF = -14;
-    if (!gas && !brake && Math.abs(speedF) < 0.12) speedF = 0;
+    if (!gas && !brake && Math.abs(speedF) < 12) speedF = 0;
 
     // ---- lateral grip: low when the handbrake is pulled, so the tail steps out ----
     const grip = hand ? 1.65 : 6.4;
@@ -489,6 +489,14 @@
     if (mode !== 'result' && mode !== 'paused') {
       const tc = traffic.hitCar(C.x, C.z, 1.05);
       if (tc) {
+        // Closing speed is measured before the bounce: the player's approach
+        // minus the other car's own motion along the contact normal. A car
+        // rear-ended at speed always registers, and so does a car driving into
+        // a stopped player.
+        const other = traffic.cars[tc.index];
+        const oh = other ? other.heading : 0;
+        const os = other ? other.speed : 0;
+        const closing = -((vx - -Math.sin(oh) * os) * tc.nx + (vz - -Math.cos(oh) * os) * tc.nz);
         C.x += tc.nx * tc.pen;
         C.z += tc.nz * tc.pen;
         const vn = vx * tc.nx + vz * tc.nz;
@@ -500,12 +508,6 @@
         }
         vx *= 0.9;
         vz *= 0.9;
-        // Closing speed counts the other car's own motion too, so a car running
-        // into a stopped player still costs time and score.
-        const other = traffic.cars[tc.index];
-        const oh = other ? other.heading : 0;
-        const os = other ? other.speed : 0;
-        const closing = -((vx - -Math.sin(oh) * os) * tc.nx + (vz - -Math.cos(oh) * os) * tc.nz);
         trafficHit(tc.index, tc.id, closing);
       }
       const pk = traffic.hitParked(C.x, C.z, 1.05);
@@ -514,3 +516,31 @@
         C.z += pk.nz * pk.pen;
         const vn = vx * pk.nx + vz * pk.nz;
         if (vn < 0) {
+          wallImpact = Math.max(wallImpact, -vn * 0.75);
+          vx -= pk.nx * vn * 1.15;
+          vz -= pk.nz * vn * 1.15;
+          vx *= 0.84;
+          vz *= 0.84;
+          C.scrape = Math.max(C.scrape, 0.5);
+        }
+      }
+    }
+
+    // Speed lost from bending the heading frame is kept by rebuild + friction above.
+    speedF = vx * fwdX + vz * fwdZ;
+    speedR = vx * rightX + vz * rightZ;
+
+    // Traffic keeps driving in every live mode; the parked player blocks the title street.
+    traffic.update(dt, time, { x: C.x, z: C.z, speed: Math.hypot(vx, vz) }, true);
+
+    // Police chase: heat, units, contacts and payout.
+    if (mode === 'chase') {
+      const pp = { x: C.x, z: C.z, vx, vz, heading: C.heading, speed: speedF };
+      updateChaseLogic(dt, pp, Math.abs(speedF), wallImpact);
+      C.x = pp.x;
+      C.z = pp.z;
+      vx = pp.vx;
+      vz = pp.vz;
+      speedF = vx * fwdX + vz * fwdZ;
+      speedR = vx * rightX + vz * rightZ;
+    }
