@@ -1,6 +1,8 @@
 # Neon Rain
 
-A browser 3D driving game: one yellow wide-body coupe, one straight rain-soaked street at night, twelve neon gates, and a live switch between a plain low-poly build and a six-effect cinematic pipeline. On a phone you can steer by tilting the device.
+A browser 3D driving game: one yellow wide-body coupe, a rain-soaked neon city at night, three ways to play (Gate Run, Free Roam, Police Chase), live traffic, and a switch between a plain low-poly build and a six-effect cinematic pipeline. On a phone you can steer by tilting the device.
+
+**The city:** five north-south streets and seven east-west streets cross at 31 junctions and wrap 20 blocks. **Neon Ave** is the wide, sign-packed main street. The **ring road** (west, east, north and south) is the fast highway-style loop around the outside. **Cross streets** link the avenues, and four **back alleys** are tight, slower lanes between the blocks. Guardrails close the outside edge of the ring road and red-striped barriers close the dead ends of Neon Ave, so you can see where the world stops. Left-hand traffic everywhere.
 
 The **Cinematic** look is tuned to a moody Tokyo-style night: a deep navy sky, tall narrow buildings packed close on both sides, dense vertical signboards in warm white, red, amber, and cyan, red overhead traffic signals, cables and receding street lamps, and a soaked mirror road with vertical light smears, puddles, mist, and a teal/amber filmic grade. The car is a low, wide yellow coupe with a black hood and roof centre, a large swan-neck rear wing, black arches and wheels, a segmented red LED tail bar, quad exhausts, a door number, and blue-white underglow.
 
@@ -18,7 +20,13 @@ The same street, camera, and car placement in both shots. In Basic view the coup
 
 ## How to play
 
-**Goal:** beat the clock through 12 glowing neon gates. Each gate adds **+7 seconds**, adds score, and refills some nitro. A run starts with 40 seconds. If time reaches zero, the run ends. Clear all 12 gates to finish the run. Your best score is saved in `localStorage`.
+Pick a mode on the title screen (chips **GATE RUN**, **FREE ROAM**, **POLICE CHASE**; keys `1`, `2`, `3`, or `T` to cycle; the big button reads **START GATE RUN**, **START FREE ROAM**, or **START CHASE**).
+
+- **Gate Run:** beat the clock through 12 glowing neon gates. The route leaves the start on Neon Ave, runs south, loops the ring road clockwise (south, east, north) and comes back up Neon Ave to a last gate near the start. Each gate adds **+7 seconds**, adds score, and refills some nitro. A run starts with 40 seconds. If time reaches zero, the run ends. Clear all 12 gates to finish. Best score is saved in `localStorage`.
+- **Free Roam:** no timer and no gates. Drive the city, learn the streets, and run into traffic. The HUD still shows speed and nitro.
+- **Police Chase:** start clean at 0 heat. **Speeding** (over about 105 km/h), **running a red light** (entering a junction fast), **hitting a wall**, or **hitting traffic** raises heat from 1 to 5 stars. Each star can bring one police car (up to 4). They chase on the street grid, follow you through sight up to 160 m, ram you, and cut ahead to box you in. Ramming raises your **BUST** meter; being pinned (a unit within about 5.6 m while you are nearly stopped) fills it fast, and a full meter ends the run. **Cool down:** when no unit can see you for 3.2 s the heat starts to fall (0.55 stars/s); out of sight for 5 s and the farthest unit is **shaken off** for a bonus, and after 3.2 s of hiding new units do not spawn. **Payout** grows every second (more at higher heat) and jumps by $250 + $80 per star for each unit shaken off. Hits cost payout too. Your best chase payout is saved in `localStorage`.
+
+**Traffic:** AI cars follow the lanes of every street, turn at junctions, give way to the player, and queue behind same-direction traffic. Parked cars line the kerbs. Cars have white headlights and red tail lights so they read at night. Hitting a moving or parked car or traffic cuts your speed; in Gate Run it costs **1.2 s and 60 score**; in Police Chase it adds heat and costs **$70** (a wall hit adds heat and costs $15). In Free Roam it only slows you.
 
 | Action | Keyboard |
 | --- | --- |
@@ -27,16 +35,17 @@ The same street, camera, and car placement in both shots. In Basic view the coup
 | Steer | `A` / `D` or `←` / `→` |
 | Handbrake (drift) | `Space` |
 | Nitro boost (needs gas) | `Shift` or `N` |
+| Pick a mode on the title screen | `1` Gate Run, `2` Free Roam, `3` Chase, `T` cycles |
 | Toggle Basic / Cinematic | `V` |
 | Open the six-effect list | `E` |
-| Put the car back in its lane | `R` |
+| Put the car back on the road | `R` |
 | Pause | `P` or `Esc` |
 | Mute | `M` |
-| Start / restart | `Enter` |
+| Start / restart the current mode | `Enter` |
 
-**Touch controls:** on-screen **GAS**, **BRAKE**, **◀ ▶**, **DRIFT**, and **NITRO** buttons appear automatically on touch devices, or with `?touch=1`. The gas and nitro buttons can be held together. On a phone you can also steer by tilting, and a **TILT** chip above the pedals opens the tilt settings. The on-screen arrows always work as a fallback.
+**Touch controls:** on-screen **GAS**, **BRAKE**, **◀ ▶**, **DRIFT**, and **NITRO** buttons appear automatically on touch devices, or with `?touch=1`. The gas and nitro buttons can be held together. On a phone you can also steer by tilting, and a **TILT** chip above the pedals opens the tilt settings. The on-screen arrows always work as a fallback. Mode select is on the title screen and inside the pause card (**CHANGE MODE**); the pause card also has **RESTART RUN**, and the result card has **DRIVE AGAIN**. In phone layouts every one of those buttons is at least 44 px tall, and the top bar keeps only VIEW and pause.
 
-**After a run:** choose **Drive Again** for a new gate layout, or **Free Roam** for no timer and no gates. The title screen also has a view toggle, so you can compare Basic and Cinematic before starting.
+**After a run:** the result card shows **DRIVE AGAIN** (current mode), quick buttons for the other two modes, and **CHANGE MODE**. In a chase result the four lines read **PAYOUT**, **SHAKEN OFF**, **TOP SPEED**, and **BEST CHASE**.
 
 ## Tilt steering on a phone
 
@@ -49,11 +58,11 @@ Tilt steering turns the car when you lean the phone left or right. It is on by d
 **Tune it:** open **TILT** from the title screen, the pause card, or the in-game **TILT** chip.
 
 - **Tilt steering** switch: turns tilt off or on.
-- **Sensitivity** slider (0.5× to 1.5×): 1.0× reaches full lock at about 20° of tilt.
+- **Sensitivity** slider (0.5× to 1.5×): 1.0× reaches full lock at about 32° of tilt (0.36 tilt units). This is calmer than the first release, where a small lean hit full lock.
 - **CENTRE**: sets the current hold angle as straight ahead. Use it after you change your grip.
 - The marker in the bar shows the smoothed steering value. It stays in the middle inside the dead zone so the car does not drift when the phone is held steady.
 
-Tilt on/off and sensitivity are saved in `localStorage`. The curve is: read `deviceorientation` (`gamma` in portrait, blended with `beta` for landscape using the screen angle), subtract the zero point, ignore a ±0.05 dead zone (about 4.5°), ramp to full lock over 0.24, multiply by sensitivity, clamp to ±1, then smooth each frame. Keys and the on-screen steer buttons take priority over tilt whenever they are held.
+Tilt on/off and sensitivity are saved in `localStorage` (the sensitivity key is `neonRainTiltSens2`, so an old saved value does not carry over). The curve is: read `deviceorientation` (`gamma` in portrait, blended with `beta` for landscape using the screen angle), subtract the zero point, ignore a ±0.05 dead zone (about 4.5°), ramp to full lock over 0.36, multiply by sensitivity, clamp to ±1, then smooth each frame. Keys and the on-screen steer buttons take priority over tilt whenever they are held.
 
 ![Tilt settings panel](docs/tilt.jpg)
 
@@ -74,7 +83,7 @@ In **Basic** view, the pipeline is bypassed: buildings are flat beige blocks lit
 
 ## Phone layout
 
-On touch screens the HUD moves under the top bar in portrait so the speedometer never sits under the steering buttons. Landscape keeps the speedometer between the two control clusters. The **TILT**, **DRIFT**, and **NITRO** chips sit above the pedals on the right, with the steer arrows on the left. The tilt panel switches to a compact layout in short landscape view. The tilt panel screenshot above was captured at 1024×659 with the touch UI forced on (`?touch=1`).
+On touch screens the HUD moves under the top bar in portrait so the speedometer never sits under the steering buttons. Landscape keeps the speedometer between the two control clusters. The **TILT**, **DRIFT**, and **NITRO** chips sit above the pedals on the right, with the steer arrows on the left. The tilt panel switches to a compact layout in short landscape view. The chase HUD sits under the top bar in portrait and on the left, above the left half, in short landscape so the thumb buttons on the right stay clear. In phone layouts the top bar keeps only the VIEW pill and the pause button (44 px); the effects list is desktop-only. Layout checks at 390×844 and 844×390 found every button at least 44 px, inside the screen, with no overlaps between buttons and no overlap between the chase HUD and the thumb controls.
 
 ## Run it locally
 
@@ -97,7 +106,9 @@ GitHub Pages is served from GitHub Actions (workflow file: `.github/workflows/de
 - **Run it by hand:** open the repo's **Actions** tab, pick **Deploy to GitHub Pages**, and click **Run workflow**.
 - **One-time repo setting:** in **Settings → Pages**, set **Source** to **GitHub Actions** if it is not already set.
 
-The built output is also committed in `dist/` so the served files are in the repo. If you change the source, rebuild (`npm run build`) before pushing so the committed `dist/` matches what the workflow deploys.
+`dist/` is not committed. The workflow builds it fresh from source on every push.
+
+The four largest source files (`src/main.ts`, `src/shaders.ts`, `src/city.ts`, `src/style.css`) are generated: they are stored in `src/parts/<name>/NN.part` and joined in name order by `scripts/assemble.mjs`. `npm run dev`, `npm run build` and `npm run assemble` run that step first, so edit the parts, not the generated files (they are in `.gitignore`).
 
 > Note for maintainers: GitHub Pages serves this project from `/neon-rain/`. Use the normal `npm run build` (base `/neon-rain/`) for `dist/`. A build with `--base=./` is only for throwing a quick preview on a root-hosted site and must not be committed as the Pages build.
 
@@ -109,28 +120,32 @@ The built output is also committed in `dist/` so the served files are in the rep
 
 ### Debug hooks
 
-`window.__shaderErrors` collects any GLSL compile errors. `window.__neon` exposes `state()`, `startRun()`, `enterFreeRoam()`, `setView(bool)`, `teleport(x, z, speed)`, `skipToNextGate()`, `collectGate()`, `setTime(t)`, `finish(cleared)`, and `three` (scene, camera, renderer, pipeline, city, car).
+`window.__shaderErrors` collects any GLSL compile errors. `window.__neon` exposes `state()` (includes position, heading, speed, district, mode, run, chase and tilt state), `startRun(mode)`, `enterFreeRoam()`, `enterChase()`, `setView(bool)`, `pause()`, `resume()`, `teleport(x, z, speed, heading)`, `skipToNextGate()`, `collectGate()`, `setTime(t)`, `setHeat(v)`, `setBust(v)`, `bustNow()`, `finish(cleared)`, `step(n, dt)` (advance the simulation without waiting for real frames), `setKeys([...])`, `touch(action, down)`, `pose()`, and `three` (scene, camera, renderer, pipeline, city, car). `__neon.traffic` has `cars()`, `parked()`, `pathOf(i)` and `roadDistance(x, z)`; `__neon.police` has `cops()`, `spawn`, `clear` and helpers.
 
 Tilt testing hooks live on `window.__neon.tilt`: `state()`, `map(beta, gamma, angle)`, `feed(beta, gamma, angle)` (simulates a sensor reading), `enable()`, `disable()`, `calibrate()`, `setSensitivity(v)`, `open()`, and `close()`. With the touch UI on, real `deviceorientation` events dispatched on `window` also drive steering.
 
 ## Performance
 
-- One draw call for the whole instanced building street, one each for the sign quads, and one each for sign body boxes, lamps, glow points, and cones.
+- One draw call for the whole instanced city of buildings, one each for the sign quads, and one each for sign body boxes, lamps, glow points, cones, traffic signals, guardrails and overhead cables.
+- All traffic cars and parked cars are one `InstancedMesh` (22 moving + 16 parked on desktop, 14 + 10 on phones), plus two additive `Points` clouds for headlights and tail lights. Police use four pre-built car groups that are hidden until needed. Traffic and police are hidden on the title screen.
 - The chase render runs at capped device pixel ratio: 1.5 max on desktop, 1.0 max on phones. The mirror target is half resolution with a 640×360 cap.
 - On phones (or small screens), MSAA is off, the rain line count drops from 2,000 to 1,100, and the renderer starts at a lower pixel ratio.
 - The quality governor watches frame time during play. If Cinematic view runs below 40 FPS, it lowers the render resolution step by step (to 0.8 on desktop, 0.65 on phones) and shows a short notice.
 - Mobile detection uses `(pointer: coarse)`, small touch screens, or `?touch=1`.
 
-**What was measured:** builds, shader compilation, gameplay logic, and tilt steering were tested in a cloud browser at 1024×659. Tilt was driven by real dispatched `deviceorientation` events and the debug `feed` hook, including the dead zone, both tilt directions, sensitivity, centre, key priority, button fallback, tilt off, and a mocked permission denial. Phone frames at 390×844 and 844×390 were tested for the earlier layout; the new **TILT** chip was checked by layout math and fits without overlap. Real frame rate and physical tilt on an iPhone or Android phone were **not** measured. The cloud browser runs without a real phone GPU and runs slowly, so treat its timing as a logic test only. On those devices, the governor and capped pixel ratio are the fallbacks; if Cinematic is too heavy, the Basic toggle always works.
+**What was measured:** builds, shader compilation, and gameplay logic were tested in a cloud browser with `__neon.step()`. Traffic was followed for 90 simulated seconds: every car stayed on the road network, average speed stayed around 8 m/s, and cars queued behind a stopped player. The full 12-gate route was driven gate by gate and ended in a WIN result. A chase was run until busted (heat rise, units spawning and ramming, pin, bust result card with PAYOUT / SHAKEN OFF / TOP SPEED / BEST CHASE), and a second chase was hidden from the units (unseen timer, heat cooling, two units shaken off with bonuses, heat back to 0). Screenshots at 1024×640, 390×844 and 844×390 were checked for the title, Neon Ave, the ring road, a chase with units beside the car, Basic view, and the phone chase HUD. Real frame rate and physical tilt on an iPhone or Android phone were **not** measured. The cloud browser has no phone GPU and runs at about 1–2 fps, so its timing is a logic test only. On real devices the governor and capped pixel ratio are the fallbacks; if Cinematic is too heavy, the Basic toggle always works.
 
 ## Project layout
 
 ```
 index.html            HUD, title, pause, result, FX panel, tilt panel, touch controls
-src/main.ts           Boot, input, arcade car physics, run flow, HUD, camera, quality governor
+src/layout.ts         City layout: streets, blocks, junctions, world edges, gate route, district helper
+src/main.ts           Boot, input, arcade car physics, modes, chase rules, run flow, HUD, camera, quality governor
 src/render.ts         EffectComposer chain, planar MirrorPass, environment capture, adaptive size
-src/shaders.ts        Building/sign/road/sky/light-cone/volumetric/grade/rain shaders
-src/city.ts           Seeded instanced city, signs, lamps, gates, volumetric light list
+src/shaders.ts        Building/sign/road/sky/light-cone/volumetric/grade/rain shaders (road layout injected as GLSL)
+src/city.ts           Seeded instanced city from the layout: blocks, signs, lamps, signals, guardrails, gates, volumetric light list
+src/traffic.ts        AI traffic (lane paths, junction turns, yielding), parked cars, headlight and tail light clouds
+src/police.ts         Police units: spawn, sight, junction routing, search when sight is lost, ram, box and pin
 src/car.ts            Procedural yellow wide-body coupe, swan-neck wing, LED bar, underglow, wheels
 src/textures.ts       Texture loading and canvas-drawn sign atlases
 src/audio.ts          WebAudio engine, rain, and gate chimes (no audio files)
@@ -138,9 +153,11 @@ src/config.ts         Shared constants
 src/style.css         Layout, HUD, overlays, touch controls, responsive rules
 public/textures/      Twelve CC0 Poly Haven JPG maps
 public/fonts/         Two subset WOFF2 fonts for sign and display text
-.github/workflows/deploy.yml  GitHub Pages workflow: build and deploy dist/
-.gitignore            Keeps node_modules and temp files out of git
-dist/                 Committed production build served by GitHub Pages
+src/parts/            Ordered text parts that assemble into main.ts, shaders.ts, city.ts and style.css
+scripts/assemble.mjs  Joins src/parts/<name>/*.part into the generated sources before dev or build
+.github/workflows/deploy.yml  GitHub Pages workflow: npm ci, npm run build (assemble + tsc + vite), deploy dist/
+.gitignore            Keeps node_modules, generated sources and temp files out of git
+dist/                 Build output (not committed; the workflow rebuilds it)
 ```
 
 ## Credits and licenses
@@ -175,7 +192,8 @@ None of them shipped the exact Basic-vs-Cinematic switch of the same scene, and 
 - **Tilt steering was not tried on a physical phone.** The steering curve and event handling were verified with simulated `deviceorientation` events in the cloud browser, and the iOS permission denial text was verified with a mocked denial. The real iOS permission sheet, the landscape tilt sign on a real handset, and sensor noise/rate still need a quick check on the user's iPhone.
 - **Volumetric fog is analytic**, not ray-marched, so halos are not blocked by walls. Lamp light shafts are cone meshes, not simulated beams.
 - **Reflections only cover the flat road plane** and only what the mirrored camera sees.
-- **No traffic, pedestrians, or collisions with other cars.** The challenge is the clock and lane changes through the gates.
-- **Touch controls were tested with synthetic pointer events** in phone-sized frames, not on a physical iPhone. The on-screen steer buttons were re-tested with a synthetic hold while tilt was off.
-- **Real-device performance is unmeasured.** Phones default to a lighter pipeline and the governor lowers resolution if needed, but a slow device may still need Basic view.
+- **Traffic and police were checked through the debug step loop and screenshots, not by hand-driving a chase for minutes.** Cars follow fixed lanes and turns; they do not change lanes or avoid parked cars, and they always give way to the player (so a car can wait behind you if you stop in its lane). Police drive straight at the player when they have a clear line and otherwise hop junction to junction along the streets, so they can clip a corner at speed.
+- **Chase balance is first-pass:** speeding + red lights can take heat to 5 stars in a few seconds, and outrunning the units on a straight for more than 160 m starts the hide timer. Numbers live in `updateChaseLogic` in `src/main.ts`.
+- **Touch controls were tested with synthetic pointer events and layout checks** in phone-sized frames, not on a physical iPhone. The on-screen steer buttons were re-tested with a synthetic hold while tilt was off.
+- **Real-device performance is unmeasured.** Phones default to a lighter pipeline with fewer traffic cars and the governor lowers resolution if needed, but a slow device may still need Basic view.
 - **The phone test harness is not shipped.** It was removed from `public/` before the Pages build.
