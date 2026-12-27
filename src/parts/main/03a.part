@@ -18,7 +18,7 @@
       e.preventDefault();
       audio.ensure();
       const m = btn.dataset.mode;
-      if (m === 'gate' || m === 'free' || m === 'chase') {
+      if (m === 'gate' || m === 'free' || m === 'chase' || m === 'race') {
         startMode = m;
         updateModeUi();
       }
@@ -119,15 +119,16 @@
         break;
       case 'KeyT':
         if (mode === 'title') {
-          startMode = startMode === 'gate' ? 'free' : startMode === 'free' ? 'chase' : 'gate';
+          startMode = startMode === 'gate' ? 'free' : startMode === 'free' ? 'chase' : startMode === 'chase' ? 'race' : 'gate';
           updateModeUi();
         }
         break;
       case 'Digit1':
       case 'Digit2':
       case 'Digit3':
+      case 'Digit4':
         if (mode === 'title') {
-          startMode = code === 'Digit1' ? 'gate' : code === 'Digit2' ? 'free' : 'chase';
+          startMode = code === 'Digit1' ? 'gate' : code === 'Digit2' ? 'free' : code === 'Digit3' ? 'chase' : 'race';
           updateModeUi();
         }
         break;
@@ -146,7 +147,7 @@
 
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
-      if (mode === 'playing' || mode === 'free' || mode === 'chase') pauseGame();
+      if (mode === 'playing' || mode === 'free' || mode === 'chase' || mode === 'race') pauseGame();
       else clearInputs();
     } else {
       lastFrame = performance.now();
@@ -156,7 +157,7 @@
 
   canvas.addEventListener('webglcontextlost', (e) => {
     e.preventDefault();
-    if (mode === 'playing' || mode === 'free' || mode === 'chase') pauseGame();
+    if (mode === 'playing' || mode === 'free' || mode === 'chase' || mode === 'race') pauseGame();
     els.loadText.textContent = 'The graphics context was lost. Reload the page to restart the engine.';
     els.loading.classList.remove('hidden', 'done');
   });
