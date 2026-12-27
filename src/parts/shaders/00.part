@@ -1,0 +1,516 @@
+import * as THREE from 'three';
+import type { PBRSet, SignAtlas } from './textures';
+import { FOG_COLOR, FOG_DENSITY, REFLECT_LAYER } from './config';
+import { HROADS, KIND_CODE, VROADS } from './layout';
+
+/* ------------------------------------------------------------------ */
+/* Shared helpers                                                      */
+/* ------------------------------------------------------------------ */
+
+export const MAX_VOL_LIGHTS = 12;
+
+export function markCinematic(obj: THREE.Object3D) {
+  obj.layers.enable(REFLECT_LAYER);
+  return obj;
+}
+
+function noisyUniformColor() {
+  return new THREE.Color(FOG_COLOR);
+}
+
+/* ------------------------------------------------------------------ */
+/* 1. Instanced buildings                                              */
+/* ------------------------------------------------------------------ */
+
+export function createBuildingMaterial(tex: {
+  brick: PBRSet;
+  concrete: PBRSet;
+  rust: PBRSet;
+}): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uBrickMap: { value: tex.brick.map },
+      uBrickNormal: { value: tex.brick.normal },
+      uBrickRough: { value: tex.brick.rough },
+      uConcMap: { value: tex.concrete.map },
+      uConcNormal: { value: tex.concrete.normal },
+      uConcRough: { value: tex.concrete.rough },
+      uRustMap: { value: tex.rust.map },
+      uRustNormal: { value: tex.rust.normal },
+      uRustRough: { value: tex.rust.rough },
+      uCamPos: { value: new THREE.Vector3() },
+      uFogColor: { value: noisyUniformColor() },
+      uFogDensity: { value: FOG_DENSITY },
+      uTime: { value: 0 },
+    },
+    vertexShader: /* glsl */ `
+      attribute vec4 aInfo;
+      varying vec3 vWorldPos;
+      varying vec3 vLocal;
+      varying vec3 vNormalW;
+      varying vec3 vSize;
+      varying vec4 vInfo;
+      void main() {
+        mat4 im = instanceMatrix;
+        vec4 wp = modelMatrix * im * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        vLocal = position;
+        vSize = vec3(length(im[0].xyz), length(im[1].xyz), length(im[2].xyz));
+        vNormalW = normalize(mat3(modelMatrix) * mat3(im) * normal);
+        vInfo = aInfo;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      precision highp float;
+      uniform sampler2D uBrickMap, uBrickNormal, uBrickRough;
+      uniform sampler2D uConcMap, uConcNormal, uConcRough;
+      uniform sampler2D uRustMap, uRustNormal, uRustRough;
+      uniform vec3 uCamPos;
+      uniform vec3 uFogColor;
+      uniform float uFogDensity, uTime;
+      varying vec3 vWorldPos;
+      varying vec3 vLocal;
+      varying vec3 vNormalW;
+      varying vec3 vSize;
+      varying vec4 vInfo;
+
+      // Quantise the inputs first. The hash is then exactly one value per cell
+      // on every GPU; without this, tiny interpolation differences turn lit
+      // windows into salt-and-pepper noise.
+      float hash21(vec2 p) {
+        p = floor(p * 64.0 + 0.5);
+        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+      }
+      float boxMask(vec2 q, vec2 halfSize, vec2 aa) {
+        vec2 d = abs(q) - halfSize;
+        vec2 m = 1.0 - smoothstep(-aa, aa, d);
+        return m.x * m.y;
+      }
+
+      void main() {
+        vec3 n = normalize(vNormalW);
+        float seed = vInfo.x;
+        float style = vInfo.y;
+        float litRatio = vInfo.z;
+        float tone = vInfo.w;
+        vec3 col;
+
+        if (abs(n.y) > 0.5) {
+          // Flat tar roof, only visible on the shorter buildings.
+          float h = hash21(floor(vWorldPos.xz * 0.62));
+          col = vec3(0.008, 0.011, 0.02) * (0.6 + 0.8 * h);
+          col *= 0.55 + 0.45 * clamp(n.y, 0.0, 1.0);
+        } else {
+          bool xface = abs(n.x) > 0.5;
+          float horiz = xface ? vLocal.z * vSize.z : vLocal.x * vSize.x;
+          float y = (vLocal.y + 0.5) * vSize.y;
+          float face = xface ? (n.x > 0.0 ? 1.0 : 2.0) : (n.z > 0.0 ? 3.0 : 4.0);
+          float scale = style < 0.5 ? 3.2 : (style < 1.5 ? 4.8 : 3.6);
+          vec2 tuv = vec2(horiz, y) / scale;
+
+          vec3 albedo;
+          vec3 nTex;
+          float roughTex;
+          vec3 wallTint;
+          if (style < 0.5) {
+            albedo = texture2D(uBrickMap, tuv).rgb;
+            nTex = texture2D(uBrickNormal, tuv).xyz * 2.0 - 1.0;
+            roughTex = texture2D(uBrickRough, tuv).r;
+            wallTint = vec3(0.52, 0.42, 0.37) * mix(0.46, 0.92, tone);
+          } else if (style < 1.5) {
+            albedo = texture2D(uConcMap, tuv).rgb;
+            nTex = texture2D(uConcNormal, tuv).xyz * 2.0 - 1.0;
+            roughTex = texture2D(uConcRough, tuv).r;
+            wallTint = vec3(0.28, 0.36, 0.52) * mix(0.44, 0.94, tone);
+          } else {
+            albedo = texture2D(uRustMap, tuv).rgb;
+            nTex = texture2D(uRustNormal, tuv).xyz * 2.0 - 1.0;
+            roughTex = texture2D(uRustRough, tuv).r;
+            wallTint = vec3(0.38, 0.34, 0.32) * mix(0.42, 0.88, tone);
+          }
+          albedo *= wallTint;
+
+          // ---- Facade windows: fully procedural, no extra geometry ----
+          float cellW = mix(2.15, 3.0, fract(seed * 7.13));
+          float floorH = 3.15;
+          float colF = (horiz + seed * 19.0) / cellW;
+          float colId = floor(colF);
+          float u = fract(colF);
+          float rowF = y / floorH;
+          float rowId = floor(rowF);
+          float v = fract(rowF);
+          vec2 aa = vec2(fwidth(horiz) / cellW, fwidth(y) / floorH) * 1.15 + vec2(0.002);
+
+          float office = step(1.5, style + (seed > 0.82 ? 1.0 : 0.0)) * step(4.5, vSize.y);
+          vec2 halfWin = mix(vec2(0.255, 0.255), vec2(0.405, 0.35), office);
+          float win = boxMask(vec2(u, v) - 0.5, halfWin, aa);
+          // Sills / frames: a thin ring around each window.
+          float frame = boxMask(vec2(u, v) - 0.5, halfWin + vec2(0.028), aa) - win;
+          float wallRegion = step(4.35, y) * step(y, vSize.y - 1.9);
+
+          // Storefront glazing on the ground floor.
+          float shopW = cellW * 1.45;
+          float sF = (horiz + seed * 31.0 + face * 3.0) / shopW;
+          float sId = floor(sF);
+          float su = fract(sF);
+          float sv = (y - 0.62) / 3.25;
+          float shopWin = boxMask(vec2(su, sv) - 0.5, vec2(0.405, 0.405), aa) * step(0.0, sv) * step(sv, 1.0);
+          float shopFrame = boxMask(vec2(su, sv) - 0.5, vec2(0.435, 0.435), aa) - shopWin;
+          float awning = step(3.72, y) * step(y, 4.02);
+
+          wallRegion *= 1.0 - shopWin;
+          shopWin *= 1.0 - wallRegion;
+
+          // ---- Window lighting ----
+          float rnd = hash21(vec2(colId * 1.31 + face * 17.0, rowId * 2.17) + seed * 53.0);
+          float rndColor = hash21(vec2(colId * 3.71 + face, rowId * 5.13) + seed * 11.0);
+          float rndBlind = hash21(vec2(colId * 9.11, rowId * 1.77) + seed * 7.0 + face);
+          float rowDark = step(0.16, hash21(vec2(rowId * 4.7 + face, seed * 23.0)));
+          float lit = step(rnd, litRatio * 0.68) * rowDark;
+          // Horizontal blinds cover the upper part of some windows.
+          float blind = mix(1.0, 0.45 + 0.55 * smoothstep(rndBlind, rndBlind + 0.08, v), step(0.55, rndBlind));
+          // Mostly warm amber and cream rooms; cyan is rare, red rarer still.
+          vec3 warm = vec3(1.0, 0.62, 0.32);
+          vec3 cream = vec3(1.0, 0.84, 0.62);
+          vec3 cool = vec3(0.42, 0.68, 0.96);
+          vec3 red = vec3(1.0, 0.3, 0.2);
+          vec3 winColor = rndColor < 0.58 ? warm : (rndColor < 0.86 ? cream : (rndColor < 0.97 ? cool : red));
+          float winGain = (0.42 + 0.62 * rndBlind) * blind;
+
+          // Storefront light, always busier than the floors above.
+          float sRnd = hash21(vec2(sId * 2.13 + face * 9.0, seed * 37.0));
+          float sLit = step(sRnd, 0.5);
+          vec3 sColor = sRnd < 0.5 ? vec3(1.0, 0.87, 0.66) : (sRnd < 0.82 ? vec3(1.0, 0.66, 0.34) : (sRnd < 0.96 ? vec3(0.55, 0.85, 1.0) : vec3(1.0, 0.32, 0.2)));
+          float interior = 0.72 + 0.38 * smoothstep(0.0, 0.8, v);
+          // A few dark display shapes inside each shop window.
+          float shelf = step(0.55, fract(sv * 5.0 + sId * 0.31)) * 0.28;
+          vec3 shopEmit = sColor * shopWin * sLit * (0.6 + 0.48 * (1.0 - rndBlind)) * interior * (1.0 - shelf);
+          // Unlit shops read as dark glass with a faint cool reflection.
+          shopEmit += vec3(0.025, 0.045, 0.075) * shopWin * (1.0 - sLit);
+
+          vec3 winEmit = winColor * win * wallRegion * lit * winGain;
+          winEmit += vec3(0.01, 0.018, 0.034) * win * wallRegion * (1.0 - lit);
+
+          // ---- Surface lighting (PBR maps feed albedo, relief and roughness) ----
+          float streetFace = xface ? max(0.0, -sign(vWorldPos.x) * n.x) : 0.5;
+          vec3 neon = mix(vec3(1.0, 0.34, 0.16), vec3(0.14, 0.62, 0.88), smoothstep(-8.0, 8.0, vWorldPos.x));
+          float wash = exp(-max(y, 0.0) * 0.12) * (0.3 + 0.7 * streetFace);
+          float skyAmb = 0.32 + 0.22 * n.y + nTex.y * 0.16 * (1.0 - roughTex * 0.5);
+          vec3 light = vec3(0.052, 0.072, 0.115) * max(skyAmb, 0.0);
+          light += neon * wash * 0.42;
+          light += vec3(1.0, 0.7, 0.42) * exp(-y * 0.085) * streetFace * 0.2;
+
+          col = albedo * light;
+
+          // Frame and plinth details.
+          col = mix(col, vec3(0.055, 0.06, 0.075) * (0.5 + 0.5 * skyAmb), clamp(frame * wallRegion * 0.8 + shopFrame * 0.65 + awning * 0.75, 0.0, 1.0));
+          col *= 1.0 - step(y, 0.55) * 0.6;
+
+          // Dark glass base plus emissive panes. The roughness map adds shine
+          // breaks on the non-emissive glass, so it reads as glazing, not paint.
+          float glassMask = clamp(win * wallRegion + shopWin, 0.0, 1.0);
+          col = mix(col, vec3(0.007, 0.011, 0.02) + neon * 0.028 * (1.0 - roughTex), glassMask);
+          col += winEmit + shopEmit;
+          // Subtle wet highlights on masonry ledges.
+          col += vec3(0.035, 0.055, 0.09) * (nTex.y * 0.5 + 0.5) * (1.0 - roughTex) * streetFace * 0.3;
+
+          // Colored sign wash on the lower storefront wall.
+          col += neon * exp(-y * 0.32) * 0.028 * streetFace;
+        }
+
+        float dist = length(vWorldPos - uCamPos);
+        float fogF = 1.0 - exp(-uFogDensity * uFogDensity * dist * dist);
+        col = mix(col, uFogColor, clamp(fogF, 0.0, 1.0));
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* 2. Neon sign planes (instanced atlas quads)                         */
+/* ------------------------------------------------------------------ */
+
+export function createSignGeometry(): THREE.BufferGeometry {
+  const front = new THREE.PlaneGeometry(1, 1);
+  const back = new THREE.PlaneGeometry(1, 1);
+  back.rotateY(Math.PI);
+  const pos: number[] = [];
+  const nor: number[] = [];
+  const uv: number[] = [];
+  const idx: number[] = [];
+  let base = 0;
+  for (const g of [front, back]) {
+    const p = g.getAttribute('position');
+    const n = g.getAttribute('normal');
+    const u = g.getAttribute('uv');
+    const ix = g.getIndex()!;
+    for (let i = 0; i < p.count; i++) {
+      pos.push(p.getX(i), p.getY(i), p.getZ(i));
+      nor.push(n.getX(i), n.getY(i), n.getZ(i));
+      uv.push(u.getX(i), u.getY(i));
+    }
+    for (let i = 0; i < ix.count; i++) idx.push(base + ix.getX(i));
+    base += p.count;
+    g.dispose();
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  out.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  out.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  out.setIndex(idx);
+  return out;
+}
+
+export function createSignMaterial(atlas: SignAtlas, gain: number): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uMap: { value: atlas.texture },
+      uTime: { value: 0 },
+      uGain: { value: gain },
+    },
+    vertexShader: /* glsl */ `
+      attribute vec4 aUvRect;
+      attribute vec2 aInfo;
+      varying vec2 vUv;
+      varying float vGain;
+      varying float vSeed;
+      void main() {
+        vUv = mix(aUvRect.xy, aUvRect.zw, uv);
+        vGain = aInfo.x;
+        vSeed = aInfo.y;
+        gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      precision highp float;
+      uniform sampler2D uMap;
+      uniform float uTime, uGain;
+      varying vec2 vUv;
+      varying float vGain;
+      varying float vSeed;
+      void main() {
+        vec3 tex = texture2D(uMap, vUv).rgb;
+        float flick = 0.93 + 0.07 * sin(uTime * (2.6 + vSeed * 8.0) + vSeed * 41.0);
+        // A few tired tubes stutter now and then.
+        float stutter = step(0.8, vSeed);
+        float gate = step(0.2, fract(sin(floor(uTime * 13.0) + vSeed * 97.0) * 43758.5453));
+        flick *= mix(0.62 + 0.38 * gate, 1.0, 1.0 - stutter * 0.65);
+        gl_FragColor = vec4(tex * uGain * vGain * flick, 1.0);
+      }
+    `,
+  });
+}
+
+export function createSignBasicMaterial(atlas: SignAtlas): THREE.ShaderMaterial {
+  // Basic mode keeps the artwork but drops HDR gain, flicker and bloom.
+  // ShaderMaterial rendered straight to the canvas must encode sRGB itself.
+  return new THREE.ShaderMaterial({
+    uniforms: { uMap: { value: atlas.texture } },
+    vertexShader: /* glsl */ `
+      attribute vec4 aUvRect;
+      varying vec2 vUv;
+      void main() {
+        vUv = mix(aUvRect.xy, aUvRect.zw, uv);
+        gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      precision highp float;
+      uniform sampler2D uMap;
+      varying vec2 vUv;
+      vec3 lin2srgb(vec3 c) {
+        return mix(c * 12.92, 1.055 * pow(max(c, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));
+      }
+      void main() {
+        vec3 c = texture2D(uMap, vUv).rgb;
+        gl_FragColor = vec4(lin2srgb(clamp(c, 0.0, 1.0)), 1.0);
+      }
+    `,
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* 3. Road: wet, PBR-mapped, planar-reflection sampled                 */
+/* ------------------------------------------------------------------ */
+
+const fmtNum = (n: number) => n.toFixed(2);
+/** Layout constants for the road shader, generated from layout.ts. */
+function roadLayoutGLSL(): string {
+  const NV = VROADS.length;
+  const NH = HROADS.length;
+  return /* glsl */ `
+  const int NV = ${NV};
+  const int NH = ${NH};
+  const float VX[NV] = float[NV](${VROADS.map((r) => fmtNum(r.pos)).join(', ')});
+  const float VHALF[NV] = float[NV](${VROADS.map((r) => fmtNum(r.half)).join(', ')});
+  const float VZ0[NV] = float[NV](${VROADS.map((r) => fmtNum(r.z0)).join(', ')});
+  const float VZ1[NV] = float[NV](${VROADS.map((r) => fmtNum(r.z1)).join(', ')});
+  const float VKIND[NV] = float[NV](${VROADS.map((r) => fmtNum(KIND_CODE[r.kind])).join(', ')});
+  const float HZ[NH] = float[NH](${HROADS.map((r) => fmtNum(r.pos)).join(', ')});
+  const float HHALF[NH] = float[NH](${HROADS.map((r) => fmtNum(r.half)).join(', ')});
+  const float HX0[NH] = float[NH](${HROADS.map((r) => fmtNum(r.x0)).join(', ')});
+  const float HX1[NH] = float[NH](${HROADS.map((r) => fmtNum(r.x1)).join(', ')});
+  const float HKIND[NH] = float[NH](${HROADS.map((r) => fmtNum(KIND_CODE[r.kind])).join(', ')});
+  `;
+}
+
+const ROAD_PAINT = /* glsl */ `
+  float band(float d, float halfW, float aa) {
+    return 1.0 - smoothstep(halfW - aa, halfW + aa, abs(d));
+  }
+
+  struct RoadInfo {
+    float sd;      // signed distance to the nearest corridor (negative = on road)
+    float inside;  // 1 on asphalt
+    float cxV;     // centre x of the nearest vertical road
+    float acrossV; // signed offset from that centre line
+    float halfV;
+    float kindV;
+    float inV;
+    float czH;     // centre z of the nearest horizontal road
+    float acrossH;
+    float halfH;
+    float kindH;
+    float inH;
+  };
+
+  RoadInfo roadInfo(vec2 p, float aa) {
+    RoadInfo r;
+    float dV = 1e5;
+    float dH = 1e5;
+    r.cxV = 0.0; r.acrossV = 0.0; r.halfV = 9.0; r.kindV = 0.0; r.inV = 0.0;
+    r.czH = 0.0; r.acrossH = 0.0; r.halfH = 9.0; r.kindH = 0.0; r.inH = 0.0;
+    for (int i = 0; i < NV; i++) {
+      float d = max(max(abs(p.x - VX[i]) - VHALF[i], VZ0[i] - p.y), p.y - VZ1[i]);
+      if (d < dV) { dV = d; r.cxV = VX[i]; r.acrossV = p.x - VX[i]; r.halfV = VHALF[i]; r.kindV = VKIND[i]; }
+      if (abs(p.x - VX[i]) <= VHALF[i] && p.y >= VZ0[i] && p.y <= VZ1[i]) r.inV = 1.0;
+    }
+    for (int j = 0; j < NH; j++) {
+      float d = max(max(abs(p.y - HZ[j]) - HHALF[j], HX0[j] - p.x), p.x - HX1[j]);
+      if (d < dH) { dH = d; r.czH = HZ[j]; r.acrossH = p.y - HZ[j]; r.halfH = HHALF[j]; r.kindH = HKIND[j]; }
+      if (abs(p.y - HZ[j]) <= HHALF[j] && p.x >= HX0[j] && p.x <= HX1[j]) r.inH = 1.0;
+    }
+    r.sd = min(dV, dH);
+    r.inside = smoothstep(aa, -aa, r.sd);
+    return r;
+  }
+
+  // Lane paint for one street. kind: 0 main, 1 cross, 2 ring, 3 alley.
+  void laneLines(float across, float along, float halfW, float kind, float aaA, float aaAlong,
+                 out float white, out float yellow) {
+    float edge = band(abs(across) - (halfW - 0.55), 0.075, aaA);
+    float center = band(abs(across) - 0.17, 0.062, aaA) * step(kind, 2.5);
+    float laneB = kind < 0.5 ? 4.3 : (kind < 1.5 ? 3.3 : 3.45);
+    float ph = fract(along / 9.0 + 0.18);
+    float dash = smoothstep(0.04, 0.04 + aaAlong, ph) * (1.0 - smoothstep(0.50 - aaAlong, 0.50, ph));
+    dash *= band(abs(across) - laneB, 0.07, aaA) * step(kind, 2.5);
+    white = clamp(edge + dash, 0.0, 1.0);
+    yellow = center;
+  }
+
+  // Zebra band beside the nearest crossing street, on one side of the junction.
+  float zebraBand(float along, float centre, float halfCross, float aa) {
+    float d = abs(along - centre) - (halfCross + 1.85);
+    return 1.0 - smoothstep(1.0 - aa, 1.0 + aa, abs(d));
+  }
+
+  void roadPaint(vec2 p, RoadInfo ri, float aaX, float aaZ,
+                 out float white, out float yellow, out float crosswalk) {
+    white = 0.0; yellow = 0.0; crosswalk = 0.0;
+    float openV = ri.inV * (1.0 - ri.inH);
+    float openH = ri.inH * (1.0 - ri.inV);
+
+    // ---- Vertical street (runs along z) ----
+    {
+      float w, y;
+      laneLines(ri.acrossV, p.y, ri.halfV, ri.kindV, aaX, aaZ, w, y);
+      float cw = 0.0;
+      if (ri.kindV < 2.5) {
+        float best = 1e5;
+        float bz = 0.0;
+        float bh = 0.0;
+        for (int j = 0; j < NH; j++) {
+          if (HKIND[j] < 2.5 && HX0[j] - 0.01 <= ri.cxV && ri.cxV <= HX1[j] + 0.01) {
+            float d = abs(p.y - HZ[j]);
+            if (d < best) { best = d; bz = HZ[j]; bh = HHALF[j]; }
+          }
+        }
+        float bandOn = zebraBand(p.y, bz, bh, aaZ);
+        float sx = fract((ri.acrossV + 12.0) / 1.28);
+        float stripe = smoothstep(0.42, 0.46, sx) * (1.0 - smoothstep(0.96, 1.0, sx));
+        cw = bandOn * stripe * step(abs(ri.acrossV), ri.halfV - 0.7);
+      }
+      white += openV * w * (1.0 - cw);
+      yellow += openV * y * (1.0 - cw);
+      crosswalk += openV * cw;
+    }
+
+    // ---- Horizontal street (runs along x) ----
+    {
+      float w, y;
+      laneLines(ri.acrossH, p.x, ri.halfH, ri.kindH, aaZ, aaX, w, y);
+      float cw = 0.0;
+      if (ri.kindH < 2.5) {
+        float best = 1e5;
+        float bx = 0.0;
+        float bh = 0.0;
+        for (int i = 0; i < NV; i++) {
+          if (VKIND[i] < 2.5 && VZ0[i] - 0.01 <= ri.czH && ri.czH <= VZ1[i] + 0.01) {
+            float d = abs(p.x - VX[i]);
+            if (d < best) { best = d; bx = VX[i]; bh = VHALF[i]; }
+          }
+        }
+        float bandOn = zebraBand(p.x, bx, bh, aaX);
+        float sz = fract((ri.acrossH + 12.0) / 1.28);
+        float stripe = smoothstep(0.42, 0.46, sz) * (1.0 - smoothstep(0.96, 1.0, sz));
+        cw = bandOn * stripe * step(abs(ri.acrossH), ri.halfH - 0.7);
+      }
+      white += openH * w * (1.0 - cw);
+      yellow += openH * y * (1.0 - cw);
+      crosswalk += openH * cw;
+    }
+    white = clamp(white, 0.0, 1.0);
+    yellow = clamp(yellow, 0.0, 1.0);
+    crosswalk = clamp(crosswalk, 0.0, 1.0);
+  }
+`;
+
+export function createRoadCinematicMaterial(tex: {
+  asphalt: PBRSet;
+  noise: THREE.Texture;
+}): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      tAsphalt: { value: tex.asphalt.map },
+      tNormal: { value: tex.asphalt.normal },
+      tRough: { value: tex.asphalt.rough },
+      tNoise: { value: tex.noise },
+      tReflect: { value: null },
+      uTexMatrix: { value: new THREE.Matrix4() },
+      uCamPos: { value: new THREE.Vector3() },
+      uFogColor: { value: noisyUniformColor() },
+      uFogDensity: { value: FOG_DENSITY },
+      uTime: { value: 0 },
+      uWetness: { value: 1.0 },
+      uReflectStrength: { value: 1.0 },
+      uCarPos: { value: new THREE.Vector3() },
+      uCarForward: { value: new THREE.Vector2(0, -1) },
+    },
+    vertexShader: /* glsl */ `
+      uniform mat4 uTexMatrix;
+      varying vec3 vWorldPos;
+      varying vec4 vProj;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        vProj = uTexMatrix * wp;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      precision highp float;
+      uniform sampler2D tAsphalt, tNormal, tRough, tNoise, tReflect;
+      uniform vec3 uCamPos, uFogColor, uCarPos;
+      uniform vec2 uCarForward;
