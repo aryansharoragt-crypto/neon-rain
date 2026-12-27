@@ -13,6 +13,17 @@
     skipToNextGate: () => {
       const g = city.gates[run.nextGate];
       if (!g) return;
+      if (mode === 'free') {
+        // Expressway gates: drop in 12 m before the ring, lined up with its heading.
+        const h = g.group.rotation.y;
+        resetCar(g.x + Math.sin(h) * 12, g.z + Math.cos(h) * 12, h);
+        C.vx = -Math.sin(h) * 26;
+        C.vz = -Math.cos(h) * 26;
+        C.speedF = 26;
+        snapChase();
+        updateHud(0, true);
+        return;
+      }
       const rot = g.group.rotation.y;
       let x = g.x;
       let z = g.z + 9;
@@ -66,7 +77,7 @@
 
   /* ---------------- Go ---------------- */
   resetCar(SPAWN.x, SPAWN.z);
-  city.resetGates(mulberry32(1));
+  city.resetGates(mulberry32(1), GATE_ROUTE);
   city.setGatesVisible(false);
   setView(initialCinematic, true);
   updateModeUi();
