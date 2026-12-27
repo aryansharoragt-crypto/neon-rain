@@ -46,6 +46,23 @@
           </div>
         </div>
 
+        <!-- Police chase HUD: heat stars, unit arrow, bust meter, payout -->
+        <div id="chaseHud" class="chase-hud hidden" aria-live="off">
+          <div class="chase-row">
+            <span class="chase-label">HEAT</span>
+            <div id="heatStars" class="heat-stars" aria-label="Heat stars"><i>★</i><i>★</i><i>★</i><i>★</i><i>★</i></div>
+            <span class="chase-sep"></span>
+            <span class="chase-unit"><i id="copArrow" class="cop-arrow hidden"></i><b id="copDist">CLEAR</b></span>
+            <span class="chase-sep"></span>
+            <span id="evadeNote" class="evade-note">STAY CLEAN</span>
+          </div>
+          <div class="chase-row">
+            <span class="chase-label">BUST</span>
+            <div class="bust-meter"><i id="chaseBustFill"></i></div>
+            <span id="chasePayoutBox" class="chase-payout"><span class="chase-label">PAYOUT</span><b id="payout">$0</b></span>
+          </div>
+        </div>
+
         <div id="fxPanel" class="fx-panel hidden" aria-live="polite">
           <div class="fx-head">
             <span class="eyebrow">SIX UPGRADES, ONE SCENE</span>
@@ -129,18 +146,24 @@
       <div id="title" class="overlay title-screen">
         <div class="title-top">
           <div class="brandmark"><i></i>NEON RAIN <small>夜の雨</small></div>
-          <div class="title-badges">WEBGL 3D <span>·</span> ONE STREET <span>·</span> SIX UPGRADES</div>
+          <div class="title-badges">WEBGL 3D <span>·</span> ONE CITY <span>·</span> THREE MODES <span>·</span> SIX UPGRADES</div>
         </div>
 
         <div class="title-copy">
           <p class="eyebrow">AFTER HOURS · NIGHT DRIVE</p>
           <h1>NEON<br /><span>RAIN</span></h1>
-          <p class="lede">A yellow coupe. A rain-soaked street. Twelve neon gates. Switch between the plain low-poly build and the full cinematic pipeline whenever you want.</p>
+          <p class="lede">A yellow coupe in a rain-soaked neon city. Run twelve gates down Neon Ave and around the ring road, roam free through the alleys and cross streets, or push your luck in a police chase.</p>
 
           <div class="title-cta">
-            <button id="startBtn" class="cta" type="button"><span>START ENGINE</span><b>→</b></button>
+            <button id="startBtn" class="cta" type="button"><span id="startLabel">START GATE RUN</span><b>→</b></button>
             <button id="titleViewBtn" class="cta ghost" type="button">VIEW: <b id="titleViewName">CINEMATIC</b></button>
             <button id="titleTiltBtn" class="cta ghost touch-only" type="button">TILT: <b id="titleTiltState">ON</b></button>
+          </div>
+
+          <div class="mode-row" role="group" aria-label="Game mode">
+            <button class="mode-chip active" type="button" data-mode="gate">GATE RUN</button>
+            <button class="mode-chip" type="button" data-mode="free">FREE ROAM</button>
+            <button class="mode-chip" type="button" data-mode="chase">POLICE CHASE</button>
           </div>
 
           <div class="howto">
@@ -152,6 +175,7 @@
             <div><kbd>V</kbd><span>Basic / cinematic</span></div>
             <div><kbd>E</kbd><span>Effects list</span></div>
             <div><kbd>R</kbd><span>Back on road</span></div>
+            <div><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><span>Pick mode</span></div>
             <div><kbd>P</kbd><span>Pause</span></div>
             <div><kbd>M</kbd><span>Mute</span></div>
           </div>
@@ -178,6 +202,7 @@
           <div class="modal-actions">
             <button id="resumeBtn" class="cta" type="button"><span>RESUME</span><b>→</b></button>
             <button id="restartBtn" class="cta ghost" type="button">RESTART RUN</button>
+            <button id="pauseModeBtn" class="cta ghost" type="button">CHANGE MODE</button>
             <button id="tiltPauseBtn" class="cta ghost touch-only" type="button">TILT <b>◎</b></button>
           </div>
         </div>
@@ -195,7 +220,7 @@
           </div>
           <div class="tilt-row tilt-sens-row">
             <label for="tiltSens">Sensitivity</label>
-            <input id="tiltSens" type="range" min="0.5" max="1.5" step="0.05" value="1" />
+            <input id="tiltSens" type="range" min="0.5" max="1.5" step="0.05" value="1.00" />
             <b id="tiltSensVal">1.0×</b>
           </div>
           <div class="tilt-meter" id="tiltMeter" aria-hidden="true"><i id="tiltDot"></i><span class="tilt-mid"></span></div>
@@ -215,14 +240,16 @@
           <h2 id="resultTitle">STREET CLEARED.</h2>
           <p id="resultNote">Clean lines, warm tyres.</p>
           <div class="result-grid">
-            <div><span>SCORE</span><b id="resultScore">0</b></div>
-            <div><span>GATES</span><b id="resultGates">12 / 12</b></div>
-            <div><span>TOP SPEED</span><b id="resultTop">0 <small>KM/H</small></b></div>
-            <div><span>BEST</span><b id="resultBest">0</b></div>
+            <div><span id="resL1">SCORE</span><b id="resultScore">0</b></div>
+            <div><span id="resL2">GATES</span><b id="resultGates">12 / 12</b></div>
+            <div><span id="resL3">TOP SPEED</span><b id="resultTop">0 <small>KM/H</small></b></div>
+            <div><span id="resL4">BEST</span><b id="resultBest">0</b></div>
           </div>
           <div class="modal-actions">
             <button id="againBtn" class="cta" type="button"><span>DRIVE AGAIN</span><b>→</b></button>
+            <button id="chaseBtn" class="cta ghost" type="button">POLICE CHASE</button>
             <button id="freeBtn" class="cta ghost" type="button">FREE ROAM</button>
+            <button id="changeModeBtn" class="cta ghost" type="button">CHANGE MODE</button>
           </div>
         </div>
       </div>

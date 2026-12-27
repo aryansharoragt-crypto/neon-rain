@@ -4,8 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite --host 0.0.0.0 --port 3006",
-    "build": "tsc --noEmit && vite build",
+    "assemble": "node scripts/assemble.mjs",
+    "dev": "node scripts/assemble.mjs && vite --host 0.0.0.0 --port 3006",
+    "build": "node scripts/assemble.mjs && tsc --noEmit && vite build",
     "preview": "vite preview --host 0.0.0.0 --port 3006"
   },
   "dependencies": {
