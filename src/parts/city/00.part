@@ -1,0 +1,477 @@
+import * as THREE from 'three';
+import { FOG_COLOR, FOG_DENSITY, GATE_COUNT, REFLECT_LAYER } from './config';
+import {
+  BLOCKS,
+  GATE_ROUTE,
+  GROUND,
+  HROADS,
+  JUNCTIONS,
+  SIDEWALK,
+  VROADS,
+  type HRoad,
+  type RoadKind,
+  type VRoad,
+} from './layout';
+import type { GameTextures, SignAtlas } from './textures';
+import {
+  createBuildingMaterial,
+  createConeMaterial,
+  createRoadBasicMaterial,
+  createRoadCinematicMaterial,
+  createSignBasicMaterial,
+  createSignGeometry,
+  createSignMaterial,
+  createSkyMaterial,
+} from './shaders';
+
+export interface VolLight {
+  pos: THREE.Vector3;
+  color: THREE.Vector3;
+  kind: 'lamp' | 'sign';
+}
+
+export interface Gate {
+  group: THREE.Group;
+  ring: THREE.Mesh;
+  halo: THREE.Sprite;
+  x: number;
+  z: number;
+  lane: number;
+  color: number;
+}
+
+export interface City {
+  group: THREE.Group;
+  gates: Gate[];
+  volLights: VolLight[];
+  skyMaterial: THREE.ShaderMaterial;
+  signMatV: THREE.ShaderMaterial;
+  signMatH: THREE.ShaderMaterial;
+  coneMats: THREE.ShaderMaterial[];
+  buildingMat: THREE.ShaderMaterial;
+  roadMat: THREE.ShaderMaterial;
+  resetGates(rng: () => number): void;
+  setCinematic(on: boolean): void;
+  setGatesVisible(on: boolean): void;
+  applyEnvMap(env: THREE.Texture): void;
+  update(dt: number, time: number, camera: THREE.Camera, nextGate: number): void;
+  dispose(): void;
+}
+
+// Warm white, red, amber and cyan dominate; only a few pink accents remain.
+const SIGN_PALETTE = [
+  '#ff3b30', '#35dcff', '#ffb43a', '#ff4a3a', '#ff7a2a', '#ff3b30', '#35dcff', '#ffe6c8',
+  '#ff3b30', '#ff5546', '#ffbf4d', '#35dcff', '#ff4a3a', '#3fc8ff', '#ff8f2a', '#ffe6c8',
+  '#ffc04a', '#35dcff', '#ff4a3a', '#ffb43a', '#ffb43a', '#ff3b30', '#35dcff', '#ffe6c8',
+  '#ffb43a', '#ff4a3a', '#35dcff', '#ff5545', '#ff3b30', '#ffb43a', '#ff9b36', '#ff48a5',
+];
+const HORIZ_PALETTE = ['#ffb43a', '#ff3b30', '#ff5545', '#ffe0b0', '#ffb43a', '#ff3b30', '#35dcff', '#ffe6c8'];
+
+function mulberry32(seed: number) {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function linColor(hex: string, intensity: number) {
+  const c = new THREE.Color(hex);
+  return new THREE.Vector3(c.r * intensity, c.g * intensity, c.b * intensity);
+}
+
+function cellRect(atlas: SignAtlas, index: number): [number, number, number, number] {
+  const col = index % atlas.cols;
+  const row = Math.floor(index / atlas.cols);
+  const u0 = col / atlas.cols;
+  const u1 = (col + 1) / atlas.cols;
+  const vTop = 1 - row / atlas.rows;
+  const vBottom = 1 - (row + 1) / atlas.rows;
+  return [u0, vBottom, u1, vTop];
+}
+
+type FacadeDir = 'N' | 'S' | 'E' | 'W'; // outward normal: N = +Z, S = -Z, E = +X, W = -X
+
+interface Building {
+  cx: number;
+  cz: number;
+  sx: number; // size along x
+  sz: number; // size along z
+  h: number;
+  style: number;
+  seed: number;
+  lit: number;
+  tone: number;
+  front: boolean;
+  facade?: { dir: FacadeDir; road: RoadKind; mid: number };
+}
+
+interface SignSpec {
+  pos: THREE.Vector3;
+  quat: THREE.Quaternion;
+  scale: THREE.Vector3;
+  rect: [number, number, number, number];
+  gain: number;
+  seed: number;
+}
+
+function makeSignInstanced(
+  geo: THREE.BufferGeometry,
+  specs: SignSpec[],
+  material: THREE.Material,
+  bodies: { pos: THREE.Vector3; quat: THREE.Quaternion; scale: THREE.Vector3 }[],
+  bodyMaterial: THREE.Material,
+): { planes: THREE.InstancedMesh; bodyMesh: THREE.InstancedMesh } {
+  const planes = new THREE.InstancedMesh(geo, material, Math.max(1, specs.length));
+  const uvRect = new Float32Array(Math.max(1, specs.length) * 4);
+  const info = new Float32Array(Math.max(1, specs.length) * 2);
+  const dummy = new THREE.Object3D();
+  specs.forEach((s, i) => {
+    dummy.position.copy(s.pos);
+    dummy.quaternion.copy(s.quat);
+    dummy.scale.copy(s.scale);
+    dummy.updateMatrix();
+    planes.setMatrixAt(i, dummy.matrix);
+    uvRect.set(s.rect, i * 4);
+    info[i * 2] = s.gain;
+    info[i * 2 + 1] = s.seed;
+  });
+  if (specs.length === 0) planes.count = 0;
+  geo.setAttribute('aUvRect', new THREE.InstancedBufferAttribute(uvRect, 4));
+  geo.setAttribute('aInfo', new THREE.InstancedBufferAttribute(info, 2));
+  planes.instanceMatrix.needsUpdate = true;
+  planes.frustumCulled = false;
+  planes.matrixAutoUpdate = false;
+  planes.layers.enable(REFLECT_LAYER);
+  planes.renderOrder = 3;
+
+  const bodyMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), bodyMaterial, Math.max(1, bodies.length));
+  bodies.forEach((b, i) => {
+    dummy.position.copy(b.pos);
+    dummy.quaternion.copy(b.quat);
+    dummy.scale.copy(b.scale);
+    dummy.updateMatrix();
+    bodyMesh.setMatrixAt(i, dummy.matrix);
+  });
+  if (bodies.length === 0) bodyMesh.count = 0;
+  bodyMesh.instanceMatrix.needsUpdate = true;
+  bodyMesh.frustumCulled = false;
+  bodyMesh.matrixAutoUpdate = false;
+  bodyMesh.layers.enable(REFLECT_LAYER);
+  return { planes, bodyMesh };
+}
+
+export function buildCity(scene: THREE.Scene, tex: GameTextures): City {
+  const group = new THREE.Group();
+  group.name = 'neon-city';
+  scene.add(group);
+  const rng = mulberry32(20261227);
+
+  /* ---------------- Buildings: one instanced mesh for the whole city ---------------- */
+  const buildings: Building[] = [];
+
+  const lotWidth = (kind: RoadKind) =>
+    kind === 'main' ? 6.6 + rng() * 4.6 : kind === 'ring' ? 11 + rng() * 9 : 7.5 + rng() * 5.5;
+  const rowDepth = (kind: RoadKind) =>
+    kind === 'ring' ? 9 + rng() * 4.5 : kind === 'alley' ? 7 + rng() * 2.2 : 8.5 + rng() * 3.5;
+
+  const heightFor = (kind: RoadKind): number => {
+    const r = rng();
+    if (kind === 'main') return r < 0.1 ? 16 + rng() * 5 : r < 0.4 ? 24 + rng() * 9 : r < 0.74 ? 32 + rng() * 11 : 43 + rng() * 15;
+    if (kind === 'ring') return r < 0.7 ? 8 + rng() * 6 : r < 0.92 ? 15 + rng() * 8 : 26 + rng() * 14;
+    if (kind === 'alley') return 8.5 + rng() * 9 + (r < 0.15 ? 8 : 0);
+    return r < 0.45 ? 13 + rng() * 8 : r < 0.85 ? 21 + rng() * 9 : 30 + rng() * 12;
+  };
+
+  const styleFor = (): number => (rng() < 0.56 ? 0 : rng() < 0.86 ? 1 : 2);
+
+  const pushBuilding = (cx: number, cz: number, sx: number, sz: number, h: number, facade?: Building['facade']) => {
+    const kind = facade?.road ?? 'cross';
+    buildings.push({
+      cx,
+      cz,
+      sx,
+      sz,
+      h,
+      style: styleFor(),
+      seed: rng(),
+      lit: kind === 'main' ? 0.14 + rng() * 0.24 : kind === 'ring' ? 0.08 + rng() * 0.12 : 0.11 + rng() * 0.18,
+      tone: rng(),
+      front: kind === 'main' || kind === 'cross',
+      facade,
+    });
+    return buildings[buildings.length - 1]!;
+  };
+
+  // A row of lots between a..b; returns nothing, calls place(c0, c1) for each lot.
+  const lots = (a: number, b: number, kind: RoadKind, place: (c0: number, c1: number) => void) => {
+    let p = a;
+    let guard = 0;
+    while (p < b - 1 && guard++ < 60) {
+      let w = lotWidth(kind);
+      if (w > 4 && p + w > b - 3.2) w = b - p;
+      if (w < 3.6) break;
+      place(p, p + w);
+      p += w + (rng() < 0.1 ? 0.5 + rng() * 1.2 : 0.08);
+      if (b - p < 3.6) break;
+    }
+  };
+
+  for (const blk of BLOCKS) {
+    const spanX = blk.x1 - blk.x0;
+    const spanZ = blk.z1 - blk.z0;
+    let dN = Math.min(rowDepth(blk.n.kind), spanZ * 0.34);
+    let dS = Math.min(rowDepth(blk.s.kind), spanZ * 0.34);
+    let dW = Math.min(rowDepth(blk.w.kind), spanX * 0.3);
+    let dE = Math.min(rowDepth(blk.e.kind), spanX * 0.3);
+
+    // N row (faces the road at larger z)
+    if (dN + dS > spanZ - 4) {
+      const k = (spanZ - 4) / (dN + dS);
+      dN *= k;
+      dS *= k;
+    }
+    if (dW + dE > spanX - 4) {
+      const k = (spanX - 4) / (dW + dE);
+      dW *= k;
+      dE *= k;
+    }
+    const midN = blk.z1 - dN;
+    const midS = blk.z0 + dS;
+    const midW = blk.x0 + dW;
+    const midE = blk.x1 - dE;
+
+    lots(blk.x0, blk.x1, blk.n.kind, (a, b) => {
+      pushBuilding((a + b) / 2, blk.z1 - dN / 2, b - a, dN, heightFor(blk.n.kind), { dir: 'N', road: blk.n.kind, mid: (a + b) / 2 });
+    });
+    lots(blk.x0, blk.x1, blk.s.kind, (a, b) => {
+      pushBuilding((a + b) / 2, blk.z0 + dS / 2, b - a, dS, heightFor(blk.s.kind), { dir: 'S', road: blk.s.kind, mid: (a + b) / 2 });
+    });
+    lots(midS, midN, blk.w.kind, (a, b) => {
+      pushBuilding(blk.x0 + dW / 2, (a + b) / 2, dW, b - a, heightFor(blk.w.kind), { dir: 'W', road: blk.w.kind, mid: (a + b) / 2 });
+    });
+    lots(midS, midN, blk.e.kind, (a, b) => {
+      pushBuilding(blk.x1 - dE / 2, (a + b) / 2, dE, b - a, heightFor(blk.e.kind), { dir: 'E', road: blk.e.kind, mid: (a + b) / 2 });
+    });
+
+    // Interior towers fill the middle of the larger blocks.
+    const ix0 = midW;
+    const ix1 = midE;
+    const iz0 = midS;
+    const iz1 = midN;
+    const iw = ix1 - ix0;
+    const id = iz1 - iz0;
+    if (iw > 12 && id > 12) {
+      const count = iw * id > 1800 ? 2 : 1;
+      for (let i = 0; i < count; i++) {
+        const along = count === 2 && iw >= id;
+        const w = along ? iw / count : iw;
+        const d = along ? id : id / count;
+        const cx = ix0 + (along ? (i + 0.5) * w : 0.5 * iw);
+        const cz = iz0 + (along ? 0.5 * id : (i + 0.5) * d);
+        pushBuilding(cx, cz, w - 0.6, d - 0.6, 28 + rng() * 32);
+      }
+    }
+  }
+
+  // Two flanking rows along the south avenue stub, so its sides are closed off.
+  for (const side of [-1, 1]) {
+    let z = -372;
+    while (z > -418) {
+      const len = 8 + rng() * 6;
+      const zc = z - len / 2;
+      const depth = 11 + rng() * 4;
+      const xc = side * (9 + SIDEWALK.main + depth / 2);
+      const dir: FacadeDir = side < 0 ? 'E' : 'W';
+      pushBuilding(xc, zc, depth, len, 11 + rng() * 13, { dir, road: 'main', mid: zc });
+      z -= len + 0.15;
+    }
+  }
+
+  const buildingMat = createBuildingMaterial({ brick: tex.brick, concrete: tex.concrete, rust: tex.rust });
+  const basicBuildingMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+  buildingMat.name = 'FacadePBR';
+
+  const bGeo = new THREE.BoxGeometry(1, 1, 1);
+  const info = new Float32Array(buildings.length * 4);
+  const bMesh: THREE.InstancedMesh = new THREE.InstancedMesh(bGeo, buildingMat, buildings.length);
+  const dummy = new THREE.Object3D();
+  const tmpColor = new THREE.Color();
+  buildings.forEach((b, i) => {
+    dummy.position.set(b.cx, b.h / 2, b.cz);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(b.sx, b.h, b.sz);
+    dummy.updateMatrix();
+    bMesh.setMatrixAt(i, dummy.matrix);
+    info.set([b.seed, b.style, b.lit, b.tone], i * 4);
+    // Low-poly version: warm beige blocks, slightly varied building to building.
+    tmpColor.setHSL(0.085 + b.seed * 0.03, 0.2 + b.tone * 0.08, 0.6 + b.tone * 0.16 - (b.front ? 0 : 0.05));
+    bMesh.setColorAt(i, tmpColor);
+  });
+  bGeo.setAttribute('aInfo', new THREE.InstancedBufferAttribute(info, 4));
+  bMesh.instanceMatrix.needsUpdate = true;
+  if (bMesh.instanceColor) bMesh.instanceColor.needsUpdate = true;
+  bMesh.frustumCulled = false;
+  bMesh.matrixAutoUpdate = false;
+  bMesh.layers.enable(REFLECT_LAYER);
+  bMesh.name = 'instanced-buildings';
+  group.add(bMesh);
+
+  /* ---------------- Signs: atlas quads, instanced, vertical + horizontal ---------------- */
+  const signGeoV = new THREE.PlaneGeometry(1, 1);
+  const signGeoH = createSignGeometry();
+  const signMatV = createSignMaterial(tex.signsV, 1.28);
+  const signMatH = createSignMaterial(tex.signsH, 1.1);
+  const signBasicV = createSignBasicMaterial(tex.signsV);
+  const signBasicH = createSignBasicMaterial(tex.signsH);
+  const signBodyMat = new THREE.MeshStandardMaterial({ color: 0x10121a, roughness: 0.48, metalness: 0.55, envMapIntensity: 0.4 });
+  const signBodyBasic = new THREE.MeshLambertMaterial({ color: 0x15171f });
+
+  const vSpecs: SignSpec[] = [];
+  const vBodies: { pos: THREE.Vector3; quat: THREE.Quaternion; scale: THREE.Vector3 }[] = [];
+  const hSpecs: SignSpec[] = [];
+  const hBodies: { pos: THREE.Vector3; quat: THREE.Quaternion; scale: THREE.Vector3 }[] = [];
+  const volLights: VolLight[] = [];
+  const qId = new THREE.Quaternion();
+  const qBack = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, Math.PI, 0));
+  const qLeft = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, Math.PI / 2, 0));
+  const qRight = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, -Math.PI / 2, 0));
+
+  // Outward normal n and tangent t for a facade direction.
+  const dirBasis = (dir: FacadeDir): { nx: number; nz: number; tx: number; tz: number } => {
+    if (dir === 'N') return { nx: 0, nz: 1, tx: 1, tz: 0 };
+    if (dir === 'S') return { nx: 0, nz: -1, tx: 1, tz: 0 };
+    if (dir === 'E') return { nx: 1, nz: 0, tx: 0, tz: 1 };
+    return { nx: -1, nz: 0, tx: 0, tz: 1 };
+  };
+
+  const addVerticalSign = (b: Building, frac: number, atlasIdx: number) => {
+    const f = b.facade!;
+    const { nx, nz, tx, tz } = dirBasis(f.dir);
+    const fx = b.cx + nx * (Math.abs(nx) * b.sx * 0.5 + Math.abs(nz) * b.sz * 0.5);
+    const fz = b.cz + nz * (Math.abs(nx) * b.sx * 0.5 + Math.abs(nz) * b.sz * 0.5);
+    const span = Math.abs(tx) * b.sx + Math.abs(tz) * b.sz;
+    const sw = 1.08 + rng() * 0.46;
+    const sh = 3.9 + rng() * 2.9;
+    const off = 0.3 + sw / 2;
+    const px = fx + nx * off + tx * frac * span;
+    const pz = fz + nz * off + tz * frac * span;
+    const sy = 5.6 + sh / 2 + rng() * 5.6;
+    const rect = cellRect(tex.signsV, atlasIdx);
+    const gain = 0.8 + rng() * 0.28;
+    const seed = rng();
+    const tangentZ = Math.abs(tz) > 0.5;
+    // Two faces, one for each direction along the street, either side of a thin backing box.
+    if (tangentZ) {
+      vSpecs.push({ pos: new THREE.Vector3(px, sy, pz + 0.062), quat: qId, scale: new THREE.Vector3(sw, sh, 1), rect, gain, seed });
+      vSpecs.push({ pos: new THREE.Vector3(px, sy, pz - 0.062), quat: qBack, scale: new THREE.Vector3(sw, sh, 1), rect, gain, seed });
+      vBodies.push({ pos: new THREE.Vector3(px, sy, pz), quat: qId, scale: new THREE.Vector3(sw + 0.08, sh + 0.08, 0.1) });
+    } else {
+      vSpecs.push({ pos: new THREE.Vector3(px + 0.062, sy, pz), quat: qLeft, scale: new THREE.Vector3(sw, sh, 1), rect, gain, seed });
+      vSpecs.push({ pos: new THREE.Vector3(px - 0.062, sy, pz), quat: qRight, scale: new THREE.Vector3(sw, sh, 1), rect, gain, seed });
+      vBodies.push({ pos: new THREE.Vector3(px, sy, pz), quat: qId, scale: new THREE.Vector3(0.1, sh + 0.08, sw + 0.08) });
+    }
+    volLights.push({
+      pos: new THREE.Vector3(fx + nx * 0.75 + tx * frac * span, sy, fz + nz * 0.75 + tz * frac * span),
+      color: linColor(SIGN_PALETTE[atlasIdx]!, 1.15 + rng() * 0.45),
+      kind: 'sign',
+    });
+  };
+
+  const addHorizontalSign = (b: Building, atlasIdx: number) => {
+    const f = b.facade!;
+    const { nx, nz, tx, tz } = dirBasis(f.dir);
+    const fx = b.cx + nx * (Math.abs(nx) * b.sx * 0.5 + Math.abs(nz) * b.sz * 0.5);
+    const fz = b.cz + nz * (Math.abs(nx) * b.sx * 0.5 + Math.abs(nz) * b.sz * 0.5);
+    const span = Math.abs(tx) * b.sx + Math.abs(tz) * b.sz;
+    const sw = Math.min(span - 1.6, 5.6 + rng() * 2.8);
+    if (sw < 3.8) return;
+    const sh = 0.92;
+    const sy = 4.42 + rng() * 0.22;
+    const px = fx + nx * 0.11;
+    const pz = fz + nz * 0.11;
+    const quat = nx > 0.5 ? qLeft : nx < -0.5 ? qRight : nz > 0.5 ? qId : qBack;
+    hSpecs.push({
+      pos: new THREE.Vector3(px, sy, pz),
+      quat,
+      scale: new THREE.Vector3(sw, sh, 1),
+      rect: cellRect(tex.signsH, atlasIdx),
+      gain: 0.82 + rng() * 0.2,
+      seed: rng(),
+    });
+    hBodies.push({
+      pos: new THREE.Vector3(px - nx * 0.075, sy, pz - nz * 0.075),
+      quat,
+      scale: Math.abs(nx) > 0.5 ? new THREE.Vector3(0.1, sh + 0.08, sw + 0.08) : new THREE.Vector3(sw + 0.08, sh + 0.08, 0.1),
+    });
+    volLights.push({
+      pos: new THREE.Vector3(px + nx * 0.5, sy, pz + nz * 0.5),
+      color: linColor(HORIZ_PALETTE[atlasIdx] ?? '#ffb43a', 0.6),
+      kind: 'sign',
+    });
+  };
+
+  for (const b of buildings) {
+    const f = b.facade;
+    if (!f) continue;
+    const pick = () => Math.floor(rng() * tex.signsV.count);
+    if (f.road === 'main') {
+      // Dense stacked boards on the neon avenue: one to three vertical signs plus a shopfront strip.
+      addVerticalSign(b, 0.1 + (rng() - 0.5) * 0.42, pick());
+      addVerticalSign(b, -0.36 + rng() * 0.16, pick());
+      if (rng() < 0.66) addVerticalSign(b, 0.34 + rng() * 0.12, pick());
+      if (rng() < 0.9) addHorizontalSign(b, Math.floor(rng() * tex.signsH.count));
+    } else if (f.road === 'cross') {
+      addVerticalSign(b, 0.08 + (rng() - 0.5) * 0.4, pick());
+      if (rng() < 0.45) addVerticalSign(b, -0.36 + rng() * 0.2, pick());
+      if (rng() < 0.6) addHorizontalSign(b, Math.floor(rng() * tex.signsH.count));
+    } else if (f.road === 'alley') {
+      if (rng() < 0.42) addVerticalSign(b, (rng() - 0.5) * 0.5, pick());
+      if (rng() < 0.2) addHorizontalSign(b, Math.floor(rng() * tex.signsH.count));
+    } else if (rng() < 0.2) {
+      addVerticalSign(b, (rng() - 0.5) * 0.5, pick());
+    }
+  }
+
+  const vSigns = makeSignInstanced(signGeoV, vSpecs, signMatV, vBodies, signBodyMat);
+  const hSigns = makeSignInstanced(signGeoH, hSpecs, signMatH, hBodies, signBodyMat);
+  vSigns.planes.name = 'vertical-neon-signs';
+  hSigns.planes.name = 'shopfront-signs';
+  group.add(vSigns.planes, vSigns.bodyMesh, hSigns.planes, hSigns.bodyMesh);
+
+  /* ---------------- Ground + road (one plane, laid out in the shader) ---------------- */
+  const gW = GROUND.maxX - GROUND.minX;
+  const gL = GROUND.maxZ - GROUND.minZ;
+  const gMidX = (GROUND.minX + GROUND.maxX) / 2;
+  const gMidZ = (GROUND.minZ + GROUND.maxZ) / 2;
+
+  const basePlane = new THREE.Mesh(new THREE.PlaneGeometry(gW, gL), new THREE.MeshLambertMaterial({ color: 0x0b0e16 }));
+  basePlane.rotation.x = -Math.PI / 2;
+  basePlane.position.set(gMidX, -0.04, gMidZ);
+  basePlane.layers.set(0);
+  group.add(basePlane);
+
+  const roadGeo = new THREE.PlaneGeometry(gW, gL, 1, 1);
+  roadGeo.rotateX(-Math.PI / 2);
+  const roadCineMat = createRoadCinematicMaterial({ asphalt: tex.asphalt, noise: tex.noise });
+  const roadBasicMat = createRoadBasicMaterial();
+  const roadCine = new THREE.Mesh(roadGeo, roadCineMat);
+  const roadBasic = new THREE.Mesh(roadGeo, roadBasicMat);
+  for (const m of [roadCine, roadBasic]) {
+    m.position.set(gMidX, 0.015, gMidZ);
+    m.layers.set(0);
+    m.frustumCulled = false;
+  }
+  roadCine.name = 'wet-road';
+  roadCine.renderOrder = 1;
+  group.add(roadCine, roadBasic);
+
+  /* ---------------- Street lamps + light cones along every street ---------------- */
+  const lampPositions: { x: number; z: number; side: number; yaw: number; kind: RoadKind }[] = [];
+  const nearCross = (along: number, road: VRoad | HRoad, axis: 'z' | 'x') => {
+    const list = axis === 'z' ? HROADS : VROADS;
+    for (const r of list as (HRoad | VRoad)[]) {
+      const other = axis === 'z' ? (r as HRoad) : (r as VRoad);
