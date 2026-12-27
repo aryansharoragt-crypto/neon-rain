@@ -258,7 +258,7 @@
   function updateModeUi() {
     els.modeBtns.forEach((b) => b.classList.toggle('active', b.dataset.mode === startMode));
     if (els.startLabel) {
-      els.startLabel.textContent = els.startLabel.dataset.gate ?? startMode;
+      els.startLabel.textContent = startMode === 'gate' ? 'START GATE RUN' : startMode === 'free' ? 'START FREE ROAM' : 'START CHASE';
     }
   }
 
