@@ -165,6 +165,7 @@
   }
 
   /* ---------------- Main loop ---------------- */
+  const carLights = attachCarLights(car, tex);
   function updatePointLights() {
     const fx = -Math.sin(C.heading);
     const fz = -Math.cos(C.heading);
@@ -218,6 +219,7 @@
     const braking = canDrive && (keys.has('KeyS') || keys.has('ArrowDown') || touchState.brake || keys.has('Space') || touchState.hand);
     car.setBrake(braking && Math.abs(C.speedF) > 0.4);
     car.setBoost(C.boosting);
+    carLights.update(braking && Math.abs(C.speedF) > 0.4, canDrive ? C.steer * Math.sign(C.speedF || 1) : 0, time);
     updatePointLights();
     updateCamera(dt);
 
@@ -256,7 +258,7 @@
   function updateModeUi() {
     els.modeBtns.forEach((b) => b.classList.toggle('active', b.dataset.mode === startMode));
     if (els.startLabel) {
-      els.startLabel.textContent = startMode === 'gate' ? 'START GATE RUN' : startMode === 'free' ? 'START FREE ROAM' : 'START CHASE';
+      els.startLabel.textContent = els.startLabel.dataset.gate ?? startMode;
     }
   }
 
