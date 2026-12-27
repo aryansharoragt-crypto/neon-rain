@@ -8,6 +8,8 @@
   traffic.applyEnvMap(envRT.texture);
   const police: PoliceSystem = createPolice(scene, tex);
   police.applyEnvMap(envRT.texture);
+  const race: RaceSystem = createRace(scene, raceEvent);
+  race.applyEnvMap(envRT.texture);
 
   /* ---------------- Local state ---------------- */
   const C: CarState = {
