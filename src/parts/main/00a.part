@@ -1,0 +1,287 @@
+  applySceneLights(true);
+  const envRT = pipeline.captureEnvironment(scene, car.root);
+  car.applyEnvMap(envRT.texture);
+  city.applyEnvMap(envRT.texture);
+
+  // Traffic and police share one instanced car mesh and live from title to result.
+  const traffic: TrafficSystem = createTraffic(scene, tex, { count: perfMobile ? 14 : 22, parked: perfMobile ? 10 : 16 });
+  traffic.applyEnvMap(envRT.texture);
+  const police: PoliceSystem = createPolice(scene, tex);
+  police.applyEnvMap(envRT.texture);
+
+  /* ---------------- Local state ---------------- */
+  const C: CarState = {
+    x: SPAWN.x,
+    z: SPAWN.z,
+    heading: 0,
+    vx: 0,
+    vz: 0,
+    speedF: 0,
+    speedR: 0,
+    steer: 0,
+    steerVis: 0,
+    wheelSpin: 0,
+    nitro: 1,
+    boosting: false,
+    accelPitch: 0,
+    yawRate: 0,
+    scrape: 0,
+    gear: 1,
+    shiftT: 0,
+  };
+  let run: RunState = { timeLeft: 40, score: 0, gatesDone: 0, nextGate: 0, topSpeed: 0, dist: 0 };
+  let chase: ChaseState = newChase();
+  let bestChase = 0;
+  let bestFree = 0; // best free roam distance in metres
+  try {
+    bestChase = Number(localStorage.getItem('neonRainChaseBest') || 0) || 0;
+    bestFree = Number(localStorage.getItem('neonRainFreeBest') || 0) || 0;
+  } catch {
+    bestChase = 0;
+    bestFree = 0;
+  }
+  let startMode: RunKind = 'gate';
+  let lastRun: RunKind = 'gate';
+  let trafficHitCd: Record<number, number> = {};
+  let wallToastCd = 0;
+  let mode: Mode = 'title';
+  let pausedFrom: Mode = 'playing';
+  let cinematic = initialCinematic;
+  let time = 0;
+  let lastFrame = performance.now();
+  let toastTimer = 0;
+  let hudAcc = 0;
+  let shake = 0;
+  let shiftKick = 0; // 1 right after a gear change, fades over about a third of a second
+  // Gears 1 to 4. GEAR_UP[g] is the speed (m/s) that ends gear g: 11 ≈ 40 km/h,
+  // 21 ≈ 76 km/h, 33 ≈ 119 km/h. Each gear starts with a 0.42 s hard push.
+  const GEAR_UP = [0, 11, 21, 33];
+  const GEAR_PUSH_TIME = 0.42;
+  const GEAR_PUSH_GAIN = 0.75;
+  const GEAR_DIP = 1.0; // small speed drop (m/s) on an upshift under power
+  const GEAR_DOWN_HYST = 1.8;
+  let gateSeed = 1;
+
+  const lastForward = new THREE.Vector2(0, -1);
+  const camPos = new THREE.Vector3(-5.4, 2.3, 13.4);
+  const camLook = new THREE.Vector3(-0.6, 1.25, -24);
+  const fwd2 = new THREE.Vector2(0, -1);
+
+  /* ---------------- Rendering quality ---------------- */
+  let dpr = Math.min(window.devicePixelRatio || 1, perfMobile ? 1.0 : 1.5);
+  const minDpr = perfMobile ? 0.65 : 0.8;
+  let perfWarm = 0;
+  let perfAccum = 0;
+  let perfFrames = 0;
+
+  /* ---------------- Input ---------------- */
+  const audio = new GameAudio();
+  const keys = new Set<string>();
+  const touchState: Record<TouchAct, boolean> = { left: false, right: false, gas: false, brake: false, hand: false, nitro: false };
+
+  function clearInputs() {
+    keys.clear();
+    (Object.keys(touchState) as TouchAct[]).forEach((k) => (touchState[k] = false));
+    document.querySelectorAll<HTMLElement>('.tbtn.is-down').forEach((b) => b.classList.remove('is-down'));
+  }
+
+  /* ---------------- Tilt steering (phones only) ---------------- */
+  // The phone's left/right tilt is read from deviceorientation. On iPhone the
+  // permission prompt must run inside the Start tap. Steering input from tilt
+  // uses the same -1..1 range as the keys: positive = left, negative = right.
+  // Sensitivity, centre and the on/off switch are saved in localStorage.
+  const TILT_DEADZONE = 0.05; // about 4.5 degrees around the zero point
+  const TILT_FULL = 0.36; // about 32 degrees for full lock at 1.0x
+  const TILT_SENS_MIN = 0.5;
+  const TILT_SENS_MAX = 1.5;
+  const TILT_SENS_DEFAULT = 1.0;
+  const TILT_SENS_KEY = 'neonRainTiltSens2';
+  type TiltStatus = 'off' | 'idle' | 'active' | 'denied' | 'unsupported';
+  type TiltPermission = 'unknown' | 'granted' | 'denied';
+  type TiltGestureResult = 'granted' | 'denied' | 'off' | 'unsupported' | 'waiting';
+  interface DeviceOrientationEventStatic {
+    requestPermission?: () => Promise<'granted' | 'denied'>;
+  }
+  const DOE = (window as unknown as { DeviceOrientationEvent?: DeviceOrientationEventStatic }).DeviceOrientationEvent;
+  const tiltApiSupported = typeof DOE !== 'undefined';
+  let tiltSupported = tiltApiSupported;
+  let tiltEnabled = true;
+  let tiltSensitivity = TILT_SENS_DEFAULT;
+  let tiltListening = false;
+  let tiltPermission: TiltPermission = 'unknown';
+  let tiltStatusKey: TiltStatus = 'idle';
+  let tiltPromptInFlight = false;
+  let tiltRaw: number | null = null;
+  let tiltZero: number | null = null;
+  let tiltTarget = 0; // right positive, -1..1
+  let tiltSteer = 0; // smoothed, right positive
+  let tiltLast: { beta: number; gamma: number; angle: number } | null = null;
+  let tiltPanelOpen = false;
+  let tiltResumeAfter = false;
+
+  if (!isTouchUi) {
+    tiltEnabled = false;
+    tiltStatusKey = 'off';
+  } else {
+    try {
+      tiltEnabled = localStorage.getItem('neonRainTiltOn') !== '0';
+      const savedSens = Number(localStorage.getItem(TILT_SENS_KEY) || String(TILT_SENS_DEFAULT));
+      if (Number.isFinite(savedSens)) tiltSensitivity = clamp(savedSens, TILT_SENS_MIN, TILT_SENS_MAX);
+    } catch {
+      // Private mode / disabled storage: defaults are fine.
+    }
+    if (!tiltApiSupported) {
+      tiltEnabled = false;
+      tiltStatusKey = 'unsupported';
+    }
+  }
+
+  function saveTiltPrefs() {
+    try {
+      localStorage.setItem('neonRainTiltOn', tiltEnabled ? '1' : '0');
+      localStorage.setItem(TILT_SENS_KEY, String(tiltSensitivity));
+    } catch {
+      // Ignore storage failures.
+    }
+  }
+
+  function screenAngle(): number {
+    const so = screen.orientation;
+    if (so && typeof so.angle === 'number') return so.angle;
+    return (window as unknown as { orientation?: number }).orientation ?? 0;
+  }
+
+  // Left/right tilt in units of "per 90 degrees": gamma in portrait, mixing in
+  // beta when the screen is rotated to landscape.
+  function tiltAngle(beta: number, gamma: number, angle: number): number {
+    const r = THREE.MathUtils.degToRad(angle || 0);
+    return (gamma * Math.cos(r) + beta * Math.sin(r)) / 90;
+  }
+
+  // Dead zone near the centre, then a linear ramp to full lock, scaled by
+  // sensitivity and clamped to 1. This is the whole steering curve.
+  function tiltShape(raw: number, zero: number, sens: number): number {
+    const delta = raw - zero;
+    const mag = Math.abs(delta);
+    if (mag <= TILT_DEADZONE) return 0;
+    const out = clamp(((mag - TILT_DEADZONE) / (TILT_FULL - TILT_DEADZONE)) * sens, 0, 1);
+    return Math.sign(delta) * out;
+  }
+
+  function feedTilt(beta: number, gamma: number, angle: number) {
+    if (!tiltListening) return;
+    const raw = tiltAngle(beta, gamma, angle);
+    tiltLast = { beta, gamma, angle };
+    tiltRaw = raw;
+    if (tiltZero === null) tiltZero = raw;
+    tiltTarget = tiltShape(raw, tiltZero, clamp(tiltSensitivity, TILT_SENS_MIN, TILT_SENS_MAX));
+    if (tiltStatusKey !== 'active') {
+      tiltStatusKey = 'active';
+      updateTiltUi();
+    }
+  }
+
+  function onDeviceOrientation(e: DeviceOrientationEvent) {
+    if (!tiltListening) return;
+    if (typeof e.beta !== 'number' || typeof e.gamma !== 'number') return;
+    feedTilt(e.beta, e.gamma, screenAngle());
+  }
+
+  function attachTiltListener(): boolean {
+    if (!isTouchUi || !tiltSupported) return false;
+    if (!tiltListening) {
+      window.addEventListener('deviceorientation', onDeviceOrientation);
+      tiltListening = true;
+    }
+    return true;
+  }
+
+  function detachTiltListener() {
+    if (tiltListening) window.removeEventListener('deviceorientation', onDeviceOrientation);
+    tiltListening = false;
+    tiltRaw = null;
+    tiltZero = null;
+    tiltLast = null;
+    tiltTarget = 0;
+    tiltSteer = 0;
+  }
+
+  function calibrateTilt(): boolean {
+    if (!tiltListening || tiltRaw === null || !tiltLast) {
+      updateTiltUi();
+      return false;
+    }
+    tiltZero = tiltRaw;
+    tiltTarget = 0;
+    tiltSteer = 0;
+    tiltStatusKey = 'active';
+    updateTiltUi();
+    showToast('<b>TILT CENTRED</b> · this grip now points straight', 1600);
+    return true;
+  }
+
+  function setTiltEnabled(on: boolean) {
+    if (!isTouchUi) return;
+    if (!on) {
+      tiltEnabled = false;
+      detachTiltListener();
+      tiltStatusKey = 'off';
+      saveTiltPrefs();
+      updateTiltUi();
+      if (mode === 'playing' || mode === 'free' || mode === 'chase') showToast('<b>TILT OFF</b> · use the on-screen arrows', 1500);
+      return;
+    }
+    if (!tiltSupported) {
+      tiltEnabled = false;
+      tiltStatusKey = 'unsupported';
+      updateTiltUi();
+      return;
+    }
+    tiltEnabled = true;
+    tiltStatusKey = tiltListening ? 'idle' : 'idle';
+    saveTiltPrefs();
+    updateTiltUi();
+  }
+
+  // Call this straight from a tap/click handler: iOS only shows the motion
+  // prompt while the tap is still "live". Keep everything before the first
+  // await synchronous.
+  async function requestTiltOnGesture(): Promise<TiltGestureResult> {
+    if (!isTouchUi || !tiltEnabled) return 'off';
+    if (!tiltSupported) {
+      tiltStatusKey = 'unsupported';
+      updateTiltUi();
+      return 'unsupported';
+    }
+    if (tiltListening) return 'granted';
+    if (tiltPromptInFlight) return 'waiting';
+    if (DOE && typeof DOE.requestPermission === 'function') {
+      tiltPromptInFlight = true;
+      try {
+        const res = await DOE.requestPermission();
+        tiltPromptInFlight = false;
+        if (res === 'granted') {
+          tiltPermission = 'granted';
+          attachTiltListener();
+          tiltZero = null;
+          tiltRaw = null;
+          tiltLast = null;
+          tiltTarget = 0;
+          tiltSteer = 0;
+          tiltStatusKey = 'idle';
+          updateTiltUi();
+          return 'granted';
+        }
+      } catch {
+        tiltPromptInFlight = false;
+      }
+      // The player tapped Don't Allow (or iOS refused the request).
+      tiltPermission = 'denied';
+      tiltEnabled = false;
+      detachTiltListener();
+      tiltStatusKey = 'denied';
+      saveTiltPrefs();
+      updateTiltUi();
+      showToast('<b>TILT OFF</b> · Motion access was not allowed. Use the arrow buttons, or open TILT to try again.', 4200);
+      return 'denied';
+    }
