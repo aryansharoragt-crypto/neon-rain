@@ -399,7 +399,7 @@
     speedF += accel * dt;
     if (speedF > maxF) speedF = Math.max(maxF, speedF - 13 * dt);
     if (speedF < -14) speedF = -14;
-    if (!gas && !brake && Math.abs(speedF) < 12) speedF = 0;
+    if (!gas && !brake && Math.abs(speedF) < 0.12) speedF = 0;
 
     // ---- lateral grip: low when the handbrake is pulled, so the tail steps out ----
     const grip = hand ? 1.65 : 6.4;
