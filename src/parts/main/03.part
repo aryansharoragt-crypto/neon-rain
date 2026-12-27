@@ -8,6 +8,27 @@
       }
     }
 
+    // ---- race bots: solid cars; push out and trade a little speed on contact ----
+    if (mode === 'race') {
+      const bt = race.hitBot(C.x, C.z, 1.05, vx, vz);
+      if (bt) {
+        C.x += bt.nx * bt.pen;
+        C.z += bt.nz * bt.pen;
+        const vn = vx * bt.nx + vz * bt.nz;
+        if (vn < 0) {
+          vx -= bt.nx * vn * 1.25;
+          vz -= bt.nz * vn * 1.25;
+          vx *= 0.88;
+          vz *= 0.88;
+        }
+        race.bumpBot(bt.index, bt.nx, bt.nz, bt.closing);
+        if (bt.closing > 4) {
+          shake = Math.max(shake, 0.2);
+          C.scrape = Math.max(C.scrape, 0.4);
+        }
+      }
+    }
+
     // Speed lost from bending the heading frame is kept by rebuild + friction above.
     speedF = vx * fwdX + vz * fwdZ;
     speedR = vx * rightX + vz * rightZ;
@@ -177,7 +198,7 @@
   }
 
   function governor(dt: number) {
-    if (fixedQuality || (mode !== 'playing' && mode !== 'free' && mode !== 'chase')) {
+    if (fixedQuality || (mode !== 'playing' && mode !== 'free' && mode !== 'chase' && mode !== 'race')) {
       perfAccum = 0;
       perfFrames = 0;
       return;
@@ -215,7 +236,7 @@
 
     // Visual car pose, wheels, lights.
     setCarTransform(dt);
-    const canDrive = mode === 'playing' || mode === 'free' || mode === 'chase';
+    const canDrive = mode === 'playing' || mode === 'free' || mode === 'chase' || mode === 'race';
     const braking = canDrive && (keys.has('KeyS') || keys.has('ArrowDown') || touchState.brake || keys.has('Space') || touchState.hand);
     car.setBrake(braking && Math.abs(C.speedF) > 0.4);
     car.setBoost(C.boosting);
@@ -238,6 +259,11 @@
     pipeline.render(camera, time, dt);
 
     updateHud(dt);
+    if (mode === 'race') {
+      const fin = race.update(dt, time, { x: C.x, z: C.z, heading: C.heading, speed: C.speedF });
+      updateRaceHud();
+      if (fin) finishRace(fin);
+    }
     if (tiltPanelOpen) updateTiltDot();
     governor(dt);
   }
@@ -258,12 +284,22 @@
   function updateModeUi() {
     els.modeBtns.forEach((b) => b.classList.toggle('active', b.dataset.mode === startMode));
     if (els.startLabel) {
-      els.startLabel.textContent = startMode === 'gate' ? 'START GATE RUN' : startMode === 'free' ? 'START FREE ROAM' : 'START CHASE';
+      els.startLabel.textContent =
+        startMode === 'gate'
+          ? 'START GATE RUN'
+          : startMode === 'free'
+            ? 'START FREE ROAM'
+            : startMode === 'race'
+              ? 'START RACE'
+              : 'START CHASE';
     }
+    const againLabel = els.againBtn.querySelector('span');
+    if (againLabel) againLabel.textContent = startMode === 'race' ? 'PLAY AGAIN' : 'DRIVE AGAIN';
   }
 
   function startSelectedMode() {
-    if (startMode === 'chase') enterChase();
+    if (startMode === 'race') openRaceSetup();
+    else if (startMode === 'chase') enterChase();
     else if (startMode === 'free') enterFreeRoam();
     else startRun();
   }
