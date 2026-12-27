@@ -1,0 +1,256 @@
+      const deg = (Math.atan2(side, along) * 180) / Math.PI;
+      els.copArrow.style.transform = `rotate(${deg.toFixed(1)}deg)`;
+      els.copArrow.classList.remove('hidden');
+      els.copDist.textContent = `${Math.round(near.dist)} M`;
+    } else {
+      els.copArrow.classList.add('hidden');
+      els.copDist.textContent = 'CLEAR';
+    }
+    els.payout.textContent = `$${fmt(Math.max(0, Math.round(chase.payout)))}`;
+    let note = 'STAY CLEAN';
+    if (near) {
+      if (chase.pinned) note = 'PINNED · MOVE!';
+      else if (chase.seen) note = 'IN SIGHT';
+      else note = `HIDING · ${Math.max(0, 5 - chase.unseen).toFixed(1)}s`;
+    } else if (chase.heat > 0.04) note = 'HEAT COOLING';
+    els.evadeNote.textContent = note;
+    els.evadeNote.className = `evade-note${near && chase.seen ? ' seen' : near ? ' hiding' : ''}`;
+    els.chaseBustFill.style.width = `${Math.round(clamp(chase.bust, 0, 1) * 100)}%`;
+    els.chasePayoutBox.classList.toggle('alert', chase.pinned || chase.bust > 0.6);
+  }
+
+  function updateHud(dt: number, force = false) {
+    if (!force) {
+      hudAcc += dt;
+      if (hudAcc < 0.06) return;
+      hudAcc = 0;
+    }
+    const kmh = Math.round(Math.abs(C.speedF) * 3.6);
+    els.speed.textContent = String(kmh);
+    els.speedFill.style.width = `${clamp((kmh / 230) * 100, 0, 100)}%`;
+    els.nitroFill.style.width = `${Math.round(C.nitro * 100)}%`;
+    if (els.gear) els.gear.textContent = String(C.gear);
+    if (mode === 'chase') {
+      els.score.textContent = `$${fmt(Math.max(0, Math.round(chase.payout)))}`;
+      els.bestMini.textContent = `BEST $${fmt(bestChase)}`;
+    } else if (mode === 'free') {
+      els.score.textContent = pad6(Math.floor(run.dist) + run.gatesDone * 250);
+      els.bestMini.textContent = `BEST ${fmt(bestFree)} M`;
+    } else {
+      els.score.textContent = pad6(run.score);
+      els.bestMini.textContent = `BEST ${fmt(best)}`;
+    }
+
+    if (mode === 'playing') {
+      els.timerLabel.textContent = 'TIME';
+      els.timer.textContent = Math.max(0, run.timeLeft).toFixed(1);
+      els.timer.classList.toggle('low', run.timeLeft < 8);
+      const g = city.gates[run.nextGate];
+      if (g) {
+        els.gateInfo.textContent = `GATE ${run.nextGate + 1} / ${GATE_COUNT}`;
+        els.gateHint.textContent = gateHintText(g);
+      }
+    } else if (mode === 'free') {
+      els.timerLabel.textContent = 'DIST';
+      els.timer.textContent = `${Math.round(run.dist)} M`;
+      els.timer.classList.remove('low');
+      const g = city.gates[run.nextGate];
+      els.gateInfo.textContent = g ? `HIGHWAY GATE ${run.nextGate + 1} / ${GATE_COUNT}` : 'HIGHWAY CLEAR';
+      els.gateHint.textContent = g ? `${Math.max(0, Math.round(g.z - C.z))} M · ${districtAt(C.x, C.z)}` : districtAt(C.x, C.z);
+    } else if (mode === 'chase') {
+      els.timerLabel.textContent = 'SURVIVED';
+      els.timer.textContent = chase.time.toFixed(1);
+      els.timer.classList.remove('low');
+      els.gateInfo.textContent = `HEAT ${chase.stars} / 5`;
+      els.gateHint.textContent = chase.pinned ? 'PINNED · MOVE!' : chase.seen ? 'IN SIGHT' : 'BREAK LINE OF SIGHT';
+    } else if (mode === 'title') {
+      els.timerLabel.textContent = 'TIME';
+      els.timer.textContent = '40.0';
+      els.timer.classList.remove('low');
+      els.gateInfo.textContent = `GATE 1 / ${GATE_COUNT}`;
+      els.gateHint.textContent = 'READY';
+    }
+    updateChaseHud();
+  }
+
+  /* ---------------- Car setup + run flow ---------------- */
+  function setCarTransform(dt = 1 / 60) {
+    car.root.position.set(C.x, 0, C.z);
+    car.root.rotation.y = C.heading;
+    // Front wheels steer with the same smooth value the physics uses.
+    C.steerVis = damp(C.steerVis, C.steer * 0.46, 12, dt);
+    for (let i = 0; i < car.wheels.length; i++) {
+      const w = car.wheels[i]!;
+      if (i < 2) w.pivot.rotation.y = C.steerVis;
+      w.spinner.rotation.x = C.wheelSpin;
+    }
+    if (mode !== 'title') {
+      const pitchTarget = clamp(C.accelPitch * 0.0025, -0.055, 0.055);
+      const rollTarget = clamp(-C.yawRate * C.speedF * 0.0045, -0.1, 0.1);
+      car.body.rotation.x = damp(car.body.rotation.x, pitchTarget, 7, dt);
+      car.body.rotation.z = damp(car.body.rotation.z, rollTarget, 6, dt);
+      car.body.position.y = damp(car.body.position.y, 0, 8, dt);
+    } else {
+      car.body.rotation.x = damp(car.body.rotation.x, 0, 5, dt);
+      car.body.rotation.z = damp(car.body.rotation.z, 0, 5, dt);
+      car.body.position.y = Math.sin(time * 22) * 0.0018;
+    }
+  }
+
+  function resetCar(x: number, z: number, heading = 0) {
+    C.x = x;
+    C.z = z;
+    C.heading = heading;
+    C.vx = 0;
+    C.vz = 0;
+    C.speedF = 0;
+    C.speedR = 0;
+    C.steer = 0;
+    C.steerVis = 0;
+    C.wheelSpin = 0;
+    C.nitro = 1;
+    C.boosting = false;
+    C.accelPitch = 0;
+    C.yawRate = 0;
+    C.scrape = 0;
+    C.gear = 1;
+    C.shiftT = GEAR_PUSH_TIME; // gear 1 starts with a push as soon as gas is pressed
+    shiftKick = 0;
+    car.body.rotation.set(0, 0, 0);
+    car.body.position.y = 0;
+    car.setBoost(false);
+    car.setBrake(false);
+    lastForward.set(-Math.sin(heading), -Math.cos(heading));
+    setCarTransform(1);
+  }
+
+  function chaseTargets() {
+    const speedAbs = Math.abs(C.speedF);
+    const s01 = clamp(speedAbs / 58, 0, 1);
+    const fx = -Math.sin(C.heading);
+    const fz = -Math.cos(C.heading);
+    const rx = -fz;
+    const rz = fx;
+    // Low, close chase camera: the coupe fills the lower centre of the frame
+    // with the wing and tail bar in view, the street rising behind it.
+    const back = 7.0 + s01 * 2.2;
+    const height = 2.5 + s01 * 0.42;
+    const lat = clamp(-C.speedR * 0.085, -0.95, 0.95);
+    camPos.set(C.x - fx * back + rx * lat, height, C.z - fz * back + rz * lat);
+    const lookAhead = 10 + s01 * 12;
+    camLook.set(C.x + fx * lookAhead, 0.95, C.z + fz * lookAhead);
+  }
+
+  function snapChase() {
+    chaseTargets();
+    camera.position.copy(camPos);
+    camera.lookAt(camLook);
+    camera.fov = isTouchUi && window.innerHeight > window.innerWidth ? 56 : 49;
+    camera.updateProjectionMatrix();
+  }
+
+  function startRun() {
+    audio.ensure();
+    city.resetGates(mulberry32(1), GATE_ROUTE);
+    city.setGatesVisible(true);
+    run = { timeLeft: 40, score: 0, gatesDone: 0, nextGate: 0, topSpeed: 0, dist: 0 };
+    chase = newChase();
+    police.clear();
+    audio.setSiren(0);
+    resetCar(SPAWN.x, SPAWN.z);
+    mode = 'playing';
+    lastRun = 'gate';
+    clearInputs();
+    els.fxPanel.classList.add('hidden');
+    syncUiForMode();
+    snapChase();
+    perfWarm = 0;
+    perfAccum = 0;
+    perfFrames = 0;
+    hudAcc = 1;
+    updateHud(0, true);
+    audio.chime('start');
+    showToast('<b>GO.</b> Hit the glowing rings: down Neon Ave, around the ring road, back to the avenue. Each gate adds +7 seconds.', 3000);
+  }
+
+  function enterChase() {
+    audio.ensure();
+    city.setGatesVisible(false);
+    run = { timeLeft: 0, score: 0, gatesDone: 0, nextGate: 0, topSpeed: 0, dist: 0 };
+    chase = newChase();
+    police.clear();
+    audio.setSiren(0);
+    trafficHitCd = {};
+    resetCar(SPAWN.x, SPAWN.z);
+    mode = 'chase';
+    lastRun = 'chase';
+    clearInputs();
+    els.fxPanel.classList.add('hidden');
+    syncUiForMode();
+    snapChase();
+    perfWarm = 0;
+    perfAccum = 0;
+    perfFrames = 0;
+    hudAcc = 1;
+    updateHud(0, true);
+    audio.chime('start');
+    showToast('<b>STAY CLEAN.</b> Speed, red lights and crashes bring police heat. Break line of sight to shake them off.', 3600);
+  }
+
+  function finishRun(cleared: boolean) {
+    if (mode !== 'playing') return;
+    mode = 'result';
+    lastRun = 'gate';
+    let bonus = 0;
+    if (cleared) {
+      bonus = Math.round(run.timeLeft * 20 + C.nitro * 100);
+      run.score += bonus;
+    }
+    const isBest = run.score > best;
+    if (isBest) {
+      best = run.score;
+      try {
+        localStorage.setItem('neonRainBest', String(best));
+      } catch {
+        // Private mode / disabled storage: best simply lasts for this session.
+      }
+    }
+    els.resultEyebrow.textContent = cleared ? 'RUN COMPLETE' : 'TIME UP';
+    els.resultTitle.textContent = cleared ? 'STREET CLEARED.' : 'TIME UP.';
+    els.resultNote.textContent = cleared
+      ? isBest
+        ? `New best. Time bonus + nitro bonus added ${fmt(bonus)} points.`
+        : `Time bonus + nitro bonus added ${fmt(bonus)} points. Run it again for a cleaner line.`
+      : isBest
+        ? 'New best, even without all twelve gates. The clock takes this round.'
+        : `You cleared ${run.gatesDone} of ${GATE_COUNT} gates. Each gate adds 7 seconds; nitro helps you beat the clock.`;
+    els.resL1.textContent = 'SCORE';
+    els.resL2.textContent = 'GATES';
+    els.resL3.textContent = 'TOP SPEED';
+    els.resL4.textContent = 'BEST';
+    els.resultScore.textContent = fmt(run.score);
+    els.resultGates.textContent = `${run.gatesDone} / ${GATE_COUNT}`;
+    els.resultTop.innerHTML = `${Math.round(run.topSpeed)} <small>KM/H</small>`;
+    els.resultBest.textContent = fmt(best);
+    clearInputs();
+    syncUiForMode();
+    audio.quietEngine();
+    audio.chime(cleared ? 'finish' : 'fail');
+  }
+
+  function finishChase() {
+    if (mode !== 'chase') return;
+    mode = 'result';
+    lastRun = 'chase';
+    const payout = Math.max(0, Math.round(chase.payout));
+    const isBest = payout > bestChase;
+    if (isBest) {
+      bestChase = payout;
+      try {
+        localStorage.setItem('neonRainChaseBest', String(bestChase));
+      } catch {
+        // Ignore storage failures.
+      }
+    }
+    els.resultEyebrow.textContent = 'BUSTED';
+    els.resultTitle.textContent = 'BUSTED.';
