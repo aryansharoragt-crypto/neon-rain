@@ -35,12 +35,13 @@ import { attachCarLights } from './carlights';
 import { createTraffic, type TrafficSystem } from './traffic';
 import { createPolice as createBasePolice, type PoliceSystem } from './police';
 import { createNeonPolice as createPolice } from './police2';
+import { createRace, type RaceFinishInfo, type RaceSetup, type RaceSystem } from './race';
 import { createRenderPipeline, setRainSpeed, type RenderPipeline } from './render';
 import { GameAudio } from './audio';
 import { MAX_VOL_LIGHTS } from './shaders';
 
-type Mode = 'title' | 'playing' | 'paused' | 'result' | 'free' | 'chase';
-type RunKind = 'gate' | 'free' | 'chase';
+type Mode = 'title' | 'playing' | 'paused' | 'result' | 'free' | 'chase' | 'race';
+type RunKind = 'gate' | 'free' | 'chase' | 'race';
 type TouchAct = 'left' | 'right' | 'gas' | 'brake' | 'hand' | 'nitro';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
