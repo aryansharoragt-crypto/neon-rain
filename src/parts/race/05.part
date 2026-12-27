@@ -1,0 +1,132 @@
+  function hitBot(x: number, z: number, r: number, vx: number, vz: number): RaceHit | null {
+    let best: RaceHit | null = null;
+    for (const b of bots) {
+      const ss = SHAPE_SPEC[RACE_BOTS[b.i]!.shape];
+      const hit = botCircleHit(b, ss.wid / 2 + 0.02, ss.len / 2 + 0.02, x, z, r, vx, vz);
+      if (hit && (!best || hit.pen > best.pen)) best = hit;
+    }
+    return best;
+  }
+
+  function bumpBot(index: number, nx: number, nz: number, closing: number): void {
+    const b = bots[index];
+    if (!b) return;
+    b.x -= nx * 0.14;
+    b.z -= nz * 0.14;
+    // A hard crash slows the bot for a moment; a light rub only scrubs a little speed.
+    if (closing > 7) {
+      b.slowT = Math.max(b.slowT, 0.45 + Math.min(0.55, (closing - 7) * 0.03));
+      b.speed *= 0.86;
+      b.avoid = 0;
+      b.avoidT = 0;
+    } else if (closing > 1.5) {
+      b.speed *= 0.96;
+    }
+  }
+
+  function hud(): RaceHudState {
+    const c = course;
+    const L = c ? c.len : 1;
+    let arrow = 0;
+    let hint = 'STRAIGHT';
+    if (c && lastP) {
+      const N = c.pts.length;
+      let ti: number;
+      if (phase === 'countdown') ti = Math.min(N - 1, 8);
+      else {
+        const i = Math.min(N - 1, Math.round(playerS / c.step));
+        ti = c.loop ? (i + 7) % N : Math.min(N - 1, i + 7);
+      }
+      const tp = c.pts[ti]!;
+      arrow = raceWrap(Math.atan2(-(tp.x - lastP.x), -(tp.z - lastP.z)) - lastP.heading);
+      if (Math.abs(arrow) > 0.18) hint = arrow > 0 ? 'TURN LEFT' : 'TURN RIGHT';
+    }
+    const count = phase === 'countdown' ? String(Math.max(1, Math.ceil(countdown))) : phase === 'racing' && goT > 0 ? 'GO!' : '';
+    const lapNow = c && c.loop ? Math.max(1, Math.min(c.laps, playerLap === 0 ? 1 : playerLap)) : 0;
+    return {
+      phase,
+      track: setup.track,
+      laps: c ? c.laps : 0,
+      lap: lapNow,
+      distKm: Math.max(0, Math.min(c ? c.finishS : L, playerS)) / 1000,
+      distLenKm: (c ? c.finishS : L) / 1000,
+      place,
+      total: bots.length + 1,
+      time: raceTime,
+      bestLap: playerBest,
+      arrow,
+      hint,
+      count,
+      go: count === 'GO!',
+    };
+  }
+
+  return {
+    start,
+    clear,
+    setVisible: (on: boolean) => {
+      kit.root.visible = on;
+    },
+    applyEnvMap: (env: THREE.Texture) => {
+      kit.detailMat.envMap = env;
+      kit.detailMat.needsUpdate = true;
+      for (const b of kit.bots) {
+        b.paintMat.envMap = env;
+        b.paintMat.needsUpdate = true;
+      }
+    },
+    holding: () => phase === 'countdown',
+    update,
+    hitBot,
+    bumpBot,
+    hud,
+    finishPlayerNow: () => {
+      if (course && phase === 'racing') finishPlayer();
+    },
+    route: () => (course ? course.pts.map((q) => ({ x: +q.x.toFixed(2), z: +q.z.toFixed(2) })) : []),
+    aim: (x: number, z: number, k = 5) => {
+      const c = course;
+      if (!c) return null;
+      const N = c.pts.length;
+      let bi = 0;
+      let bd = Infinity;
+      for (let i = 0; i < N; i++) {
+        const dx = x - c.pts[i]!.x;
+        const dz = z - c.pts[i]!.z;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < bd) {
+          bd = d2;
+          bi = i;
+        }
+      }
+      const ti = c.loop ? (bi + k) % N : Math.min(N - 1, bi + k);
+      const p = c.pts[ti]!;
+      return { x: p.x, z: p.z, idx: bi };
+    },
+    debug: () => ({
+      phase,
+      track: setup.track,
+      difficulty: setup.difficulty,
+      bots: bots.map((b) => ({
+        name: RACE_BOTS[b.i]!.name,
+        x: +b.x.toFixed(1),
+        z: +b.z.toFixed(1),
+        kmh: +(b.speed * 3.6).toFixed(0),
+        lap: b.lap,
+        s: +b.s.toFixed(1),
+        total: +botTotal(b, course!).toFixed(1),
+        finished: b.finished,
+        time: +b.finishTime.toFixed(2),
+        bestLap: +b.bestLap.toFixed(2),
+        slowT: +b.slowT.toFixed(2),
+      })),
+      player: { lap: playerLap, s: +playerS.toFixed(1), best: +playerBest.toFixed(2), total: +playerTotal().toFixed(1) },
+      place,
+      total: bots.length + 1,
+      time: +raceTime.toFixed(2),
+      len: course ? +course.len.toFixed(1) : 0,
+      countdown: +countdown.toFixed(2),
+      order: order.map((o) => `${o.isPlayer ? 'YOU' : o.name}:${isFinite(o.time) ? o.time.toFixed(2) : '-'}`),
+    }),
+  };
+}
