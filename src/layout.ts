@@ -237,12 +237,22 @@ export function roadDistance(x: number, z: number): number {
 /** Bounding box, road half width and corridor limit of the Alpine Pass district. */
 export const ALPINE = {
   x0: -2060,
-  x1: -600,
+  x1: -700, // east edge stays clear of the city (outer ring west is at x = -620)
   z0: -1580,
   z1: -20,
   half: 6.5,
   wall: 5.6,
 };
+
+/**
+ * True only inside the Alpine Pass district. The city ends at x = -633 (world rail);
+ * its chase camera reaches about x = -645 at most, so no city position or camera
+ * can enter this zone. Keeps the Alpine snow banks, the stage switch and the
+ * Alpine build trigger away from the city's west side.
+ */
+export function inAlpineZone(x: number, z: number): boolean {
+  return x < ALPINE.x1 + 20 && x > ALPINE.x0 - 80 && z < ALPINE.z1 + 70 && z > ALPINE.z0 - 80;
+}
 
 /** Control points of the Alpine Pass road, start run-in first, finish run-off last. */
 export const ALPINE_CTRL: [number, number][] = [
