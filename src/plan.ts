@@ -2,6 +2,7 @@
 // The city mesh, the neon signs and the car collision all read this same list,
 // so what you see is exactly what you hit.
 import { BLOCKS, HW, PLAZAS, SIDEWALK, hwHeading, hwX, type RoadKind } from './layout';
+import { districtZoneAt } from './districts';
 
 export type FacadeDir = 'N' | 'S' | 'E' | 'W'; // outward normal in the building's own frame: N = +Z, S = -Z, E = +X, W = -X
 
@@ -110,6 +111,8 @@ export const BUILDINGS: BuildingSpec[] = (() => {
 
   /* ---------------- City blocks ---------------- */
   for (const blk of BLOCKS) {
+    // Step 2: the old core keeps these buildings; the new districts build their own (districts.ts).
+    if (districtZoneAt((blk.x0 + blk.x1) / 2, (blk.z0 + blk.z1) / 2) !== 'downtown') continue;
     const spanX = blk.x1 - blk.x0;
     const spanZ = blk.z1 - blk.z0;
     let dN = Math.min(rowDepth(blk.n.kind), spanZ * 0.34);
