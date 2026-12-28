@@ -29,6 +29,7 @@ function buildRaceDom(): void {
     '<div class="race-cell"><span id="raceLapLabel">LAP</span><b id="raceLap">1 / 3</b></div>',
     '<div class="race-cell"><span>TIME</span><b id="raceTime">0:00.0</b></div>',
     '<div class="race-cell"><span id="raceBestLabel">BEST LAP</span><b id="raceBest">—</b></div>',
+    '<div class="race-cell race-net hidden" id="raceNet"><span>NET</span><b><i class="net-dot"></i><span id="raceNetTxt">—</span></b></div>',
     '<div class="race-arrow" aria-hidden="true"><i id="raceArrow"></i></div>',
   ].join('');
   hud?.appendChild(panel);
@@ -48,9 +49,14 @@ function buildRaceDom(): void {
   setup.setAttribute('aria-labelledby', 'raceSetupTitle');
   setup.innerHTML = [
     '<div class="modal-card race-card">',
-    '<p class="eyebrow">STREET RACE · AGAINST BOTS</p>',
+    '<p class="eyebrow">STREET RACE · AGAINST BOTS OR ONLINE</p>',
     '<h2 id="raceSetupTitle">RACE SETUP.</h2>',
     '<p>Pick a track, the number of bots and the difficulty. You start at the back of the grid. Beat them to the flag.</p>',
+    '<div class="race-opt-group"><span class="race-opt-label">RACE WITH</span>',
+    '<div class="race-opts" id="raceNetToggle">',
+    '<button class="race-opt small" type="button" data-net="solo"><b>SOLO</b></button>',
+    '<button class="race-opt small" type="button" data-net="online"><b>ONLINE</b></button>',
+    '</div></div>',
     '<div class="race-opt-group"><span class="race-opt-label">TRACK</span>',
     '<div class="race-opts race-opts-track" id="raceTrackOpts">',
     '<button class="race-opt" type="button" data-track="circuit"><b>RING CIRCUIT</b><small>3 laps · Neon Ave, ring road &amp; cross street</small></button>',
@@ -58,6 +64,7 @@ function buildRaceDom(): void {
     '</div></div>',
     '<div class="race-opt-row">',
     '<div class="race-opt-group"><span class="race-opt-label">BOTS</span><div class="race-opts" id="raceBotOpts">',
+    '<button class="race-opt small net-only" type="button" data-bots="auto">AUTO</button>',
     '<button class="race-opt small" type="button" data-bots="3">3</button>',
     '<button class="race-opt small" type="button" data-bots="4">4</button>',
     '<button class="race-opt small" type="button" data-bots="5">5</button>',
@@ -68,6 +75,33 @@ function buildRaceDom(): void {
     '<button class="race-opt small" type="button" data-diff="hard">HARD</button>',
     '</div></div>',
     '</div>',
+    '<div id="raceOnline" class="race-online hidden">',
+    '<div id="netEntry">',
+    '<div class="race-opt-group"><span class="race-opt-label">YOUR NAME</span>',
+    '<input id="netName" class="net-input" type="text" maxlength="10" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="RACER" aria-label="Your name"></div>',
+    '<div class="net-entry-row"><button id="netCreateBtn" class="cta net-big" type="button"><span>CREATE ROOM</span><b>→</b></button></div>',
+    '<div class="net-entry-row">',
+    '<input id="netCode" class="net-input net-code-in" type="text" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="CODE" aria-label="Room code">',
+    '<button id="netJoinBtn" class="cta ghost net-big" type="button">JOIN ROOM</button>',
+    '</div>',
+    '<p class="net-hint">Up to 6 racers. Create a room and share the 5-letter code. On join, type the code and your name. No sign in.</p>',
+    '<p id="netEntryMsg" class="net-msg" role="alert"></p>',
+    '</div>',
+    '<div id="netRoom" class="hidden">',
+    '<div class="net-room-top">',
+    '<div class="net-code-box"><span class="race-opt-label">ROOM CODE</span><b id="netRoomCode">-----</b></div>',
+    '<button id="netCopyBtn" class="cta ghost net-copy" type="button">COPY CODE</button>',
+    '</div>',
+    '<p id="netRoomStatus" class="net-status"><i class="net-dot"></i><span>CONNECTING</span></p>',
+    '<p id="netHostInfo" class="net-hostinfo"></p>',
+    '<ul id="netRoster" class="net-roster"></ul>',
+    '<p id="netRoomMsg" class="net-msg"></p>',
+    '<div class="modal-actions net-actions">',
+    '<button id="netStartBtn" class="cta" type="button"><span>START RACE</span><b>→</b></button>',
+    '<button id="netLeaveBtn" class="cta ghost" type="button">LEAVE ROOM</button>',
+    '</div>',
+    '</div>',
+    '</div>',
     '<div class="modal-actions">',
     '<button id="raceGoBtn" class="cta" type="button"><span>START RACE</span><b>→</b></button>',
     '<button id="raceBackBtn" class="cta ghost" type="button">BACK</button>',
@@ -75,6 +109,23 @@ function buildRaceDom(): void {
     '</div>',
   ].join('');
   document.getElementById('app')?.appendChild(setup);
+
+  // Message sheet for online races that end early (host left, link lost).
+  const notice = document.createElement('div');
+  notice.id = 'netNotice';
+  notice.className = 'overlay modal hidden';
+  notice.setAttribute('role', 'dialog');
+  notice.setAttribute('aria-modal', 'true');
+  notice.setAttribute('aria-labelledby', 'netNoticeTitle');
+  notice.innerHTML = [
+    '<div class="modal-card race-card net-card">',
+    '<p class="eyebrow">ONLINE RACE</p>',
+    '<h2 id="netNoticeTitle">ROOM CLOSED.</h2>',
+    '<p id="netNoticeText"></p>',
+    '<div class="modal-actions"><button id="netNoticeBtn" class="cta" type="button"><span>OK</span><b>→</b></button></div>',
+    '</div>',
+  ].join('');
+  document.getElementById('app')?.appendChild(notice);
 }
 
 buildRaceDom();
