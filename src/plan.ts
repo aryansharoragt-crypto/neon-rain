@@ -1,7 +1,7 @@
 // Building plan: every block, tower and highway frontage is placed here once.
 // The city mesh, the neon signs and the car collision all read this same list,
 // so what you see is exactly what you hit.
-import { BLOCKS, HW, SIDEWALK, hwHeading, hwX, type RoadKind } from './layout';
+import { BLOCKS, HW, PLAZAS, SIDEWALK, hwHeading, hwX, type RoadKind } from './layout';
 
 export type FacadeDir = 'N' | 'S' | 'E' | 'W'; // outward normal in the building's own frame: N = +Z, S = -Z, E = +X, W = -X
 
@@ -66,6 +66,16 @@ export const BUILDINGS: BuildingSpec[] = (() => {
   const styleFor = (): number => (rng() < 0.56 ? 0 : rng() < 0.86 ? 1 : 2);
 
   const pushBuilding = (cx: number, cz: number, sx: number, sz: number, h: number, yaw = 0, facade?: Facade) => {
+    // Keep the open plazas clear: no tower footprint may cover a plaza square.
+    for (const p of PLAZAS) {
+      const c = Math.cos(yaw);
+      const s = Math.sin(yaw);
+      const dx = p.x - cx;
+      const dz = p.z - cz;
+      const lx = Math.abs(dx * c - dz * s);
+      const lz = Math.abs(dx * s + dz * c);
+      if (lx < p.half + sx / 2 && lz < p.half + sz / 2) return out[out.length - 1]!;
+    }
     const kind = facade?.road ?? 'cross';
     out.push({
       cx,
