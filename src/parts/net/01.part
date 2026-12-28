@@ -1,0 +1,138 @@
+function netEmitStatus(status: NetStatus, error = ''): void {
+  Net.status = status;
+  if (error) Net.error = error;
+  try {
+    Net.handlers?.onStatus(status, error || undefined);
+  } catch (e) {
+    console.error(e);
+  }
+}
+
+function netClearTimer(): void {
+  if (Net.timer) {
+    clearTimeout(Net.timer);
+    Net.timer = 0;
+  }
+}
+
+function netSendRaw(topic: string, event: string, payload: unknown): void {
+  const ws = Net.ws;
+  if (!ws || ws.readyState !== 1) return;
+  try {
+    ws.send(JSON.stringify({ topic, event, payload, ref: String(++Net.ref) }));
+  } catch {
+    // The close handler reports a dead socket.
+  }
+}
+
+/** Send one wire message to everyone in the room. */
+export function netSend(payload: NetWire): boolean {
+  if (!Net.ws || !Net.joined) return false;
+  if (!payload.from) payload.from = Net.peerId;
+  netSendRaw(Net.topic, 'broadcast', { type: 'broadcast', event: NET_EVENT, payload });
+  return true;
+}
+
+/** Close the channel and forget the room. Sends nothing. */
+export function netClose(): void {
+  netClearTimer();
+  Net.intentional = true;
+  const ws = Net.ws;
+  Net.ws = null;
+  if (ws) {
+    try {
+      if (ws.readyState === 1) ws.send(JSON.stringify({ topic: Net.topic, event: 'phx_leave', payload: {}, ref: String(++Net.ref) }));
+      ws.close();
+    } catch {
+      // Already closed.
+    }
+  }
+  Net.role = null;
+  Net.code = '';
+  Net.peerId = '';
+  Net.name = '';
+  Net.status = 'idle';
+  Net.error = '';
+  Net.joined = false;
+  Net.pingMs = null;
+  Net.lastPong = 0;
+  Net.peers = [];
+  Net.pres = {};
+  Net.topic = '';
+  Net.pingAcc = 0;
+  Net.hbAcc = 0;
+  Net.pongAge = 0;
+  Net.intentional = false;
+}
+
+function netFail(message: string): void {
+  netClose();
+  netEmitStatus('error', message);
+}
+
+/**
+ * Open a room channel. Host: no code needed (one is generated).
+ * Guest: join the room with the given code. Returns the room code, or null.
+ */
+export function netOpen(role: NetRole, name: string, code?: string): string | null {
+  netClose();
+  const cleanName = String(name || '').trim().slice(0, 10) || 'RACER';
+  const cleaned = netCleanCode(code || '');
+  const roomCode = role === 'host' ? netNewCode() : netValidCode(cleaned) ? cleaned : '';
+  if (!roomCode) return null;
+  Net.role = role;
+  Net.name = cleanName;
+  Net.peerId = netNewPeerId();
+  Net.code = roomCode;
+  Net.topic = 'realtime:room:' + roomCode;
+  Net.status = 'connecting';
+  Net.joined = false;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    netFail('No internet connection. Connect to the internet and try again.');
+    return roomCode;
+  }
+  let ws: WebSocket;
+  try {
+    ws = new WebSocket(NET_URL);
+  } catch {
+    netFail('Could not open the online connection. Check your internet connection and try again.');
+    return roomCode;
+  }
+  Net.ws = ws;
+  ws.onopen = () => {
+    if (Net.ws !== ws) return;
+    Net.joinRef = String(Net.ref + 1); // netSendRaw increments Net.ref for this frame
+    netSendRaw(Net.topic, 'phx_join', {
+      config: { broadcast: { self: false, ack: true }, presence: { key: Net.peerId }, private: false },
+      access_token: NET_KEY,
+    });
+  };
+  ws.onmessage = (ev) => {
+    if (Net.ws !== ws) return;
+    let frame: { topic?: string; event?: string; payload?: Record<string, unknown>; ref?: string };
+    try {
+      frame = JSON.parse(String(ev.data));
+    } catch {
+      return;
+    }
+    netOnFrame(frame);
+  };
+  ws.onclose = () => {
+    if (Net.ws !== ws) return;
+    Net.ws = null;
+    if (Net.intentional) return;
+    if (Net.joined) {
+      netClose();
+      netEmitStatus('closed', 'Connection lost.');
+    } else {
+      netFail('Could not connect to the online service. Check your internet connection and try again.');
+    }
+  };
+  ws.onerror = () => {
+    // The close handler that follows reports the failure.
+  };
+  Net.timer = window.setTimeout(() => {
+    if (Net.ws === ws && !Net.joined) netFail('Connection timed out. Check your internet connection and try again.');
+  }, 9000);
+  return roomCode;
+}

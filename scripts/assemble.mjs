@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const targets = { main: 'ts', shaders: 'ts', city: 'ts', style: 'css', traffic: 'ts', police: 'ts', race: 'ts' };
+const targets = { main: 'ts', shaders: 'ts', city: 'ts', style: 'css', traffic: 'ts', police: 'ts', race: 'ts', net: 'ts' };
 
 for (const [name, ext] of Object.entries(targets)) {
   const dir = join(root, 'src', 'parts', name);

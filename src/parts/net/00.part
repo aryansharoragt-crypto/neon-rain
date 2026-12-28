@@ -1,0 +1,83 @@
+/* ------------------------------------------------------------------ */
+/* Online transport for RACE mode: Supabase Realtime broadcast +      */
+/* presence on channel room:<CODE>, with the public publishable key.  */
+/* Same approach and the same Supabase project as isoSoccer. No login, */
+/* no tables and no secrets. The connection opens only when a player   */
+/* creates or joins a room, so offline modes make zero network calls.  */
+/* ------------------------------------------------------------------ */
+
+export const NET_URL =
+  'wss://gikcrsaodswpveshplzc.supabase.co/realtime/v1/websocket?apikey=sb_publishable_pFotlCHDo_2jgwH97QfNqQ_4NrwZHsi&vsn=1.0.0';
+export const NET_KEY = 'sb_publishable_pFotlCHDo_2jgwH97QfNqQ_4NrwZHsi';
+export const NET_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0, O, 1, I
+export const NET_EVENT = 'nr-msg';
+
+export type NetRole = 'host' | 'guest';
+export type NetStatus = 'idle' | 'connecting' | 'joined' | 'error' | 'closed';
+
+export interface NetPeer {
+  id: string;
+  role: NetRole;
+  name: string;
+}
+
+export interface NetWire {
+  t?: string;
+  from?: string;
+  [key: string]: unknown;
+}
+
+export interface NetHandlers {
+  onMessage(payload: NetWire): void;
+  onPeers(peers: NetPeer[]): void;
+  onStatus(status: NetStatus, error?: string): void;
+}
+
+interface PresenceKey {
+  metas?: Record<string, unknown>[];
+}
+
+export const Net = {
+  role: null as NetRole | null,
+  code: '',
+  peerId: '',
+  name: '',
+  status: 'idle' as NetStatus,
+  error: '',
+  joined: false,
+  intentional: false,
+  pingMs: null as number | null,
+  lastPong: 0,
+  peers: [] as NetPeer[],
+  handlers: null as NetHandlers | null,
+  ws: null as WebSocket | null,
+  ref: 0,
+  joinRef: '',
+  pres: {} as Record<string, PresenceKey>,
+  topic: '',
+  pingAcc: 0,
+  hbAcc: 0,
+  pongAge: 0,
+  timer: 0,
+};
+
+export function netNewCode(): string {
+  let out = '';
+  for (let i = 0; i < 5; i++) out += NET_ALPHABET[Math.floor(Math.random() * NET_ALPHABET.length)];
+  return out;
+}
+
+/** Uppercase letters and digits only, at most 5 characters. */
+export function netCleanCode(raw: string): string {
+  return String(raw ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
+}
+
+export function netValidCode(code: string): boolean {
+  if (typeof code !== 'string' || code.length !== 5) return false;
+  for (let i = 0; i < 5; i++) if (NET_ALPHABET.indexOf(code[i]!) < 0) return false;
+  return true;
+}
+
+export function netNewPeerId(): string {
+  return 'p' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+}
