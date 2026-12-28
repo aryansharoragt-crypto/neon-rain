@@ -1,4 +1,8 @@
         (vol.uniforms.uCamPos!.value as THREE.Vector3).copy(cam.position);
+        // The volumetric pass must read the depth of the buffer the scene pass drew into this
+        // frame. The composer swaps its two buffers, so renderTarget2 is not always that one;
+        // sampling the wrong one is a WebGL feedback loop and the whole view goes black.
+        vol.uniforms.tDepth!.value = composer.readBuffer.depthTexture;
         // No radial speed blur in the Alpine daylight stage.
         grade.uniforms.uSpeed!.value = alpineDay ? 0 : speed01;
         composer.render(dt);

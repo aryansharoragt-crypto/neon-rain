@@ -11,15 +11,36 @@
   let lastH = size.y;
   let lastDpr = dpr0;
   let alpineDay = false;
+  const sizeTmp = new THREE.Vector2();
+  // What the composer was last sized to (EffectComposer keeps its own copy privately).
+  let compW = size.x;
+  let compH = size.y;
+  let compDpr = dpr0;
+  // The composer calls setSize on every pass with the raw canvas size, but the bloom targets
+  // use bloomRes and are sized once below. Skip the composer's call and resize only on change.
+  const bloomSetSize = bloom.setSize.bind(bloom);
+  bloom.setSize = (): void => {};
+  let bloomW = 0;
+  let bloomH = 0;
   const applyQualitySizes = () => {
     vol.enabled = qState.vol && !alpineDay;
     bloom.enabled = qState.bloomOn && !alpineDay;
-    bloom.setSize(Math.max(2, Math.round(lastW * lastDpr * qState.bloomRes)), Math.max(2, Math.round(lastH * lastDpr * qState.bloomRes)));
+    const bw = Math.max(2, Math.round(lastW * lastDpr * qState.bloomRes));
+    const bh = Math.max(2, Math.round(lastH * lastDpr * qState.bloomRes));
+    if (bw !== bloomW || bh !== bloomH) {
+      bloomW = bw;
+      bloomH = bh;
+      bloomSetSize(bw, bh);
+    }
     mirror.resize(lastW * lastDpr, lastH * lastDpr, qState.mirror);
     rain.geometry.setDrawRange(0, Math.max(2, Math.round(rainTotal * qState.rain)) * 2);
   };
 
   let roadMat: THREE.ShaderMaterial | null = null;
+  // Bound to the road material while the mirror pass draws, so the road never samples the
+  // render target it is drawn into (a WebGL feedback loop).
+  const mirrorBlank = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
+  mirrorBlank.needsUpdate = true;
   let speed01 = 0;
   // Night city post values, restored exactly when the player leaves the Alpine Pass.
   const NIGHT_EXPOSURE = 0.83;
@@ -68,10 +89,22 @@
       w = Math.max(1, Math.floor(w));
       h = Math.max(1, Math.floor(h));
       dpr = Math.max(0.25, dpr);
+      const changed = w !== lastW || h !== lastH || dpr !== lastDpr;
       lastW = w;
       lastH = h;
       lastDpr = dpr;
-      renderer.setPixelRatio(dpr);
-      renderer.setSize(w, h, false);
-      composer.setPixelRatio(dpr);
-      composer.setSize(w, h);
+      // Resize the canvas, composer and targets only when the pixel size really changed,
+      // and each one exactly once (new GPU textures cost a hitch on a quality switch).
+      if (changed) {
+        if (dpr !== renderer.getPixelRatio()) renderer.setPixelRatio(dpr);
+        renderer.getSize(sizeTmp);
+        if (sizeTmp.x !== w || sizeTmp.y !== h) renderer.setSize(w, h, false);
+        if (compDpr !== dpr) {
+          composer.setPixelRatio(dpr);
+          compDpr = dpr;
+        }
+        if (compW !== w || compH !== h) {
+          composer.setSize(w, h);
+          compW = w;
+          compH = h;
+        }

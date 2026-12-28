@@ -1,11 +1,27 @@
-      (grade.uniforms.uResolution!.value as THREE.Vector2).set(w * dpr, h * dpr);
-      // The depth texture stays attached to renderTarget2 and is resized with it.
-      vol.uniforms.tDepth!.value = composer.renderTarget2.depthTexture;
+        (grade.uniforms.uResolution!.value as THREE.Vector2).set(w * dpr, h * dpr);
+        // The depth texture stays attached to renderTarget2 and is resized with it.
+        vol.uniforms.tDepth!.value = composer.renderTarget2.depthTexture;
+      }
       applyQualitySizes();
     },
     setQuality(q: QualityPreset) {
       qState = q;
-      applyQualitySizes();
+      // Pass on/off and rain share change at once. Target sizes are applied by the setSize()
+      // call that follows a quality change, so no target is resized twice per switch.
+      vol.enabled = qState.vol && !alpineDay;
+      bloom.enabled = qState.bloomOn && !alpineDay;
+      rain.geometry.setDrawRange(0, Math.max(2, Math.round(rainTotal * qState.rain)) * 2);
+    },
+    warmPost() {
+      // One frame with every post pass on, behind the loading screen: the bloom and volumetric
+      // shaders are compiled now, not on the first AUTO climb or quality pick.
+      const volOn = vol.enabled;
+      const bloomOn = bloom.enabled;
+      vol.enabled = true;
+      bloom.enabled = true;
+      composer.render(0);
+      vol.enabled = volOn;
+      bloom.enabled = bloomOn;
     },
     setRoadMaterial(mat: THREE.ShaderMaterial) {
       roadMat = mat;
@@ -38,15 +54,20 @@
       if (pipeline.cinematic && !alpineDay && qState.mirrorOn) {
         // Mirror pass sees only near tiles (the city swaps tile visibility around it).
         pipeline.beforeMirror?.();
+        if (roadMat) {
+          (roadMat.uniforms.uCamPos!.value as THREE.Vector3).copy(cam.position);
+          (roadMat.uniforms.uCarPos!.value as THREE.Vector3).copy(carPos);
+          (roadMat.uniforms.uCarForward!.value as THREE.Vector2).copy(carForward);
+          roadMat.uniforms.uTime!.value = time;
+          // The road samples the mirror target; inside the mirror pass that target is the
+          // framebuffer itself. Bind a blank texture for the mirrored draw (no feedback loop).
+          roadMat.uniforms.tReflect!.value = mirrorBlank;
+        }
         mirror.render(renderer, scene, cam);
         pipeline.afterMirror?.();
         if (roadMat) {
           roadMat.uniforms.tReflect!.value = mirror.rt.texture;
           (roadMat.uniforms.uTexMatrix!.value as THREE.Matrix4).copy(mirror.texMatrix);
-          (roadMat.uniforms.uCamPos!.value as THREE.Vector3).copy(cam.position);
-          (roadMat.uniforms.uCarPos!.value as THREE.Vector3).copy(carPos);
-          (roadMat.uniforms.uCarForward!.value as THREE.Vector2).copy(carForward);
-          roadMat.uniforms.uTime!.value = time;
         }
       }
     },
