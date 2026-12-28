@@ -29,8 +29,14 @@ const RACE_HUMANS: { hex: number; css: string; shape: CarShape }[] = [
   { hex: 0x4fd6b8, css: '#7ff0d8', shape: 'hatch' },
 ];
 
-const RACE_MAX_CHEV = 96;
+const RACE_MAX_CHEV = 176;
+const RACE_MAX_CHEV_ALT = 52;
 const RACE_MAX_GATES = 12;
+const RACE_MAX_TUNNEL = 72;
+const RACE_MAX_TUNNEL_NEON = 56;
+const RACE_MAX_RAMP = 3;
+const RACE_MAX_RING = 3;
+const RACE_MAX_CORE = 2;
 
 function raceCanvasTex(w: number, h: number, draw: (c: CanvasRenderingContext2D, w: number, h: number) => void): THREE.CanvasTexture {
   const cv = document.createElement('canvas');
@@ -44,24 +50,71 @@ function raceCanvasTex(w: number, h: number, draw: (c: CanvasRenderingContext2D,
   return t;
 }
 
-function raceChevronTex(): THREE.CanvasTexture {
+/** Route chevrons: bright cyan on the racing line, green on a shortcut. */
+function raceChevronTex(alt = false): THREE.CanvasTexture {
   return raceCanvasTex(128, 128, (c) => {
     c.clearRect(0, 0, 128, 128);
     c.lineJoin = 'round';
     c.lineCap = 'round';
-    c.shadowColor = '#5fdcff';
-    c.shadowBlur = 10;
+    c.shadowColor = alt ? '#5aff9a' : '#7fe8ff';
+    c.shadowBlur = 16;
     for (let k = 0; k < 3; k++) {
-      const y = 18 + k * 30;
-      c.strokeStyle = k === 0 ? '#eaffff' : '#8ceaff';
-      c.lineWidth = 12;
+      const y = 14 + k * 32;
+      c.strokeStyle = k === 0 ? '#ffffff' : alt ? '#b6ffd2' : '#c8f6ff';
+      c.lineWidth = 14;
       c.beginPath();
-      c.moveTo(20, y + 26);
+      c.moveTo(16, y + 28);
       c.lineTo(64, y);
-      c.lineTo(108, y + 26);
+      c.lineTo(112, y + 28);
       c.stroke();
     }
   });
+}
+
+/** Ramp deck: bright hazard stripes that read as a jump from far away. */
+function raceRampTex(): THREE.CanvasTexture {
+  return raceCanvasTex(128, 128, (c) => {
+    c.fillStyle = '#121a2c';
+    c.fillRect(0, 0, 128, 128);
+    c.fillStyle = '#ffb21e';
+    for (let x = -128; x < 256; x += 36) {
+      c.beginPath();
+      c.moveTo(x, 128);
+      c.lineTo(x + 22, 128);
+      c.lineTo(x + 22 + 58, 0);
+      c.lineTo(x + 58, 0);
+      c.closePath();
+      c.fill();
+    }
+    c.fillStyle = '#eaffff';
+    c.fillRect(0, 0, 128, 9);
+    c.fillRect(0, 119, 128, 9);
+  });
+}
+
+/** Countdown board over the start line: big text on a dark glass-like plate. */
+function raceDrawBoard(kit: { boardCtx: CanvasRenderingContext2D; boardTex: THREE.CanvasTexture }, text: string, sub: string, hot = false): void {
+  const c = kit.boardCtx;
+  const W = 512;
+  const H = 160;
+  c.clearRect(0, 0, W, H);
+  c.fillStyle = 'rgba(6, 10, 22, 0.9)';
+  c.fillRect(0, 0, W, H);
+  c.strokeStyle = hot ? '#8dffb0' : '#6fe6ff';
+  c.lineWidth = 6;
+  c.strokeRect(4, 4, W - 8, H - 8);
+  c.fillStyle = '#93a2ba';
+  c.font = '800 22px Arial, Helvetica, sans-serif';
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  c.fillText(sub, W / 2, 30);
+  c.fillStyle = hot ? '#8dffb0' : '#ffffff';
+  c.shadowColor = hot ? '#4dff8c' : '#6fe6ff';
+  c.shadowBlur = 18;
+  c.font = '900 88px Arial, Helvetica, sans-serif';
+  c.fillText(text, W / 2, 92);
+  c.shadowBlur = 0;
+  kit.boardTex.needsUpdate = true;
 }
 
 function raceCheckerTex(): THREE.CanvasTexture {
@@ -183,10 +236,21 @@ interface RaceKit {
   root: THREE.Group;
   chev: THREE.InstancedMesh;
   chevMat: THREE.MeshBasicMaterial;
+  chevAlt: THREE.InstancedMesh;
+  chevAltMat: THREE.MeshBasicMaterial;
   gates: THREE.InstancedMesh;
   gateMat: THREE.MeshBasicMaterial;
   startGrp: THREE.Group;
   finishGrp: THREE.Group;
+  tunnel: THREE.InstancedMesh;
+  tunnelNeon: THREE.InstancedMesh;
+  ramps: THREE.InstancedMesh;
+  rings: THREE.Mesh[];
+  cores: THREE.Mesh[];
+  board: THREE.Mesh;
+  boardCtx: CanvasRenderingContext2D;
+  boardTex: THREE.CanvasTexture;
+  boardSub: string;
   bots: BotVisual[];
   humans: HumanVisual[];
   detailMat: THREE.MeshStandardMaterial;
