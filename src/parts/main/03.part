@@ -264,6 +264,7 @@
       updateRaceHud();
       if (fin) finishRace(fin);
     }
+    onlineTick(dt);
     if (tiltPanelOpen) updateTiltDot();
     governor(dt);
   }

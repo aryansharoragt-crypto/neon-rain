@@ -56,6 +56,7 @@
           const fin = race.update(dt, time, { x: C.x, z: C.z, heading: C.heading, speed: C.speedF });
           if (fin) finishRace(fin);
         }
+        onlineTick(dt);
       }
       setCarTransform(dt);
       updateHud(0, true);
@@ -85,6 +86,11 @@
         race.finishPlayerNow();
         return mode;
       },
+      snapshot: () => race.snapshot(),
+      applySnapshot: (s: unknown) => race.applySnapshot(s as RaceSnapshot),
+      applyResult: (i: RaceFinishInfo) => race.applyResult(i),
+      isMirror: () => race.isMirror(),
+      youPose: () => race.youPose(),
       clear: () => race.clear(),
       aim: (x: number, z: number, k?: number) => race.aim(x, z, k),
       route: () => race.route(),
@@ -117,6 +123,37 @@
           if (roadDistance(p.x, p.z) > 0.3) offRoad++;
         }
         return { min: +worst.toFixed(2), at, offRoad };
+      },
+    },
+    net: {
+      state: () => netDebug(),
+      create: (name: string) => {
+        setNetInputs(name);
+        netDoCreate();
+        return netDebug();
+      },
+      join: (code: string, name: string) => {
+        setNetInputs(name, code);
+        netDoJoin();
+        return netDebug();
+      },
+      start: () => {
+        roomStartRace();
+        return netDebug();
+      },
+      leave: () => {
+        netLeaveIfActive();
+        return netDebug();
+      },
+      playAgain: () => {
+        onlinePlayAgain();
+        return netDebug();
+      },
+      send: (m: NetWire) => netSend(m),
+      code: () => Net.code,
+      hostLeft: (reason?: string) => {
+        netHostLeft(reason || 'The host left the race.');
+        return netDebug();
       },
     },
     pose: (x: number, z: number, heading = 0) => {
