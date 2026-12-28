@@ -51,10 +51,10 @@ export function buildClutter(tex: GameTextures, rng: () => number, dummy: THREE.
   };
 
   /* ---------------- Solid street items: one shared material, four shapes ---------------- */
-  makeInst(new RoundedBoxGeometry(1, 1, 1, 1, 0.07), plan.boxes, 'clutter-boxes', stdMat);
-  makeInst(new THREE.CylinderGeometry(0.5, 0.5, 1, 12), plan.cyls, 'clutter-barrels', stdMat);
-  makeInst(new THREE.ConeGeometry(0.5, 1, 10), plan.cones, 'clutter-cones', stdMat);
-  makeInst(new THREE.SphereGeometry(0.5, 8, 6), plan.balls, 'clutter-bags', stdMat);
+  makeInst(new THREE.BoxGeometry(1, 1, 1), plan.boxes, 'clutter-boxes', stdMat);
+  makeInst(new THREE.CylinderGeometry(0.5, 0.5, 1, 6), plan.cyls, 'clutter-barrels', stdMat);
+  makeInst(new THREE.ConeGeometry(0.5, 1, 6), plan.cones, 'clutter-cones', stdMat);
+  makeInst(new THREE.SphereGeometry(0.5, 6, 4), plan.balls, 'clutter-bags', stdMat);
 
   /* ---------------- Crashed cars: real car meshes, tilted, one shared pair of materials ---------------- */
   {
@@ -70,7 +70,6 @@ export function buildClutter(tex: GameTextures, rng: () => number, dummy: THREE.
       mesh.position.set(c.x, 0.07, c.z);
       mesh.rotation.set(0.02, c.yaw + (i % 2 === 0 ? 0.14 : -0.1), i % 2 === 0 ? 0.05 : -0.04);
       mesh.name = 'clutter-crashed-car';
-      mesh.layers.enable(REFLECT_LAYER);
       root.add(mesh);
     });
   }
