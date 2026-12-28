@@ -5,6 +5,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { CAMERA_FAR, REFLECT_LAYER } from './config';
 import type { GameTextures } from './textures';
+import type { QualityPreset } from './quality';
 import { ColorGradeShader, createRain, MAX_VOL_LIGHTS, VolumetricShader } from './shaders';
 
 class MirrorPass {
@@ -31,9 +32,10 @@ class MirrorPass {
     this.virtualCam.layers.set(REFLECT_LAYER);
   }
 
-  resize(width: number, height: number) {
-    const w = Math.max(256, Math.min(640, Math.floor(width * 0.48)));
-    const h = Math.max(144, Math.min(360, Math.floor(w * (height / Math.max(1, width)))));
+  resize(width: number, height: number, scale = 1) {
+    const baseW = Math.max(256, Math.min(640, Math.floor(width * 0.48)));
+    const w = Math.max(160, Math.floor(baseW * scale));
+    const h = Math.max(90, Math.floor(w * (height / Math.max(1, width))));
     this.rt.setSize(w, h);
   }
 
@@ -82,6 +84,8 @@ export interface RenderPipeline {
   /** Swap the post look between the night city and the daylight Alpine Pass (no-op as a state change; cheap to call every frame). */
   setAlpineDay(on: boolean): void;
   setSize(w: number, h: number, dpr: number): void;
+  /** Applies a quality preset (volumetric pass, bloom scale, mirror scale, rain share). */
+  setQuality(q: QualityPreset): void;
   setRoadMaterial(mat: THREE.ShaderMaterial): void;
   captureEnvironment(scene: THREE.Scene, carRoot: THREE.Object3D): THREE.WebGLCubeRenderTarget;
   /** Mirrors the camera, renders the reflection target, and updates road uniforms. */
@@ -145,6 +149,18 @@ export function createRenderPipeline(
   const rain = createRain(mobileRain, new THREE.Vector2(24, 32), 22);
   rain.layers.set(0);
   scene.add(rain);
+  const rainTotal = mobileRain;
+  // Current quality preset. HIGH is the default look of the pass.
+  let qState: QualityPreset = { renderScale: 1, maxDpr: 1.5, vol: true, bloomRes: 1, mirror: 1, rain: 1 };
+  let lastW = size.x;
+  let lastH = size.y;
+  let lastDpr = dpr0;
+  const applyQualitySizes = () => {
+    vol.enabled = qState.vol;
+    bloom.setSize(Math.max(2, Math.round(lastW * lastDpr * qState.bloomRes)), Math.max(2, Math.round(lastH * lastDpr * qState.bloomRes)));
+    mirror.resize(lastW * lastDpr, lastH * lastDpr, qState.mirror);
+    rain.geometry.setDrawRange(0, Math.max(2, Math.round(rainTotal * qState.rain)) * 2);
+  };
 
   let roadMat: THREE.ShaderMaterial | null = null;
   let speed01 = 0;
@@ -185,15 +201,21 @@ export function createRenderPipeline(
       rain.visible = on ? false : pipeline.cinematic;
     },
     setSize(w: number, h: number, dpr: number) {
+      lastW = w;
+      lastH = h;
+      lastDpr = dpr;
       renderer.setPixelRatio(dpr);
       renderer.setSize(w, h, false);
       composer.setPixelRatio(dpr);
       composer.setSize(w, h);
-      mirror.resize(w * dpr, h * dpr);
       (grade.uniforms.uResolution!.value as THREE.Vector2).set(w * dpr, h * dpr);
-      bloom.setSize(w * dpr, h * dpr);
       // The depth texture stays attached to renderTarget2 and is resized with it.
       vol.uniforms.tDepth!.value = composer.renderTarget2.depthTexture;
+      applyQualitySizes();
+    },
+    setQuality(q: QualityPreset) {
+      qState = q;
+      applyQualitySizes();
     },
     setRoadMaterial(mat: THREE.ShaderMaterial) {
       roadMat = mat;
@@ -222,7 +244,8 @@ export function createRenderPipeline(
       speed01 = speed;
       cam.updateMatrixWorld();
       cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
-      if (pipeline.cinematic) {
+      // Alpine Pass has no planar road, so the mirror pass is skipped there.
+      if (pipeline.cinematic && !alpineDay) {
         mirror.render(renderer, scene, cam);
         if (roadMat) {
           roadMat.uniforms.tReflect!.value = mirror.rt.texture;
