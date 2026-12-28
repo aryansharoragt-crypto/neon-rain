@@ -1,0 +1,57 @@
+    // West rock cliff wall (left side of the valley, beyond the tunnel road).
+    for (let i = 0; i < 12; i++) {
+      const z = -160 - i * 100;
+      addMountain(-1800 + (rnd() - 0.5) * 36, z + (rnd() - 0.5) * 20, 62 + rnd() * 28, 80 + rnd() * 52, 0.68, 0, ROCK);
+    }
+    // Inner massif inside the loop (between the outbound leg and the return leg).
+    const inner: [number, number, number, number][] = [
+      [-1505, -692, 80, 98], [-1405, -676, 92, 118], [-1303, -666, 88, 110], [-1203, -656, 78, 94], [-1103, -642, 68, 82],
+    ];
+    for (const m of inner) addMountain(m[0], m[1], m[2], m[3], 0.4, 0, ROCK);
+    // Big peaks on the east side, beyond the return leg and the start straight.
+    const east: [number, number, number, number][] = [
+      [-792, -352, 106, 148], [-776, -520, 112, 172], [-790, -700, 118, 186], [-800, -880, 116, 180], [-786, -1062, 108, 162], [-768, -1240, 112, 170],
+    ];
+    for (const e of east) addMountain(e[0], e[1], e[2], e[3], 0.38, 0, ROCK);
+    // Backdrop behind the hairpin (south-west and south).
+    const south: [number, number, number, number][] = [
+      [-1730, -1300, 150, 205], [-1510, -1330, 175, 250], [-1284, -1348, 185, 265], [-1070, -1300, 160, 215], [-1900, -1130, 150, 200],
+    ];
+    for (const p of south) addMountain(p[0], p[1], p[2], p[3], 0.4, 0, ROCK_WARM);
+    // Far peaks: a ring of pale blue silhouettes, fading with distance.
+    for (let i = 0; i < 18; i++) {
+      const a = (i / 18) * Math.PI * 2 + 0.17;
+      const rad = 1160 + rnd() * 280;
+      const px = -1350 + Math.cos(a) * rad;
+      const pz = -720 + Math.sin(a) * rad;
+      const fade = 0.45 + rnd() * 0.35;
+      addMountain(px, pz, 180 + rnd() * 110, 250 + rnd() * 150, 0.34, fade, ROCK, -6, a);
+    }
+    const peaks = new THREE.Mesh(bufGeo(buf), FMAT);
+    peaks.name = 'alpine-peaks';
+    peaks.frustumCulled = false;
+    group.add(peaks);
+  }
+
+  /* ---------- Road ribbon: grey asphalt, snow dust, dark tyre tracks ---------- */
+  const roadTex = canvasTex(256, 512, (ctx, w, h) => {
+    // Asphalt base with light aggregate noise.
+    ctx.fillStyle = '#8e959e';
+    ctx.fillRect(0, 0, w, h);
+    for (let i = 0; i < 2600; i++) {
+      const x = rnd() * w;
+      const y = rnd() * h;
+      const v = rnd();
+      ctx.fillStyle = v > 0.55 ? 'rgba(190,196,204,0.22)' : v > 0.25 ? 'rgba(92,99,110,0.24)' : 'rgba(60,66,76,0.22)';
+      ctx.fillRect(x, y, 1 + (rnd() > 0.7 ? 1 : 0), 1 + (rnd() > 0.7 ? 1 : 0));
+    }
+    // Pale worn wheel bands.
+    for (const cx of [w * 0.5 - w * 0.3, w * 0.5 + w * 0.3]) {
+      const gr = ctx.createLinearGradient(cx - 26, 0, cx + 26, 0);
+      gr.addColorStop(0, 'rgba(170,176,186,0)');
+      gr.addColorStop(0.5, 'rgba(170,176,186,0.22)');
+      gr.addColorStop(1, 'rgba(170,176,186,0)');
+      ctx.fillStyle = gr;
+      ctx.fillRect(cx - 26, 0, 52, h);
+    }
+    // Snow dust drifted in from both edges.

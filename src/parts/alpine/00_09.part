@@ -1,0 +1,73 @@
+    const edgeSnow = (x0: number, x1: number, peak: number, seed: number) => {
+      const gr = ctx.createLinearGradient(x0, 0, x1, 0);
+      gr.addColorStop(0, `rgba(246,249,253,${peak})`);
+      gr.addColorStop(0.55, `rgba(238,243,250,${peak * 0.5})`);
+      gr.addColorStop(1, 'rgba(238,243,250,0)');
+      ctx.fillStyle = gr;
+      ctx.fillRect(Math.min(x0, x1), 0, Math.abs(x1 - x0), h);
+      // ragged snow teeth along the edge
+      for (let k = 0; k < 130; k++) {
+        const y = rnd() * h;
+        const len = 4 + rnd() * 22;
+        ctx.fillStyle = `rgba(246,249,253,${0.35 + rnd() * 0.35})`;
+        ctx.beginPath();
+        ctx.ellipse(x1 + (x0 < x1 ? -1 : 1) * (4 + rnd() * 12), y, len, 2 + rnd() * 3, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      void seed;
+    };
+    edgeSnow(0, 40, 0.95, 1);
+    edgeSnow(w, w - 40, 0.95, 2);
+    // Thin snow dust trails between the tracks, broken by the traffic.
+    for (let i = 0; i < 26; i++) {
+      const x = w * 0.5 + (rnd() - 0.5) * w * 0.52;
+      const y = rnd() * h;
+      const len = 18 + rnd() * 60;
+      ctx.fillStyle = `rgba(240,245,251,${0.16 + rnd() * 0.22})`;
+      ctx.beginPath();
+      ctx.ellipse(x, y, 2 + rnd() * 4, len, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Dark tyre tracks: two pairs, dark grooves with a lighter lip.
+    for (const cx of [w * 0.5 - w * 0.115, w * 0.5 + w * 0.115, w * 0.5 - w * 0.33, w * 0.5 + w * 0.33]) {
+      const strong = Math.abs(Math.abs(cx - w * 0.5) - w * 0.115) < 2;
+      ctx.fillStyle = `rgba(224,230,238,${strong ? 0.28 : 0.16})`;
+      ctx.fillRect(cx - 11, 0, 22, h);
+      ctx.fillStyle = `rgba(36,42,52,${strong ? 0.82 : 0.6})`;
+      ctx.fillRect(cx - 7, 0, 14, h);
+      ctx.fillStyle = `rgba(22,26,34,${strong ? 0.85 : 0.6})`;
+      ctx.fillRect(cx - 3, 0, 6, h);
+      ctx.fillStyle = `rgba(64,72,84,${strong ? 0.6 : 0.45})`;
+      ctx.fillRect(cx - 8.5, 0, 1.6, h);
+      ctx.fillRect(cx + 6.9, 0, 1.6, h);
+    }
+    // Crisp tree shadows crossing the road (from the west side, matching the sun).
+    ctx.fillStyle = 'rgba(52,76,112,0.2)';
+    for (let k = 0; k < 4; k++) {
+      const y0 = 50 + k * 128 + rnd() * 24;
+      const wd = 16 + rnd() * 16;
+      ctx.beginPath();
+      ctx.moveTo(0, y0);
+      ctx.lineTo(w, y0 - 68);
+      ctx.lineTo(w, y0 - 68 + wd);
+      ctx.lineTo(0, y0 + wd);
+      ctx.closePath();
+      ctx.fill();
+    }
+  });
+  roadTex.wrapT = THREE.RepeatWrapping;
+  roadTex.anisotropy = 4;
+  {
+    const n = PATH_PTS.length;
+    const pos: number[] = [];
+    const uv: number[] = [];
+    const idx: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const p = PATH_PTS[i]!;
+      const a = PATH_PTS[Math.max(0, i - 1)]!;
+      const b = PATH_PTS[Math.min(n - 1, i + 1)]!;
+      const dx = b.x - a.x;
+      const dz = b.z - a.z;
+      const l = Math.hypot(dx, dz) || 1;
+      const rx = -dz / l;
+      const rz = dx / l;
