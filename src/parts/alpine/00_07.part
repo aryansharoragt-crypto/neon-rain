@@ -1,0 +1,56 @@
+    ctx.fillRect(0, 0, w, h);
+  });
+  const sun = new THREE.Sprite(new THREE.SpriteMaterial({ map: sunTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, fog: false }));
+  sun.name = 'alpine-sun';
+  sun.scale.set(74, 74, 1);
+  sun.frustumCulled = false;
+  group.add(sun);
+
+  /* ---------- Peaks: one merged faceted low-poly mesh (cliff, valley peaks, far peaks) ---------- */
+  {
+    const buf = newBuf();
+    const ROCK = [new THREE.Color(0x8a939e), new THREE.Color(0x969da7), new THREE.Color(0x7e8792), new THREE.Color(0x9ca3ac)];
+    const ROCK_WARM = [new THREE.Color(0x948e86), new THREE.Color(0x9d968e), new THREE.Color(0x867f79)];
+    const SNOW = new THREE.Color(0xf4f8fc);
+    const SNOW_SHADE = new THREE.Color(0xdde8f4);
+
+    const addMountain = (cx: number, cz: number, R: number, H: number, snowLine: number, fade: number, rockSet: THREE.Color[], baseY = -3, rot0?: number): void => {
+      const n = 8 + Math.floor(rnd() * 3);
+      const rot = rot0 ?? rnd() * 6.28;
+      const bx: number[] = [], bz: number[] = [], ba: number[] = [];
+      for (let i = 0; i < n; i++) {
+        const a = rot + (i / n) * Math.PI * 2 + (rnd() - 0.5) * 0.9 * ((Math.PI * 2) / n);
+        ba.push(a);
+        const rr = R * (0.72 + rnd() * 0.55);
+        bx.push(cx + Math.cos(a) * rr);
+        bz.push(cz + Math.sin(a) * rr);
+      }
+      const mx: number[] = [], mz: number[] = [], my: number[] = [];
+      const midH = H * (0.36 + rnd() * 0.12);
+      for (let i = 0; i < n; i++) {
+        const a = ba[i]! + (rnd() - 0.5) * 0.6 * ((Math.PI * 2) / n) + 0.1;
+        const rr = R * (0.4 + rnd() * 0.24);
+        mx.push(cx + Math.cos(a) * rr);
+        mz.push(cz + Math.sin(a) * rr);
+        my.push(midH * (0.8 + rnd() * 0.42));
+      }
+      const ax = cx + (rnd() - 0.5) * R * 0.34;
+      const az = cz + (rnd() - 0.5) * R * 0.34;
+      const sl = H * snowLine;
+      const pick = (cy: number, ny: number, jit: number): THREE.Color => {
+        const snowy = cy > sl + jit * H * 0.11 || (ny > 0.6 && cy > sl * 0.6);
+        if (snowy) return rnd() < 0.35 ? SNOW_SHADE : SNOW;
+        const rc = rockSet[Math.floor(rnd() * rockSet.length) % rockSet.length]!;
+        const k = 0.92 + rnd() * 0.16;
+        return _tc.setRGB(rc.r * k, rc.g * k, rc.b * k).clone();
+      };
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n;
+        // Lower band: base ring to mid ring.
+        tri(buf, bx[i]!, baseY, bz[i]!, bx[j]!, baseY, bz[j]!, mx[j]!, my[j]!, mz[j]!, pick((baseY + my[j]!) / 2, 0.2, rnd() - 0.5), fade);
+        tri(buf, bx[i]!, baseY, bz[i]!, mx[j]!, my[j]!, mz[j]!, mx[i]!, my[i]!, mz[i]!, pick((baseY + my[i]! + my[j]!) / 3, 0.35, rnd() - 0.5), fade);
+        // Upper band: mid ring to apex.
+        tri(buf, mx[i]!, my[i]!, mz[i]!, mx[j]!, my[j]!, mz[j]!, ax, H, az, pick((my[i]! + my[j]! + H) / 3, 0.55, rnd() - 0.5), fade);
+      }
+    };
+
