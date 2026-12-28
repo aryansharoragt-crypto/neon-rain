@@ -104,6 +104,7 @@
   let perfAccum = 0;
   let perfFrames = 0;
   let autoGood = 0;
+  let viewportDirty = false; // a quality change resizes inside the next frame, not mid-click
 
   // The mirror pass draws only near tiles, and on LOW only the lighter reflected set.
   pipeline.beforeMirror = () => city.beginMirror();
@@ -113,7 +114,9 @@
     quality = next;
     dpr = qualityDpr(quality, isTouchUi);
     pipeline.setQuality(QUALITY[quality]);
-    syncViewport(true);
+    // The canvas and target resize happens at the top of the next frame (syncViewport), in
+    // the same task as that frame's render, so a cleared canvas is never shown.
+    viewportDirty = true;
     city.setMirrorRules(QUALITY[quality].mirrorDist, quality === 'low');
     city.tiles.setDetail(QUALITY[quality].tileScale, quality === 'low');
     updateQualityUi();
@@ -125,10 +128,10 @@
   // the near-black buffer). Ignore those sizes, clamp the aspect, and put the aspect
   // and the drawing buffer back in step whenever they drift, so the view heals on
   // its own instead of needing a page refresh.
-  function syncViewport(forceSize = false): void {
+  function syncViewport(forceSize = false): boolean {
     const w = Math.floor(window.innerWidth);
     const h = Math.floor(window.innerHeight);
-    if (!(w > 0 && h > 0)) return;
+    if (!(w > 0 && h > 0)) return false;
     const aspect = Math.min(5, Math.max(0.2, w / h));
     const cv = renderer.domElement;
     const wpx = Math.max(1, Math.floor(w * dpr));
@@ -139,6 +142,7 @@
       if (sized) pipeline.setSize(w, h, dpr);
       camera.updateProjectionMatrix();
     }
+    return true;
   }
 
   function setQualityPref(pref: QualityPref, announce = true) {
