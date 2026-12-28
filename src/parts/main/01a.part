@@ -150,6 +150,7 @@
   }
 
   function startRun() {
+    netLeaveIfActive();
     audio.ensure();
     city.resetGates(mulberry32(1), GATE_ROUTE);
     city.setGatesVisible(true);
@@ -174,6 +175,7 @@
   }
 
   function enterChase() {
+    netLeaveIfActive();
     audio.ensure();
     city.setGatesVisible(false);
     run = { timeLeft: 0, score: 0, gatesDone: 0, nextGate: 0, topSpeed: 0, dist: 0 };
