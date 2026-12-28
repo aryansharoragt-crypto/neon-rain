@@ -36,6 +36,7 @@
       v.grp.visible = true;
       v.grp.position.set(b.x, c ? rampLift(c, b.s) : 0, b.z);
       v.grp.rotation.y = b.heading;
+      if (c && c.id === 'alpine') alpineSpray(b.x, b.z, b.heading, b.speed);
     }
     for (let j = 0; j < kit.humans.length; j++) {
       const v = kit.humans[j]!;
@@ -47,6 +48,7 @@
       v.grp.visible = true;
       v.grp.position.set(h.x, c ? rampLift(c, h.s) : 0, h.z);
       v.grp.rotation.y = h.heading;
+      if (c && c.id === 'alpine') alpineSpray(h.x, h.z, h.heading, h.speed);
     }
     const pulse = 0.78 + 0.22 * Math.sin(time * 3.8);
     kit.chevMat.color.setRGB(0.62 + 0.38 * pulse, 0.82 + 0.18 * pulse, 1.0);
