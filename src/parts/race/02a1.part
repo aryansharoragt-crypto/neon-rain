@@ -1,0 +1,94 @@
+    c.fillStyle = '#121a2c';
+    c.fillRect(0, 0, 128, 128);
+    c.fillStyle = '#ffb21e';
+    for (let x = -128; x < 256; x += 36) {
+      c.beginPath();
+      c.moveTo(x, 128);
+      c.lineTo(x + 22, 128);
+      c.lineTo(x + 22 + 58, 0);
+      c.lineTo(x + 58, 0);
+      c.closePath();
+      c.fill();
+    }
+    c.fillStyle = '#eaffff';
+    c.fillRect(0, 0, 128, 9);
+    c.fillRect(0, 119, 128, 9);
+  });
+}
+
+/** Countdown board over the start line: big text on a dark glass-like plate. */
+function raceDrawBoard(kit: { boardCtx: CanvasRenderingContext2D; boardTex: THREE.CanvasTexture; snow?: boolean }, text: string, sub: string, hot = false): void {
+  const c = kit.boardCtx;
+  const snow = !!kit.snow;
+  const W = 512;
+  const H = 160;
+  c.clearRect(0, 0, W, H);
+  c.fillStyle = snow ? 'rgba(12, 20, 32, 0.86)' : 'rgba(6, 10, 22, 0.9)';
+  c.fillRect(0, 0, W, H);
+  c.strokeStyle = snow ? (hot ? '#5fd486' : '#f4f7fb') : hot ? '#8dffb0' : '#6fe6ff';
+  c.lineWidth = 6;
+  c.strokeRect(4, 4, W - 8, H - 8);
+  c.fillStyle = snow ? '#e2eaf3' : '#93a2ba';
+  c.font = '800 22px Arial, Helvetica, sans-serif';
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  c.fillText(sub, W / 2, 30);
+  c.fillStyle = hot ? '#8dffb0' : '#ffffff';
+  c.shadowColor = snow ? 'rgba(0, 0, 0, 0)' : hot ? '#4dff8c' : '#6fe6ff';
+  c.shadowBlur = snow ? 0 : 18;
+  c.font = '900 88px Arial, Helvetica, sans-serif';
+  c.fillText(text, W / 2, 92);
+  c.shadowBlur = 0;
+  kit.boardTex.needsUpdate = true;
+}
+
+function raceCheckerTex(): THREE.CanvasTexture {
+  return raceCanvasTex(256, 40, (c) => {
+    const cs = 20;
+    for (let y = 0; y < 40; y += cs) {
+      for (let x = 0; x < 256; x += cs) {
+        c.fillStyle = ((x / cs + y / cs) & 1) === 0 ? '#f4f7ff' : '#0b0d18';
+        c.fillRect(x, y, cs, cs);
+      }
+    }
+    c.fillStyle = '#5fdcff';
+    c.fillRect(0, 0, 256, 3);
+    c.fillRect(0, 37, 256, 3);
+  });
+}
+
+/** Snow-stage checker banner: white and dark checks, no cyan border lines. */
+function raceCheckerSnowTex(): THREE.CanvasTexture {
+  return raceCanvasTex(256, 40, (c) => {
+    const cs = 20;
+    for (let y = 0; y < 40; y += cs) {
+      for (let x = 0; x < 256; x += cs) {
+        c.fillStyle = ((x / cs + y / cs) & 1) === 0 ? '#f7f9fc' : '#1d2530';
+        c.fillRect(x, y, cs, cs);
+      }
+    }
+  });
+}
+
+/** Snow-stage ramp deck: white boarded ramp with orange-red chevrons. */
+function raceRampSnowTex(): THREE.CanvasTexture {
+  return raceCanvasTex(128, 128, (c) => {
+    c.fillStyle = '#f2f6fb';
+    c.fillRect(0, 0, 128, 128);
+    c.fillStyle = '#e2532a';
+    for (let x = -128; x < 256; x += 40) {
+      c.beginPath();
+      c.moveTo(x, 128);
+      c.lineTo(x + 20, 128);
+      c.lineTo(x + 84, 0);
+      c.lineTo(x + 64, 0);
+      c.closePath();
+      c.fill();
+    }
+    c.fillStyle = '#7c2a14';
+    c.fillRect(0, 0, 128, 8);
+    c.fillRect(0, 120, 128, 8);
+  });
+}
+
+function raceNumberTex(num: number, css: string): THREE.CanvasTexture {
