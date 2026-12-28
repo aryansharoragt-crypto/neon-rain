@@ -1,7 +1,3 @@
-      }
-    }
-  }
-
   // Bots look a little way ahead and steer around the player or another car.
   function steerAroundCars(p: RacePlayerState, dt: number): void {
     for (const b of bots) {
@@ -29,6 +25,7 @@
   }
 
   function syncVisuals(time: number): void {
+    const c = course;
     for (let i = 0; i < kit.bots.length; i++) {
       const v = kit.bots[i]!;
       const b = bots[i];
@@ -37,7 +34,7 @@
         continue;
       }
       v.grp.visible = true;
-      v.grp.position.set(b.x, 0, b.z);
+      v.grp.position.set(b.x, c ? rampLift(c, b.s) : 0, b.z);
       v.grp.rotation.y = b.heading;
     }
     for (let j = 0; j < kit.humans.length; j++) {
@@ -48,15 +45,16 @@
         continue;
       }
       v.grp.visible = true;
-      v.grp.position.set(h.x, 0, h.z);
+      v.grp.position.set(h.x, c ? rampLift(c, h.s) : 0, h.z);
       v.grp.rotation.y = h.heading;
     }
-    const pulse = 0.72 + 0.28 * Math.sin(time * 3.4);
-    kit.chevMat.color.setRGB(0.5 + 0.45 * pulse, 0.8 + 0.18 * pulse, 1.0);
+    const pulse = 0.78 + 0.22 * Math.sin(time * 3.8);
+    kit.chevMat.color.setRGB(0.62 + 0.38 * pulse, 0.82 + 0.18 * pulse, 1.0);
+    kit.chevAltMat.color.setRGB(0.62 + 0.38 * pulse, 1.0, 0.74 + 0.2 * pulse);
   }
 
   function start(next: RaceSetup): RaceGridPose {
-    const track: RaceTrackId = next.track === 'sprint' ? 'sprint' : 'circuit';
+    const track: RaceTrackId = raceNormalizeTrack(next.track);
     const difficulty: RaceDifficulty = next.difficulty === 'easy' || next.difficulty === 'hard' ? next.difficulty : 'normal';
     const hs = (next.humans && next.humans.length ? next.humans : [{ id: 'local', name: 'YOU' }]).slice(0, 6);
     online = !!next.online;
@@ -94,6 +92,7 @@
         slowT: 0,
         avoid: 0,
         avoidT: 0,
+        stuckT: 0,
         top: tune.top * (1 + jitter * 2 * tune.spread),
         accel: tune.accel * (0.96 + 0.08 * ((i * 0.37 + 0.2) % 1)),
         brake: tune.brake,
@@ -126,8 +125,13 @@
     playerFinishAt = 0;
     finishInfo = null;
     order = [];
+    sectorNext = 0;
+    sectorPrev = 0;
+    playerAirTop = 0;
+    playerAirLen = 0;
+    resetHold = 0;
     const pg = grid[n]!;
-    let s0 = playerAlong(pg, c);
+    let s0 = courseAt(pg, c, undefined, true).s;
     if (c.loop) s0 = ((s0 % c.len) + c.len) % c.len;
     playerS = s0;
     playerPrevS = s0;
@@ -147,8 +151,14 @@
     mirror = false;
     mirrorState = null;
     pendingResult = null;
+    resetHold = 0;
+    playerAirTop = 0;
+    playerAirLen = 0;
+    kit.board.visible = false;
     for (const v of kit.bots) v.grp.visible = false;
     for (const v of kit.humans) v.grp.visible = false;
+    for (const r of kit.rings) r.visible = false;
+    for (const r of kit.cores) r.visible = false;
   }
 
   function update(dt: number, time: number, p: RacePlayerState): RaceFinishInfo | null {
@@ -161,12 +171,14 @@
       return out;
     }
     if (phase === 'done') return null;
+    if (resetHold > 0) resetHold = Math.max(0, resetHold - dt);
     if (phase === 'countdown') {
       countdown -= dt;
       const shown = Math.max(1, Math.ceil(countdown));
       if (countdown > 0 && shown !== lastCount) {
         lastCount = shown;
         onEvent?.('count');
+        raceDrawBoard(kit, String(shown), kit.boardSub, false);
       }
       if (countdown <= 0) {
         phase = 'racing';
@@ -174,10 +186,14 @@
         raceTime = 0;
         playerPrevS = playerS;
         onEvent?.('go');
+        raceDrawBoard(kit, 'GO!', kit.boardSub, true);
       }
     } else {
       raceTime += dt;
-      if (goT > 0) goT = Math.max(0, goT - dt);
+      if (goT > 0) {
+        goT = Math.max(0, goT - dt);
+        if (goT === 0) raceDrawBoard(kit, course.loop ? `LAP 1/${course.laps}` : 'SPRINT', kit.boardSub, false);
+      }
     }
     const held = phase === 'countdown';
     if (!held) steerAroundCars(p, dt);
