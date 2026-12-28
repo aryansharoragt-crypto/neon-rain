@@ -1,0 +1,73 @@
+      .forEach((b) => b.classList.toggle('active', b.dataset.track === raceChoice.track));
+    document
+      .querySelectorAll<HTMLElement>('#raceBotOpts .race-opt')
+      .forEach((b) => b.classList.toggle('active', Number(b.dataset.bots) === raceChoice.bots));
+    document
+      .querySelectorAll<HTMLElement>('#raceDiffOpts .race-opt')
+      .forEach((b) => b.classList.toggle('active', b.dataset.diff === raceChoice.difficulty));
+  }
+
+  function openRaceSetup() {
+    if (mode !== 'title') return;
+    audio.ensure();
+    raceRefreshSetupUi();
+    netSetupOpened();
+    document.getElementById('raceSetup')?.classList.remove('hidden');
+  }
+
+  function closeRaceSetup() {
+    document.getElementById('raceSetup')?.classList.add('hidden');
+  }
+
+  function startRace(over?: Partial<RaceSetup>) {
+    if (roomActive()) netLeaveIfActive();
+    if (over) raceChoice = { ...raceChoice, ...over };
+    raceChoice.track = raceNormalizeTrack(raceChoice.track);
+    if (raceChoice.difficulty !== 'easy' && raceChoice.difficulty !== 'normal' && raceChoice.difficulty !== 'hard') {
+      raceChoice.difficulty = 'normal';
+    }
+    raceChoice.bots = Math.max(3, Math.min(5, Math.round(Number(raceChoice.bots) || 4)));
+    audio.ensure();
+    closeRaceSetup();
+    city.setGatesVisible(false);
+    chase = newChase();
+    police.clear();
+    audio.setSiren(0);
+    run = { timeLeft: 0, score: 0, gatesDone: 0, nextGate: 0, topSpeed: 0, dist: 0 };
+    clearInputs();
+    els.fxPanel.classList.add('hidden');
+    mode = 'race';
+    lastRun = 'race';
+    raceStuckT = 0;
+    raceRush = 0;
+    const g = race.start(raceChoice);
+    resetCar(g.x, g.z, g.heading);
+    syncUiForMode();
+    snapChase();
+    perfWarm = 0;
+    perfAccum = 0;
+    perfFrames = 0;
+    hudAcc = 1;
+    updateHud(0, true);
+    updateRaceHud();
+    const ti = raceTrackInfo(raceChoice.track);
+    const h = race.hud();
+    const lenTxt = ti.loop ? `${ti.laps} laps` : `${h.distLenKm.toFixed(1)} km`;
+    showToast(`<b>${ti.name}</b> · ${lenTxt} · ${raceChoice.bots} bots · ${raceChoice.difficulty.toUpperCase()} · ${ti.blurb.toLowerCase()}`, 3600);
+  }
+
+  function updateRaceHud() {
+    const h = race.hud();
+    const ti = raceTrackInfo(h.track);
+    const sprint = !ti.loop;
+    const lapText = sprint ? `${h.distKm.toFixed(2)} / ${h.distLenKm.toFixed(2)} KM` : `${h.lap} / ${h.laps}`;
+    els.timerLabel.textContent = sprint ? 'DIST' : 'LAP';
+    els.timer.textContent = lapText;
+    els.gateInfo.textContent = `POS ${h.place} / ${h.total}`;
+    els.gateHint.textContent = h.phase === 'countdown' ? 'GET READY' : h.hint;
+    const pos = document.getElementById('racePos');
+    const lap = document.getElementById('raceLap');
+    const lapLabel = document.getElementById('raceLapLabel');
+    const tm = document.getElementById('raceTime');
+    const best = document.getElementById('raceBest');
+    const bestLabel = document.getElementById('raceBestLabel');

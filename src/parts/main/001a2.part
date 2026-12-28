@@ -1,0 +1,64 @@
+    const arrow = document.getElementById('raceArrow');
+    if (pos) pos.textContent = `${h.place} / ${h.total}`;
+    if (lap && lapLabel) {
+      lapLabel.textContent = sprint ? 'DISTANCE' : 'LAP';
+      lap.textContent = sprint ? `${h.distKm.toFixed(2)} / ${h.distLenKm.toFixed(2)} KM` : `${h.lap} / ${h.laps}`;
+    }
+    if (tm) tm.textContent = clock(h.time);
+    if (best && bestLabel) {
+      if (sprint) {
+        bestLabel.textContent = 'TO GO';
+        best.textContent = `${Math.max(0, h.distLenKm - h.distKm).toFixed(2)} KM`;
+      } else {
+        bestLabel.textContent = 'BEST LAP';
+        best.textContent = raceFmt(h.bestLap);
+      }
+    }
+    if (arrow) arrow.style.transform = `translate(-50%, -55%) rotate(${(-h.arrow).toFixed(3)}rad)`;
+    const cc = document.getElementById('raceCount');
+    if (cc) {
+      if (h.count) {
+        cc.textContent = h.count;
+        cc.classList.remove('hidden');
+        cc.classList.toggle('go', h.go);
+      } else {
+        cc.classList.add('hidden');
+      }
+    }
+    // Speed feel on the long straights and the reset button (not shown to online guests: the host drives their car).
+    raceRush = h.phase === 'racing' ? h.rush : 0;
+    document.body.classList.toggle('race-rush', raceRush > 0.45);
+    const rb = document.getElementById('raceResetBtn');
+    if (rb) {
+      rb.classList.toggle('hidden', race.isMirror() || h.phase === 'done');
+      rb.classList.toggle('warn', roadDistance(C.x, C.z) > 0.6 || h.reset);
+    }
+    updateNetCell();
+  }
+
+  function finishRace(info: RaceFinishInfo) {
+    if (mode !== 'race') return;
+    mode = 'result';
+    lastRun = 'race';
+    clearInputs();
+    audio.quietEngine();
+    audio.setSiren(0);
+    document.getElementById('raceCount')?.classList.add('hidden');
+    document.body.classList.remove('race-rush');
+    roomOnRaceEnd(info);
+    const ord = (n: number) => (n === 1 ? '1ST' : n === 2 ? '2ND' : n === 3 ? '3RD' : `${n}TH`);
+    const key = raceBestKey(info.track, info.difficulty);
+    let bestPrev = 0;
+    try {
+      bestPrev = Number(localStorage.getItem(key) || 0) || 0;
+    } catch {
+      bestPrev = 0;
+    }
+    const isBest = !bestPrev || (info.totalTime > 0 && info.totalTime < bestPrev);
+    if (isBest && info.totalTime > 0) {
+      bestPrev = info.totalTime;
+      try {
+        localStorage.setItem(key, String(bestPrev));
+      } catch {
+        // Storage can be off; the result still shows.
+      }
