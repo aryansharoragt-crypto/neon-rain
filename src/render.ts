@@ -79,6 +79,8 @@ export interface RenderPipeline {
   vol: ShaderPass;
   cinematic: boolean;
   setCinematic(on: boolean): void;
+  /** Swap the post look between the night city and the daylight Alpine Pass (no-op as a state change; cheap to call every frame). */
+  setAlpineDay(on: boolean): void;
   setSize(w: number, h: number, dpr: number): void;
   setRoadMaterial(mat: THREE.ShaderMaterial): void;
   captureEnvironment(scene: THREE.Scene, carRoot: THREE.Object3D): THREE.WebGLCubeRenderTarget;
@@ -146,6 +148,15 @@ export function createRenderPipeline(
 
   let roadMat: THREE.ShaderMaterial | null = null;
   let speed01 = 0;
+  // Night city post values, restored exactly when the player leaves the Alpine Pass.
+  const NIGHT_EXPOSURE = 0.83;
+  const NIGHT_VIGNETTE = 0.78;
+  const NIGHT_BLOOM = { strength: 0.62, radius: 0.72, threshold: 0.82 };
+  // Daylight rally stage: almost no bloom (snow is white), light haze, clean film grade.
+  const DAY_EXPOSURE = 0.95;
+  const DAY_VIGNETTE = 0.3;
+  const DAY_BLOOM = { strength: 0.05, radius: 0.35, threshold: 1.35 };
+  let alpineDay = false;
 
   const pipeline: RenderPipeline = {
     renderer,
@@ -158,7 +169,20 @@ export function createRenderPipeline(
     cinematic: true,
     setCinematic(on: boolean) {
       pipeline.cinematic = on;
-      rain.visible = on;
+      rain.visible = on && !alpineDay;
+    },
+    setAlpineDay(on: boolean) {
+      alpineDay = on;
+      const b = on ? DAY_BLOOM : NIGHT_BLOOM;
+      bloom.strength = b.strength;
+      bloom.radius = b.radius;
+      bloom.threshold = b.threshold;
+      vol.uniforms.uDay!.value = on ? 1 : 0;
+      grade.uniforms.uDay!.value = on ? 1 : 0;
+      grade.uniforms.uExposure!.value = on ? DAY_EXPOSURE : NIGHT_EXPOSURE;
+      grade.uniforms.uVignette!.value = on ? DAY_VIGNETTE : NIGHT_VIGNETTE;
+      // No night rain over the snow; the district has its own light snowfall.
+      rain.visible = on ? false : pipeline.cinematic;
     },
     setSize(w: number, h: number, dpr: number) {
       renderer.setPixelRatio(dpr);
