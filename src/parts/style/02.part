@@ -71,9 +71,11 @@
 .race-count {
   position: absolute;
   left: 50%;
-  top: 38%;
+  /* Below the 3D countdown board over the start line (top ~20-35% of the view), so the
+     board stays readable and the HUD digit sits on the open road under it. */
+  top: 50%;
   transform: translate(-50%, -50%);
-  font: 400 clamp(6rem, 22vw, 13rem) / 1 var(--font-display);
+  font: 400 clamp(4.5rem, 11vw, 8.5rem) / 1 var(--font-display);
   letter-spacing: 0.01em;
   color: #fff;
   text-shadow: 0 0 30px rgba(111, 230, 255, 0.9), 0 0 90px rgba(111, 230, 255, 0.55), 0 6px 24px rgba(0, 0, 0, 0.75);
@@ -232,8 +234,8 @@ body.racing .toast {
     top: calc(66px + var(--safe-t));
   }
   .race-count {
-    top: 34%;
-    font-size: clamp(4.5rem, 16vh, 8rem);
+    top: 50%;
+    font-size: clamp(4rem, 14vh, 7rem);
   }
   .race-card {
     padding: 16px 22px;

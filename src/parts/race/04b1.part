@@ -1,9 +1,11 @@
     const near = (ax: number, az: number, r: number) => (ax - px) * (ax - px) + (az - pz) * (az - pz) <= r * r;
     const A = kit.anchors;
-    kit.board.visible = near(A.start.x, A.start.z, 170);
+    // Night fog (FogExp2 0x0e141f, density 0.0066) is opaque past about 330 m: hide the kit
+    // pieces beyond that point so they leave the view inside the fog, not in clear air.
+    kit.board.visible = near(A.start.x, A.start.z, 330);
     // The start gate instance is never parked: the start line always draws. The finish
     // gate, tunnel arches, tunnel glow strips, ring gates and reactor cores are parked far
-    // away when the car is out of range (finish 230 m, tunnel 200 m, rings/cores 320 m).
+    // away when the car is out of range (finish 350 m, tunnel 340 m, rings/cores 390 m).
     const arr = kit.solid.instanceMatrix.array as Float32Array;
     arr.set(kit.solidBase);
     const park = (i: number): void => {
@@ -12,12 +14,12 @@
       arr[o + 13] = -10000;
       arr[o + 14] = 0;
     };
-    if (A.finishIdx >= 0 && !near(A.finish!.x, A.finish!.z, 230)) park(A.finishIdx);
-    if (!A.tunnel.some((p) => near(p.x, p.z, 200))) for (let i = A.tunFrom; i < A.tunTo; i++) park(i);
-    for (const r of kit.ringsPos) if (!near(r.x, r.z, 320)) park(r.i);
-    for (const r of kit.coresPos) if (!near(r.x, r.z, 320)) park(r.i);
+    if (A.finishIdx >= 0 && !near(A.finish!.x, A.finish!.z, 350)) park(A.finishIdx);
+    if (!A.tunnel.some((p) => near(p.x, p.z, 340))) for (let i = A.tunFrom; i < A.tunTo; i++) park(i);
+    for (const r of kit.ringsPos) if (!near(r.x, r.z, 390)) park(r.i);
+    for (const r of kit.coresPos) if (!near(r.x, r.z, 390)) park(r.i);
     kit.solid.instanceMatrix.needsUpdate = true;
-    kit.ramps.visible = kit.ramps.count > 0 && A.ramps.some((p) => near(p.x, p.z, 220));
+    kit.ramps.visible = kit.ramps.count > 0 && A.ramps.some((p) => near(p.x, p.z, 330));
     for (let j = 0; j < kit.humans.length; j++) {
       const v = kit.humans[j]!;
       const h = j > 0 && j < humanIds.length ? remotes[j - 1] : undefined;

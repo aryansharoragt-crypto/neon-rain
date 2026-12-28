@@ -122,5 +122,27 @@ body.alpine-grade #raceCount {
 }
 
 body.alpine-grade #raceCount.go {
-  text-shadow: 0 6px 20px rgba(10, 44, 24, 0.55);
+  text-shadow: 0 6px 20px rgba(0, 44, 24, 0.55);
+}
+
+/* Lap, sector and best flashes on the snow stage: clean white and warm orange,
+   no cyan glow from the night style. */
+body.alpine-grade .race-flash {
+  color: #ffffff;
+  text-shadow: 0 4px 16px rgba(10, 24, 44, 0.62);
+}
+
+body.alpine-grade .race-flash.lap {
+  color: #ffffff;
+  text-shadow: 0 4px 16px rgba(10, 24, 44, 0.62);
+}
+
+body.alpine-grade .race-flash.sector {
+  color: #ffe2bd;
+  text-shadow: 0 4px 14px rgba(10, 24, 44, 0.62);
+}
+
+body.alpine-grade .race-flash.best {
+  color: #ffb02e;
+  text-shadow: 0 4px 16px rgba(10, 24, 44, 0.6);
 }

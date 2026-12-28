@@ -93,7 +93,8 @@
       let ti: number;
       if (phase === 'countdown') ti = Math.min(N - 1, lead + 1);
       else {
-        const i = Math.min(N - 1, Math.round(playerS / c.step));
+        // Clamp both ends: behind the start line of a sprint (reversing at the grid) playerS is negative.
+        const i = Math.max(0, Math.min(N - 1, Math.round(playerS / c.step)));
         ti = c.loop ? (i + lead) % N : Math.min(N - 1, i + lead);
       }
       const tp = c.pts[ti]!;
