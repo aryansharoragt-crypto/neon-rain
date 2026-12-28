@@ -37,7 +37,10 @@ import { createPolice as createBasePolice, type PoliceSystem } from './police';
 import { createNeonPolice as createPolice } from './police2';
 import {
   createRace,
+  raceNormalizeTrack,
+  raceTrackInfo,
   type RaceDifficulty,
+  type RaceEvent,
   type RaceFinishInfo,
   type RaceHuman,
   type RaceOrderEntry,
