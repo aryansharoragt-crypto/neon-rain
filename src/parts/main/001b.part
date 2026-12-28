@@ -1,163 +1,129 @@
     }
-    const trackName = info.track === 'circuit' ? 'RING CIRCUIT' : 'EXPRESSWAY SPRINT';
-    const diffName = info.difficulty.toUpperCase();
-    const winner = info.order[0];
-    const me = info.order.find((o) => o.isPlayer);
-    const doneLocal = !me || me.finished;
-    els.resultEyebrow.textContent = info.online ? 'ONLINE RACE COMPLETE' : 'RACE COMPLETE';
-    els.resultTitle.textContent = `${ord(info.place)} PLACE.`;
-    if (info.online) {
-      const people = info.people ?? 1;
-      const botsN = Math.max(0, info.total - people);
-      const listing = info.order.map((o, i) => `${i + 1}. ${o.name}${o.finished ? ' ' + clock(o.time) : ''}`).join(' · ');
-      const lead = info.place === 1 ? `You won in ${clock(info.totalTime)}.` : `${winner ? winner.name : 'The winner'} took the win.`;
-      els.resultNote.textContent = `${trackName} · ${diffName} · ${people} ${people === 1 ? 'player' : 'players'} + ${botsN} ${botsN === 1 ? 'bot' : 'bots'}. ${lead} ${listing}.`;
-    } else {
-      const podium = info.order
-        .slice(0, 3)
-        .map((o, i) => `${i + 1}. ${o.name}`)
-        .join(' · ');
-      els.resultNote.textContent =
-        info.place === 1
-          ? `${trackName} · ${diffName}. You beat ${info.total - 1} bots${isBest ? ' in your best time yet' : ''}. ${podium}.`
-          : `${trackName} · ${diffName}. ${winner && !winner.isPlayer ? `${winner.name} took the win. ` : ''}Podium: ${podium}.`;
-    }
-    els.resL1.textContent = 'PLACE';
-    els.resultScore.textContent = `${info.place} / ${info.total}`;
-    if (info.track === 'circuit') {
+    const trackName = raceTrackInfo(info.track).name;
+    const loop = raceTrackInfo(info.track).loop;
+    if (loop) {
+      const lapTxt = info.bestLap > 0 ? raceFmt(info.bestLap) : '--:--';
+      els.resultEyebrow.textContent = `${trackName} · ${info.difficulty.toUpperCase()}`;
+      els.resultTitle.textContent = info.place === 1 ? 'WINNER!' : `P${info.place} FINISH`;
+      els.resultNote.textContent = isBest
+        ? `New track best. ${info.total} cars started; you crossed the line ${placeTxt}.`
+        : `${info.total} cars started; you crossed the line ${placeTxt}.`;
+      els.resL1.textContent = 'PLACE';
       els.resL2.textContent = 'BEST LAP';
-      els.resultGates.textContent = info.bestLap > 0 ? clock(info.bestLap) : '—';
       els.resL3.textContent = 'TOTAL TIME';
-      els.resultTop.textContent = doneLocal ? clock(info.totalTime) : '—';
       els.resL4.textContent = 'BEST RACE';
-      els.resultBest.textContent = raceFmt(bestPrev);
+      els.resultScore.textContent = placeTxt;
+      els.resultGates.textContent = lapTxt;
+      els.resultTop.textContent = raceFmt(info.totalTime);
+      els.resultBest.textContent = raceFmt(isBest ? info.totalTime : prevBest);
     } else {
+      els.resultEyebrow.textContent = `${trackName} · ${info.difficulty.toUpperCase()}`;
+      els.resultTitle.textContent = info.place === 1 ? 'LINE CLEAR!' : `P${info.place} FINISH`;
+      els.resultNote.textContent = isBest
+        ? `New track best. ${info.total} cars started; you crossed the line ${placeTxt}.`
+        : `${info.total} cars started; you crossed the line ${placeTxt}.`;
+      els.resL1.textContent = 'PLACE';
       els.resL2.textContent = 'YOUR TIME';
-      els.resultGates.textContent = doneLocal ? clock(info.totalTime) : '—';
       els.resL3.textContent = 'TOP SPEED';
-      els.resultTop.innerHTML = `${Math.round(info.topKmh)} <small>KM/H</small>`;
       els.resL4.textContent = 'BEST SPRINT';
-      els.resultBest.textContent = raceFmt(bestPrev);
+      els.resultScore.textContent = placeTxt;
+      els.resultGates.textContent = raceFmt(info.totalTime);
+      els.resultTop.innerHTML = `${Math.round(info.topKmh)} <small>KM/H</small>`;
+      els.resultBest.textContent = raceFmt(isBest ? info.totalTime : prevBest);
     }
+    clearInputs();
     syncUiForMode();
+    audio.quietEngine();
     audio.chime(info.place === 1 ? 'finish' : 'gate');
   }
 
-  document.querySelectorAll<HTMLButtonElement>('#raceTrackOpts .race-opt').forEach((b) => {
-    b.addEventListener('click', () => {
-      raceChoice.track = b.dataset.track === 'sprint' ? 'sprint' : 'circuit';
+  document.getElementById('raceSetupClose')?.addEventListener('click', (e) => {
+    e.preventDefault();
+    audio.ensure();
+    closeRaceSetup();
+  });
+  document.getElementById('raceSetup')?.addEventListener('click', (e) => {
+    if (e.target === e.currentTarget) closeRaceSetup();
+  });
+  document.querySelectorAll<HTMLElement>('#raceTracks .race-track').forEach((b) => {
+    b.addEventListener('click', (e) => {
+      e.preventDefault();
+      audio.ensure();
+      raceChoice.track = raceNormalizeTrack(b.dataset.track);
       raceRefreshSetupUi();
       b.blur();
     });
   });
-  document.querySelectorAll<HTMLButtonElement>('#raceBotOpts .race-opt').forEach((b) => {
-    b.addEventListener('click', () => {
+  document.querySelectorAll<HTMLElement>('#raceBotOpts .race-opt').forEach((b) => {
+    b.addEventListener('click', (e) => {
+      e.preventDefault();
+      audio.ensure();
+      if (roomActive() && room.mode === 'online') {
+        if (b.dataset.bots === 'auto') room.botsAuto = true;
+        else {
+          room.botsAuto = false;
+          room.botsN = Number(b.dataset.bots) || 4;
+        }
+        netRefresh();
+        return;
+      }
       raceChoice.bots = Math.max(3, Math.min(5, Math.round(Number(b.dataset.bots) || 4)));
       raceRefreshSetupUi();
       b.blur();
     });
   });
-  document.querySelectorAll<HTMLButtonElement>('#raceDiffOpts .race-opt').forEach((b) => {
-    b.addEventListener('click', () => {
-      raceChoice.difficulty = b.dataset.diff === 'easy' || b.dataset.diff === 'hard' ? b.dataset.diff : 'normal';
+  document.querySelectorAll<HTMLElement>('#raceDiffOpts .race-opt').forEach((b) => {
+    b.addEventListener('click', (e) => {
+      e.preventDefault();
+      audio.ensure();
+      const d = b.dataset.diff;
+      raceChoice.difficulty = d === 'easy' || d === 'hard' ? d : 'normal';
       raceRefreshSetupUi();
       b.blur();
     });
   });
-  document.getElementById('raceGoBtn')?.addEventListener('click', () => {
-    startRace();
-    (document.getElementById('raceGoBtn') as HTMLElement | null)?.blur();
-  });
-  document.getElementById('raceBackBtn')?.addEventListener('click', () => {
-    closeRaceSetup();
-    netLeaveIfActive();
-  });
-
-  // Put the car back on the nearest lane of the nearest street, pointed with traffic.
-  function recoverCar() {
-    if (mode !== 'playing' && mode !== 'free' && mode !== 'chase') return;
-    // Expressway first: snap to the nearest lane of the curve.
-    if (C.z < HW.z1 - 3) {
-      const z = clamp(C.z, HW.z0 + 40, HW.z1 - 8);
-      let across = -HW.lanes[0]!;
-      let bestD = Infinity;
-      for (const off of HW.lanes) {
-        for (const s of [1, -1]) {
-          const d = Math.abs(C.x - hwX(C.z) - s * off);
-          if (d < bestD) {
-            bestD = d;
-            across = s * off;
-          }
-        }
-      }
-      C.x = hwX(z) + across;
-      C.z = z;
-      const heading = hwHeading(z) + (across > 0 ? Math.PI : 0);
-      C.heading = heading;
-      C.vx = 0;
-      C.vz = 0;
-      C.speedF = 0;
-      C.speedR = 0;
-      C.steer = 0;
-      C.scrape = 0;
-      C.nitro = Math.max(C.nitro, 0.3);
-      lastForward.set(-Math.sin(heading), -Math.cos(heading));
-      snapChase();
-      showToast('<b>BACK ON THE ROAD</b> · nearest expressway lane', 1500);
+  document.getElementById('raceGoBtn')?.addEventListener('click', (e) => {
+    e.preventDefault();
+    audio.ensure();
+    if (roomActive() && room.mode === 'online') {
+      if (roomIsHost()) roomStartRace();
+      else showToast('<b>ONLINE ROOM</b> · the host starts the race', 1600);
       return;
     }
-    let bestRoad: { axis: 'z' | 'x'; pos: number; half: number; lanes: number[]; z0: number; z1: number; x0: number; x1: number } | null = null;
-    let bestD = Infinity;
-    for (const v of VROADS) {
-      const d = Math.abs(C.x - v.pos) + (C.z < v.z0 ? v.z0 - C.z : C.z > v.z1 ? C.z - v.z1 : 0);
-      if (d < bestD) {
-        bestD = d;
-        bestRoad = { axis: 'z', pos: v.pos, half: v.half, lanes: v.lanes, z0: v.z0, z1: v.z1, x0: 0, x1: 0 };
-      }
+    startRace();
+  });
+  const raceBackBtn = document.getElementById('raceBackBtn');
+  if (raceBackBtn) {
+    raceBackBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      audio.ensure();
+      closeRaceSetup();
+    });
+  }
+  document.getElementById('raceResetBtn')?.addEventListener('click', (e) => {
+    e.preventDefault();
+    resetRaceCar(false);
+    (e.currentTarget as HTMLElement | null)?.blur();
+  });
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'KeyR' && !e.repeat && mode === 'race') {
+      e.preventDefault();
+      resetRaceCar(false);
     }
-    for (const h of HROADS) {
-      const d = Math.abs(C.z - h.pos) + (C.x < h.x0 ? h.x0 - C.x : C.x > h.x1 ? C.x - h.x1 : 0);
-      if (d < bestD) {
-        bestD = d;
-        bestRoad = { axis: 'x', pos: h.pos, half: h.half, lanes: h.lanes, z0: 0, z1: 0, x0: h.x0, x1: h.x1 };
-      }
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && mode === 'race' && !race.isMirror()) {
+      // Coming back to the tab after a while away: put the car back on the road.
+      if (roadDistance(C.x, C.z) > 0.6 || Math.abs(C.speedF) < 0.5) recoverCar();
+      snapChase();
     }
-    if (!bestRoad) return;
-    const r = bestRoad;
-    // Pick the nearest lane on the correct side of the centre line.
-    let laneAcrossBest = r.lanes[0]!;
-    let bestLaneD = Infinity;
-    for (const off of r.lanes) {
-      for (const s of [1, -1]) {
-        const a = r.axis === 'z' ? s * off : -s * off;
-        const d = Math.abs((r.axis === 'z' ? C.x - r.pos : C.z - r.pos) - a);
-        if (d < bestLaneD) {
-          bestLaneD = d;
-          laneAcrossBest = a;
-        }
-      }
-    }
-    const across = laneAcrossBest;
-    let heading = 0;
-    if (r.axis === 'z') {
-      C.x = r.pos + across;
-      C.z = clamp(C.z, r.z0 + 5, r.z1 - 5);
-      heading = across <= 0 ? 0 : Math.PI;
-    } else {
-      C.z = r.pos + across;
-      C.x = clamp(C.x, r.x0 + 5, r.x1 - 5);
-      heading = across <= 0 ? -Math.PI / 2 : Math.PI / 2;
-    }
-    C.heading = heading;
-    C.vx = 0;
-    C.vz = 0;
-    C.speedF = 0;
-    C.speedR = 0;
-    C.steer = 0;
-    C.scrape = 0;
-    C.nitro = Math.max(C.nitro, 0.3);
-    lastForward.set(-Math.sin(heading), -Math.cos(heading));
+  });
+
+  function recoverCar(): void {
+    if (mode !== 'race') return;
+    const pose = race.respawn();
+    if (!pose) return;
+    resetCar(pose.x, pose.z, pose.heading);
     snapChase();
-    showToast('<b>BACK ON THE ROAD</b> · nearest lane found', 1500);
   }
 
