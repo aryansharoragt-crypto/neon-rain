@@ -1,7 +1,7 @@
 // Street furniture plan: lamps, traffic-signal gantries, guardrails, overpasses
 // and the solid poles. Drawn by the city mesh and collided by the car from the
 // same lists, so poles and rails sit exactly where their collision is.
-import { HW, HROADS, JUNCTIONS, VROADS, hwHeading, hwX, type HRoad, type VRoad } from './layout';
+import { HW, HROADS, JUNCTIONS, LOOP, PLAZAS, VROADS, hwHeading, hwX, loopPillars, type HRoad, type VRoad } from './layout';
 import type { BoxSpec } from './plan';
 
 export interface LampSpec {
@@ -87,6 +87,15 @@ export const LAMPS: LampSpec[] = (() => {
       }
     }
   }
+  // Plaza floodlights: one pole at each corner, arm reaching into the square.
+  for (const p of PLAZAS) {
+    const d = p.half - 0.9;
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        out.push({ px: p.x + sx * d, pz: p.z + sz * d, hx: p.x + sx * (d - 2.3), hz: p.z + sz * d, yaw: 0, warm: true });
+      }
+    }
+  }
   // Expressway: same 28 m rhythm, follows the bends.
   for (const side of [1, -1] as const) {
     for (const along of phaseAlong(HW.z1, HW.z0 + 8, side > 0 ? 10 : -4)) {
@@ -155,20 +164,17 @@ export const GANTRIES: Gantry[] = (() => {
 /** Overpasses across the expressway (bridge between the building rows). */
 export const OVERPASSES: OverpassSpec[] = [-1524, -2471].map((z) => ({ x: hwX(z), z, yaw: hwHeading(z) }));
 
-/** Guardrails: ring road perimeter, avenue dead end, expressway end. */
+/** Guardrails: outer ring perimeter (the world edge) and the expressway end. */
 export const RAILS: RailSpec[] = (() => {
   const out: RailSpec[] = [];
-  const X = 200;
-  const ZN = 50;
-  const ZS = -370;
-  const gap = 9.6; // Neon Ave passes through the ring on both sides
+  const X = 627.5;
+  const ZN = 428;
+  const ZS = -371.5;
+  const gap = 9.8; // Neon Ave leaves the city for the expressway through the south side
   out.push({ x: -X, z: (ZN + ZS) / 2, yaw: Math.PI / 2, len: ZN - ZS });
   out.push({ x: X, z: (ZN + ZS) / 2, yaw: Math.PI / 2, len: ZN - ZS });
-  for (const z of [ZN, ZS]) {
-    out.push({ x: -(gap + X) / 2, z, yaw: 0, len: X - gap });
-    out.push({ x: (gap + X) / 2, z, yaw: 0, len: X - gap });
-  }
-  out.push({ x: 0, z: 52.4, yaw: 0, len: 19.6, red: true }); // north end of Neon Ave
+  out.push({ x: 0, z: ZN, yaw: 0, len: 2 * X });
+  for (const s of [-1, 1]) out.push({ x: s * (gap + X) / 2, z: ZS, yaw: 0, len: X - gap });
   const ez = HW.z0 + 14;
   out.push({ x: hwX(ez), z: ez, yaw: hwHeading(ez), len: 2 * HW.half + 2, red: true }); // far end of the expressway
   return out;
@@ -203,5 +209,7 @@ export const POLES: PoleSpec[] = (() => {
       out.push({ x: o.x + off * c, z: o.z - off * s, r: 0.85 });
     }
   }
+  // Raised loop pillars: they stand on the outer ring kerbs, clear of junctions.
+  for (const p of loopPillars()) out.push({ x: p.x, z: p.z, r: 0.55 });
   return out;
 })();
