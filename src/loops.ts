@@ -63,18 +63,31 @@ export function loopWall(x: number, z: number, y: number): { nx: number; nz: num
   const hit = (nx: number, nz: number, over: number) => {
     if (over > 0 && (!best || over > best.pen)) best = { nx, nz, pen: over };
   };
-  // The catch bands are wider than the deck so a fast car is pushed back before it leaves the slab.
+  // The west and east legs run the full length of the deck, so each corner square belongs to
+  // a vertical leg and to the north or south leg. A car in a vertical leg lane may drive
+  // through the corner: the north and south rules then guard only the outer edge there.
+  const inLeg = Math.abs(x - LOOP.xW) <= LOOP.wall || Math.abs(x - LOOP.xE) <= LOOP.wall;
   // North leg: ramps and deck along z = LOOP.zN.
   if (Math.abs(x) >= LOOP.rampLo - 12 && Math.abs(x) <= LOOP.outer + 12 && Math.abs(z - LOOP.zN) <= 12) {
-    hit(0, z > LOOP.zN ? -1 : 1, Math.abs(z - LOOP.zN) - LOOP.wall);
+    const over = Math.abs(z - LOOP.zN) - LOOP.wall;
+    if (over > 0 && !(z < LOOP.zN && inLeg)) hit(0, z > LOOP.zN ? -1 : 1, over);
   }
-  // West and east legs along x = LOOP.xW / LOOP.xE.
-  for (const cx of [LOOP.xW, LOOP.xE]) {
-    if (Math.abs(x - cx) <= 12 && z >= -364 && z <= 430) hit(x > cx ? -1 : 1, 0, Math.abs(x - cx) - LOOP.wall);
+  // West and east legs along x = LOOP.xW / LOOP.xE. The outer edge is a wall for the whole
+  // length; the inner edge is a wall only between the north and south legs, because the corner
+  // openings (where the north and south legs join) are open road on the deck.
+  for (const sgn of [-1, 1]) {
+    const cx = sgn < 0 ? LOOP.xW : LOOP.xE;
+    const dx = x - cx;
+    if (Math.abs(dx) > 12 || z < LOOP.zS - LOOP.halfS || z > LOOP.zN + LOOP.half) continue;
+    const outerOver = sgn < 0 ? cx - LOOP.wall - x : x - (cx + LOOP.wall);
+    if (outerOver > 0) hit(sgn < 0 ? 1 : -1, 0, outerOver);
+    const innerOver = sgn < 0 ? x - (cx + LOOP.wall) : cx - LOOP.wall - x;
+    if (z > LOOP.zS + LOOP.halfS - 1 && z < LOOP.zN - LOOP.half + 1 && innerOver > 0) hit(sgn < 0 ? -1 : 1, 0, innerOver);
   }
   // South leg: wider deck, so its pillars stand on the ring road kerbs.
   if (Math.abs(z - LOOP.zS) <= 14 && Math.abs(x) <= LOOP.outer + 12) {
-    hit(0, z > LOOP.zS ? -1 : 1, Math.abs(z - LOOP.zS) - LOOP.wallS);
+    const over = Math.abs(z - LOOP.zS) - LOOP.wallS;
+    if (over > 0 && !(z > LOOP.zS && inLeg)) hit(0, z > LOOP.zS ? -1 : 1, over);
   }
   return best;
 }
