@@ -52,6 +52,7 @@
       for (let i = 0; i < n; i++) {
         time += dt;
         if (mode !== 'title' && mode !== 'paused') simulate(dt);
+        if (C.x < -640 && C.z < 90) ensureAlpine();
         alpineFrame(dt, time, camera, C.x, C.z, C.heading, C.speedF);
         city.group.visible = !alpineActive();
         pipeline.setAlpineDay(alpineActive());
@@ -179,6 +180,13 @@
   city.setGatesVisible(false);
   setView(initialCinematic, true);
   applyQuality(quality);
+  // Warm up: compile every shader the title, city, traffic, car and post passes use while the
+  // loading screen is still up, so the shader compile stall does not land on the first turn.
+  try {
+    renderer.compile(scene, camera);
+  } catch {
+    // Warm-up is an optimisation only.
+  }
   updateModeUi();
   syncUiForMode();
   updateTiltUi();

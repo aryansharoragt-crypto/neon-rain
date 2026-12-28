@@ -71,7 +71,7 @@ import { GameAudio } from './audio';
 import { MAX_VOL_LIGHTS } from './shaders';
 import { districtName } from './districts';
 import { DISTRICT_BOXES } from './districtprops';
-import { QUALITY, QUALITY_LABEL, isQualityPref, loadQualityPref, qualityDpr, saveQualityPref, type QualityId, type QualityPref } from './quality';
+import { QUALITY, QUALITY_LABEL, detectHardware, isQualityPref, loadQualityPref, qualityDpr, saveQualityPref, type QualityId, type QualityPref } from './quality';
 import { drawMinimapBase, junctionWays, nextCue, routeCue, wayfindInstances, type Cue } from './wayfind';
 
 type Mode = 'title' | 'playing' | 'paused' | 'result' | 'free' | 'chase' | 'race';
@@ -340,8 +340,16 @@ async function boot() {
     return l;
   });
 
+  // First guess from the machine (cores, memory, WebGL renderer): weak hardware starts LOW.
+  const hw = detectHardware();
   const city: City = buildCity(scene, tex);
-  buildAlpine(scene);
+  // Alpine Pass is built the first time the car gets close to it, not on the title street.
+  let alpineBuilt = false;
+  const ensureAlpine = (): void => {
+    if (alpineBuilt) return;
+    alpineBuilt = true;
+    buildAlpine(scene);
+  };
   const car: CarVisual = createCar(tex);
   scene.add(car.root);
   const pipeline: RenderPipeline = createRenderPipeline(renderer, scene, camera, tex, { mobile: perfMobile });
