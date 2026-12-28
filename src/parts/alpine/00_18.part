@@ -1,0 +1,80 @@
+      for (let r = 0; r < DEFS.length; r++) {
+        const y0 = r * 256;
+        ctx.save();
+        ctx.translate(0, y0);
+        ctx.fillStyle = '#6a5643';
+        ctx.fillRect(148, 128, 16, 128);
+        ctx.fillRect(348, 128, 16, 128);
+        ctx.fillStyle = '#c9a36b';
+        ctx.fillRect(18, 14, 476, 138);
+        ctx.strokeStyle = 'rgba(96,68,38,0.4)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(18, 62);
+        ctx.lineTo(494, 60);
+        ctx.moveTo(18, 106);
+        ctx.lineTo(494, 108);
+        ctx.stroke();
+        ctx.strokeStyle = '#7a5a36';
+        ctx.lineWidth = 8;
+        ctx.strokeRect(18, 14, 476, 138);
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.font = '700 64px "Arial Narrow", Arial, sans-serif';
+        ctx.fillStyle = 'rgba(255,240,210,0.5)';
+        ctx.fillText(DEFS[r]!.text, w / 2 + 2, 87);
+        ctx.fillStyle = '#3a2a17';
+        ctx.fillText(DEFS[r]!.text, w / 2, 85);
+        ctx.restore();
+      }
+    });
+    const pos: number[] = [];
+    const uv: number[] = [];
+    const idx: number[] = [];
+    for (let r = 0; r < DEFS.length; r++) {
+      const d = DEFS[r]!;
+      const s = sNear(d.x, d.z);
+      const p = pathAt(s);
+      const side = -1;
+      const off = HALF + 4.8;
+      const cx = p.x - p.tz * side * off;
+      const cz = p.z + p.tx * side * off;
+      const yaw = Math.atan2(-p.tx, -p.tz) - side * 0.35;
+      const hw = d.w / 2;
+      const hh = d.w * 0.5;
+      const ca = Math.cos(yaw);
+      const sa = Math.sin(yaw);
+      const vLo = 1 - ((r + 1) * 256) / 1024;
+      const vHi = 1 - (r * 256) / 1024;
+      const base = pos.length / 3;
+      const corners: [number, number, number, number][] = [
+        [-hw, 0, 0, vLo],
+        [hw, 0, 1, vLo],
+        [hw, hh, 1, vHi],
+        [-hw, hh, 0, vHi],
+      ];
+      for (const c of corners) {
+        pos.push(cx + c[0] * ca, c[1], cz - c[0] * sa);
+        uv.push(c[2], c[3]);
+      }
+      idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    geo.setIndex(idx);
+    const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: atlas, alphaTest: 0.3, side: THREE.DoubleSide, toneMapped: false, fog: false }));
+    mesh.name = 'alpine-signs';
+    mesh.frustumCulled = false;
+    group.add(mesh);
+  }
+
+  /* ---------- Snow spray off the wheels (one Points object) ---------- */
+  const SPRAY_N = 300;
+  const sPos = new Float32Array(SPRAY_N * 3);
+  const sVel = new Float32Array(SPRAY_N * 3);
+  const sLife = new Float32Array(SPRAY_N);
+  for (let i = 0; i < SPRAY_N; i++) sPos[i * 3 + 1] = -999;
+  const sGeo = new THREE.BufferGeometry();
+  sGeo.setAttribute('position', new THREE.BufferAttribute(sPos, 3));
+  const spray = new THREE.Points(

@@ -1,0 +1,86 @@
+    sGeo,
+    new THREE.PointsMaterial({
+      map: glowTex(64, 255, 255, 255, 0.9),
+      color: 0xffffff,
+      size: 1.5,
+      sizeAttenuation: true,
+      transparent: true,
+      opacity: 0.55,
+      depthWrite: false,
+      toneMapped: false,
+      fog: false,
+    }),
+  );
+  spray.frustumCulled = false;
+  spray.name = 'alpine-spray';
+  group.add(spray);
+
+  sys = {
+    group,
+    spray: { pos: sPos, vel: sVel, life: sLife, bi: 0, acc: 0, side: 1, geo: sGeo },
+    inAlpine: false,
+    sky,
+    sun,
+  };
+  // Rough stretches are stored for the frame update (extra spray).
+  roughRanges = ROUGH;
+}
+
+/** Road-stretch ranges where the snow is churned up (more wheel spray). */
+let roughRanges: [number, number][] = [];
+
+/** Add one snow puff behind a wheel at (x, z), facing heading, at speed (m/s). */
+function emitPuff(x: number, z: number, heading: number, speed: number, side: number, rnd: () => number): void {
+  if (!sys) return;
+  const sp = sys.spray;
+  const i = sp.bi;
+  sp.bi = (sp.bi + 1) % sp.life.length;
+  const fx = -Math.sin(heading);
+  const fz = -Math.cos(heading);
+  const rx = -fz;
+  const rz = fx;
+  sp.pos[i * 3] = x - fx * 1.5 + rx * side * 0.84;
+  sp.pos[i * 3 + 1] = 0.3;
+  sp.pos[i * 3 + 2] = z - fz * 1.5 + rz * side * 0.84;
+  const back = speed * 0.2 + 1.4;
+  const out = 1.1 + rnd() * 2.0;
+  sp.vel[i * 3] = -fx * back + rx * side * out;
+  sp.vel[i * 3 + 1] = 1.5 + rnd() * 2.6;
+  sp.vel[i * 3 + 2] = -fz * back + rz * side * out;
+  sp.life[i] = 0.5 + rnd() * 0.45;
+}
+
+let spawnRnd = 12345;
+
+/** Snow spray for bots and online cars on the Alpine Pass. */
+export function alpineSpray(x: number, z: number, heading: number, speed: number): void {
+  if (!sys || !sys.group.visible) return;
+  const v = Math.abs(speed);
+  if (v < 6) return;
+  spawnRnd = (spawnRnd * 1664525 + 1013904223) >>> 0;
+  if ((spawnRnd & 255) / 256 > Math.min(1, (v - 4) / 14) * 0.5) return;
+  emitPuff(x, z, heading, v, spawnRnd & 2 ? 1 : -1, () => {
+    spawnRnd = (spawnRnd * 1664525 + 1013904223) >>> 0;
+    return (spawnRnd & 65535) / 65536;
+  });
+}
+
+/** Per-frame update: snow spray, sky and sun follow, day body class. */
+export function alpineFrame(dt: number, time: number, camera: THREE.Camera, carX: number, carZ: number, heading: number, speed: number): void {
+  if (!sys) return;
+  const cam = camera.position;
+  const inA = cam.x < ALPINE.x1 + 60 && cam.x > ALPINE.x0 - 80 && cam.z < ALPINE.z1 + 60 && cam.z > ALPINE.z0 - 80;
+  if (inA !== sys.inAlpine) {
+    sys.inAlpine = inA;
+    sys.group.visible = inA;
+    document.body.classList.toggle('alpine-grade', inA);
+  }
+  if (!inA) return;
+
+  // Sky dome and sun travel with the camera, so the horizon and sun stay far away.
+  sys.sky.position.copy(cam);
+  sys.sun.position.copy(cam).addScaledVector(SUN_DIR, 470);
+
+  const d = Math.min(dt, 0.05);
+  const sp = sys.spray;
+  // Player car spray: a steady stream from each rear wheel, heavier on rough stretches.
