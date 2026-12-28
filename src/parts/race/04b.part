@@ -126,6 +126,7 @@
     const tune = RACE_TUNE[difficulty];
     vlim = limitSpeeds(c, tune.latAccel);
     grid = gridFor(c, 6);
+    dressCourse(kit, c);
     bots = [];
     for (let i = 0; i < n; i++) {
       const g = grid[i]!;
