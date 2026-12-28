@@ -143,6 +143,7 @@
     if (mode !== 'playing' && mode !== 'free') return;
     const g = city.gates[run.nextGate];
     if (!g) return;
+    g.hidden = true;
     g.group.visible = false;
     if (mode === 'free') {
       // Free roam: every expressway gate adds 250 points; the last one ends the run.

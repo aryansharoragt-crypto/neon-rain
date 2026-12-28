@@ -75,17 +75,22 @@
   // when the frame time has plenty of room for a few seconds in a row.
   let qualityPref: QualityPref = loadQualityPref();
   let quality: QualityId = qualityPref === 'auto' ? 'low' : qualityPref;
-  let dpr = qualityDpr(quality);
+  let dpr = qualityDpr(quality, isTouchUi);
   let perfWarm = 0;
   let perfAccum = 0;
   let perfFrames = 0;
   let autoGood = 0;
 
+  // The mirror pass draws only near tiles, and on LOW only the lighter reflected set.
+  pipeline.beforeMirror = () => city.beginMirror();
+  pipeline.afterMirror = () => city.endMirror();
+
   function applyQuality(next: QualityId) {
     quality = next;
-    dpr = qualityDpr(quality);
+    dpr = qualityDpr(quality, isTouchUi);
     pipeline.setQuality(QUALITY[quality]);
     pipeline.setSize(window.innerWidth, window.innerHeight, dpr);
+    city.setMirrorRules(QUALITY[quality].mirrorDist, quality === 'low');
     updateQualityUi();
   }
 
