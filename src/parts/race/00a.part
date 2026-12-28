@@ -3,14 +3,41 @@ import { hwX } from './layout';
 import { SHAPE_SPEC, makeCarParts, type CarShape } from './traffic';
 
 /* ------------------------------------------------------------------ */
-/* Race mode: two tracks on the real streets, up to five bot racers.   */
+/* Race mode: four tracks on the real streets, up to five bot racers.  */
 /* Track lines sit on the centre lanes of real roads, so bots and the  */
 /* markers never cut through blocks. Forward is -Z, like the car.      */
 /* ------------------------------------------------------------------ */
 
-export type RaceTrackId = 'circuit' | 'sprint';
+export type RaceTrackId = 'circuit' | 'sprint' | 'downtown' | 'reactor';
 export type RaceDifficulty = 'easy' | 'normal' | 'hard';
 export type RacePhase = 'idle' | 'countdown' | 'racing' | 'done';
+export type RaceEvent = 'count' | 'go' | 'lap' | 'sector' | 'best';
+export type RaceTrackTag = 'EASY' | 'MEDIUM' | 'HARD';
+
+export interface RaceTrackInfo {
+  id: RaceTrackId;
+  name: string;
+  blurb: string; // short line on the setup sheet: what the track feels like
+  tag: RaceTrackTag;
+  laps: number;
+  loop: boolean;
+}
+
+/** The four race tracks: name, feel, difficulty tag, laps. */
+export const RACE_TRACKS: RaceTrackInfo[] = [
+  { id: 'circuit', name: 'NEON RING CIRCUIT', blurb: 'FAST SWEEPERS, RING TUNNEL & ALLEY HAIRPIN', tag: 'EASY', laps: 2, loop: true },
+  { id: 'sprint', name: 'EXPRESSWAY SPRINT', blurb: 'CHICANE ALLEY, RAMP JUMP & HIGHWAY FINISH', tag: 'MEDIUM', laps: 1, loop: false },
+  { id: 'downtown', name: 'DOWNTOWN GRID', blurb: 'TIGHT ALLEYS, CUT-THROUGH & HARD BRAKING', tag: 'HARD', laps: 3, loop: true },
+  { id: 'reactor', name: 'REACTOR RUN', blurb: 'LONG HIGHWAY, TUNNEL & ONE BIG JUMP', tag: 'HARD', laps: 1, loop: false },
+];
+
+export function raceNormalizeTrack(v: unknown): RaceTrackId {
+  return v === 'sprint' || v === 'downtown' || v === 'reactor' ? v : 'circuit';
+}
+
+export function raceTrackInfo(id: RaceTrackId): RaceTrackInfo {
+  return RACE_TRACKS.find((t) => t.id === id) ?? RACE_TRACKS[0]!;
+}
 
 export interface RaceSetup {
   track: RaceTrackId;
@@ -111,6 +138,8 @@ export interface RaceHudState {
   hint: string;
   count: string; // '3' | '2' | '1' | 'GO!' | ''
   go: boolean;
+  rush: number; // 0..1: on the fastest straight at speed (camera and speed-line boost)
+  reset: boolean; // reset hold active: the car is pinned for a moment
 }
 
 export interface RaceGridPose {
@@ -132,6 +161,12 @@ export interface RaceSystem {
   bumpBot(index: number, nx: number, nz: number, closing: number): void;
   hud(): RaceHudState;
   finishPlayerNow(): void;
+  /** Reset helper: nearest race-line point facing the right way, or null when there is no race / guest mirror. */
+  respawn(): RaceGridPose | null;
+  /** Start the short reset hold: the car is pinned for a moment, then drives again. */
+  penalizeReset(): void;
+  /** Height of the local car in a jump (0 on the ground). */
+  playerLift(): number;
   /** Online host: apply a guest's input. */
   setRemoteInput(id: string, inp: RemoteInput): void;
   /** Online host: a guest left the room; the car carries on without them. */
