@@ -54,21 +54,41 @@ export function attachCarLights(car: CarVisual, tex: { glow: THREE.Texture }): C
     body.add(s);
     glows.push(s);
   }
+  const glowMat2 = glowMat.clone();
 
   /* ---------------- Amber indicator lamps: front and rear corners ---------------- */
   const lampGeo = new RoundedBoxGeometry(1, 1, 1, 1, 0.02);
   const amberL = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.32, 0.12, 0.03), toneMapped: false, name: 'AmberL' });
   const amberR = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.32, 0.12, 0.03), toneMapped: false, name: 'AmberR' });
-  const lamp = (m: THREE.Material, x: number, y: number, z: number, sx: number, sy: number, sz: number) => {
-    const mesh = new THREE.Mesh(lampGeo, m);
-    mesh.position.set(x, y, z);
-    mesh.scale.set(sx, sy, sz);
-    body.add(mesh);
+  // Front and rear lamps on each side are baked into one mesh per material: 2 draws instead of 4.
+  const lampPart = (x: number, y: number, z: number, sx: number, sy: number, sz: number): THREE.BufferGeometry => {
+    const g = lampGeo.clone();
+    g.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion(), new THREE.Vector3(sx, sy, sz)));
+    return g;
   };
-  lamp(amberL, -0.76, 0.72, -2.315, 0.15, 0.065, 0.06);
-  lamp(amberR, 0.76, 0.72, -2.315, 0.15, 0.065, 0.06);
-  lamp(amberL, -0.925, 0.86, 2.335, 0.13, 0.075, 0.06);
-  lamp(amberR, 0.925, 0.86, 2.335, 0.13, 0.075, 0.06);
+  const amberSide = (dx: number): THREE.BufferGeometry => {
+    const g = lampPart(dx * 0.76, 0.72, -2.315, 0.15, 0.065, 0.06);
+    const r = lampPart(dx * 0.925, 0.86, 2.335, 0.13, 0.075, 0.06);
+    const merged = new THREE.BufferGeometry();
+    const countA = g.getAttribute('position').count;
+    for (const key of ['position', 'normal', 'uv'] as const) {
+      const at = g.getAttribute(key), bt = r.getAttribute(key);
+      const arr = new Float32Array((countA + bt.count) * at.itemSize);
+      arr.set(at.array as Float32Array, 0);
+      arr.set(bt.array as Float32Array, countA * at.itemSize);
+      merged.setAttribute(key, new THREE.BufferAttribute(arr, at.itemSize));
+    }
+    if (g.index && r.index) {
+      const ia = g.index, ib = r.index;
+      const idx = new Uint32Array(ia.count + ib.count);
+      idx.set(ia.array as Uint32Array, 0);
+      for (let i = 0; i < ib.count; i++) idx[ia.count + i] = (ib.array as Uint32Array)[i]! + countA;
+      merged.setIndex(new THREE.BufferAttribute(idx, 1));
+    }
+    return merged;
+  };
+  body.add(new THREE.Mesh(amberSide(-1), amberL));
+  body.add(new THREE.Mesh(amberSide(1), amberR));
 
   let curBrake = false;
   function applyBrake(on: boolean) {
@@ -80,6 +100,7 @@ export function attachCarLights(car: CarVisual, tex: { glow: THREE.Texture }): C
     washMat.color.setRGB(w, w * 0.09, w * 0.05);
   }
   applyBrake(false);
+  void glowMat2;
 
   // Follow the car's own cinematic switch so the low-poly view stays clean.
   const orig = car.setCinematic.bind(car);

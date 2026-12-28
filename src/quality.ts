@@ -12,13 +12,15 @@ export interface QualityPreset {
   vol: boolean; // volumetric light pass
   bloomRes: number; // bloom target scale (1 = the half-res default of the pass)
   mirror: number; // planar reflection target scale
+  mirrorDist: number; // mirror pass draws only tiles this close to the car (metres)
   rain: number; // share of rain streaks drawn
+  maxDprTouch: number; // devicePixelRatio cap on phones and tablets
 }
 
 export const QUALITY: Record<QualityId, QualityPreset> = {
-  low: { renderScale: 0.6, maxDpr: 1.0, vol: false, bloomRes: 0.5, mirror: 0.5, rain: 0.4 },
-  medium: { renderScale: 0.8, maxDpr: 1.25, vol: true, bloomRes: 0.75, mirror: 0.8, rain: 0.7 },
-  high: { renderScale: 1.0, maxDpr: 1.5, vol: true, bloomRes: 1.0, mirror: 1.0, rain: 1.0 },
+  low: { renderScale: 0.6, maxDpr: 1.0, vol: false, bloomRes: 0.5, mirror: 0.35, mirrorDist: 130, rain: 0.4, maxDprTouch: 0.75 },
+  medium: { renderScale: 0.8, maxDpr: 1.25, vol: true, bloomRes: 0.75, mirror: 0.7, mirrorDist: 180, rain: 0.7, maxDprTouch: 1.0 },
+  high: { renderScale: 1.0, maxDpr: 1.5, vol: true, bloomRes: 1.0, mirror: 1.0, mirrorDist: 220, rain: 1.0, maxDprTouch: 1.25 },
 };
 
 export const QUALITY_LABEL: Record<QualityPref, string> = {
@@ -50,8 +52,10 @@ export function saveQualityPref(p: QualityPref): void {
   }
 }
 
-/** Canvas pixel ratio for a quality level: device pixels capped, then scaled. */
-export function qualityDpr(q: QualityId): number {
+/** Canvas pixel ratio for a quality level: device pixels capped, then scaled.
+ *  Phones and tablets get a lower cap: their screens have a very high DPR. */
+export function qualityDpr(q: QualityId, touch = false): number {
   const p = QUALITY[q];
-  return Math.min(window.devicePixelRatio || 1, p.maxDpr) * p.renderScale;
+  const cap = touch ? p.maxDprTouch : p.maxDpr;
+  return Math.min(window.devicePixelRatio || 1, cap) * p.renderScale;
 }

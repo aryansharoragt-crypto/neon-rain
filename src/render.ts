@@ -34,7 +34,7 @@ class MirrorPass {
 
   resize(width: number, height: number, scale = 1) {
     const baseW = Math.max(256, Math.min(640, Math.floor(width * 0.48)));
-    const w = Math.max(160, Math.floor(baseW * scale));
+    const w = Math.max(128, Math.floor(baseW * scale));
     const h = Math.max(90, Math.floor(w * (height / Math.max(1, width))));
     this.rt.setSize(w, h);
   }
@@ -86,6 +86,9 @@ export interface RenderPipeline {
   setSize(w: number, h: number, dpr: number): void;
   /** Applies a quality preset (volumetric pass, bloom scale, mirror scale, rain share). */
   setQuality(q: QualityPreset): void;
+  /** Called just before / after the planar mirror render, for near-tile mirror culling. */
+  beforeMirror?: () => void;
+  afterMirror?: () => void;
   setRoadMaterial(mat: THREE.ShaderMaterial): void;
   captureEnvironment(scene: THREE.Scene, carRoot: THREE.Object3D): THREE.WebGLCubeRenderTarget;
   /** Mirrors the camera, renders the reflection target, and updates road uniforms. */
@@ -151,7 +154,7 @@ export function createRenderPipeline(
   scene.add(rain);
   const rainTotal = mobileRain;
   // Current quality preset. HIGH is the default look of the pass.
-  let qState: QualityPreset = { renderScale: 1, maxDpr: 1.5, vol: true, bloomRes: 1, mirror: 1, rain: 1 };
+  let qState: QualityPreset = { renderScale: 1, maxDpr: 1.5, vol: true, bloomRes: 1, mirror: 1, mirrorDist: 220, rain: 1, maxDprTouch: 1.25 };
   let lastW = size.x;
   let lastH = size.y;
   let lastDpr = dpr0;
@@ -246,7 +249,10 @@ export function createRenderPipeline(
       cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
       // Alpine Pass has no planar road, so the mirror pass is skipped there.
       if (pipeline.cinematic && !alpineDay) {
+        // Mirror pass sees only near tiles (the city swaps tile visibility around it).
+        pipeline.beforeMirror?.();
         mirror.render(renderer, scene, cam);
+        pipeline.afterMirror?.();
         if (roadMat) {
           roadMat.uniforms.tReflect!.value = mirror.rt.texture;
           (roadMat.uniforms.uTexMatrix!.value as THREE.Matrix4).copy(mirror.texMatrix);
