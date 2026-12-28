@@ -1,0 +1,62 @@
+    const near = (ax: number, az: number, r: number) => (ax - px) * (ax - px) + (az - pz) * (az - pz) <= r * r;
+    const A = kit.anchors;
+    kit.board.visible = near(A.start.x, A.start.z, 170);
+    // The start gate instance is never parked: the start line always draws. The finish
+    // gate, tunnel arches, tunnel glow strips, ring gates and reactor cores are parked far
+    // away when the car is out of range (finish 230 m, tunnel 200 m, rings/cores 320 m).
+    const arr = kit.solid.instanceMatrix.array as Float32Array;
+    arr.set(kit.solidBase);
+    const park = (i: number): void => {
+      const o = i * 16;
+      arr[o + 12] = 0;
+      arr[o + 13] = -10000;
+      arr[o + 14] = 0;
+    };
+    if (A.finishIdx >= 0 && !near(A.finish!.x, A.finish!.z, 230)) park(A.finishIdx);
+    if (!A.tunnel.some((p) => near(p.x, p.z, 200))) for (let i = A.tunFrom; i < A.tunTo; i++) park(i);
+    for (const r of kit.ringsPos) if (!near(r.x, r.z, 320)) park(r.i);
+    for (const r of kit.coresPos) if (!near(r.x, r.z, 320)) park(r.i);
+    kit.solid.instanceMatrix.needsUpdate = true;
+    kit.ramps.visible = kit.ramps.count > 0 && A.ramps.some((p) => near(p.x, p.z, 220));
+    for (let j = 0; j < kit.humans.length; j++) {
+      const v = kit.humans[j]!;
+      const h = j > 0 && j < humanIds.length ? remotes[j - 1] : undefined;
+      if (!h || mirror) {
+        v.grp.visible = false;
+        continue;
+      }
+      v.grp.visible = true;
+      v.grp.position.set(h.x, c ? rampLift(c, h.s) : 0, h.z);
+      v.grp.rotation.y = h.heading;
+      if (c && c.id === 'alpine') alpineSpray(h.x, h.z, h.heading, h.speed);
+    }
+    const pulse = 0.78 + 0.22 * Math.sin(time * 3.8);
+    kit.chevTint.value.setRGB(0.62 + 0.38 * pulse, 0.82 + 0.18 * pulse, 1.0);
+    kit.chevAltTint.value.setRGB(0.62 + 0.38 * pulse, 1.0, 0.74 + 0.2 * pulse);
+  }
+
+  function start(next: RaceSetup): RaceGridPose {
+    const track: RaceTrackId = raceNormalizeTrack(next.track);
+    const difficulty: RaceDifficulty = next.difficulty === 'easy' || next.difficulty === 'hard' ? next.difficulty : 'normal';
+    const hs = (next.humans && next.humans.length ? next.humans : [{ id: 'local', name: 'YOU' }]).slice(0, 6);
+    online = !!next.online;
+    mirror = false;
+    mirrorState = null;
+    pendingResult = null;
+    humanIds = hs.map((h) => h.id);
+    humanNames = hs.map((h) => h.name);
+    const n = online
+      ? Math.max(0, Math.min(5, Math.round(Number(next.bots) || 0), 6 - hs.length))
+      : Math.max(3, Math.min(5, Math.round(Number(next.bots) || 4)));
+    setup = { track, bots: n, difficulty, online, humans: hs };
+    const c = courseFor(track);
+    course = c;
+    const tune = RACE_TUNE[difficulty];
+    vlim = limitSpeeds(c, tune.latAccel);
+    grid = gridFor(c, 6);
+    dressCourse(kit, c);
+    bots = [];
+    for (let i = 0; i < n; i++) {
+      const g = grid[i]!;
+      const jitter = ((i * 0.618 + 0.27) % 1) - 0.5; // -0.5..0.5
+      bots.push({

@@ -1,0 +1,105 @@
+        i,
+        x: g.x,
+        z: g.z,
+        heading: g.heading,
+        speed: 0,
+        s: gridS(c, i),
+        lap: 0,
+        finished: false,
+        finishTime: 0,
+        lapStart: 0,
+        bestLap: 0,
+        slowT: 0,
+        avoid: 0,
+        avoidT: 0,
+        stuckT: 0,
+        top: tune.top * (1 + jitter * 2 * tune.spread),
+        accel: tune.accel * (0.96 + 0.08 * ((i * 0.37 + 0.2) % 1)),
+        brake: tune.brake,
+      });
+    }
+    remotes = [];
+    for (let j = 1; j < hs.length; j++) remotes.push(newRemoteCar(j, c, tune));
+    for (let i = 0; i < kit.bots.length; i++) kit.bots[i]!.grp.visible = i < n;
+    setHumanTags(kit, humanNames, humanNames.map(() => false));
+    for (let j = 0; j < kit.humans.length; j++) {
+      const v = kit.humans[j]!;
+      const h = j > 0 ? remotes[j - 1] : undefined;
+      v.grp.visible = !!h;
+      if (h) {
+        v.grp.position.set(h.x, 0, h.z);
+        v.grp.rotation.y = h.heading;
+      }
+    }
+    phase = 'countdown';
+    countdown = 3.0;
+    lastCount = 0;
+    goT = 0;
+    raceTime = 0;
+    playerLap = 0;
+    playerBest = 0;
+    playerLapStart = 0;
+    playerFinished = false;
+    playerTop = 0;
+    firstFinishAt = 0;
+    playerFinishAt = 0;
+    finishInfo = null;
+    order = [];
+    sectorNext = 0;
+    sectorPrev = 0;
+    playerAirTop = 0;
+    playerAirLen = 0;
+    resetHold = 0;
+    const pg = grid[n]!;
+    let s0 = courseAt(pg, c, undefined, true).s;
+    if (c.loop) s0 = ((s0 % c.len) + c.len) % c.len;
+    playerS = s0;
+    playerPrevS = s0;
+    lastP = { x: pg.x, z: pg.z, heading: pg.heading, speed: 0 };
+    updateRanking();
+    syncVisuals(0);
+    return { x: pg.x, z: pg.z, heading: pg.heading };
+  }
+
+  function clear(): void {
+    phase = 'idle';
+    bots = [];
+    remotes = [];
+    finishInfo = null;
+    order = [];
+    online = false;
+    mirror = false;
+    mirrorState = null;
+    pendingResult = null;
+    resetHold = 0;
+    playerAirTop = 0;
+    playerAirLen = 0;
+    kit.board.visible = false;
+    for (const v of kit.bots) v.grp.visible = false;
+    for (const v of kit.humans) v.grp.visible = false;
+    kit.solid.count = 0;
+  }
+
+  function update(dt: number, time: number, p: RacePlayerState): RaceFinishInfo | null {
+    if (mirror) return updateMirror(dt, time);
+    if (phase === 'idle' || !course) return null;
+    lastP = p;
+    if (finishInfo) {
+      const out = finishInfo;
+      finishInfo = null;
+      return out;
+    }
+    if (phase === 'done') return null;
+    if (resetHold > 0) resetHold = Math.max(0, resetHold - dt);
+    if (phase === 'countdown') {
+      countdown -= dt;
+      const shown = Math.max(1, Math.ceil(countdown));
+      if (countdown > 0 && shown !== lastCount) {
+        lastCount = shown;
+        onEvent?.('count');
+        raceDrawBoard(kit, String(shown), kit.boardSub, false);
+      }
+      if (countdown <= 0) {
+        phase = 'racing';
+        goT = 0.95;
+        raceTime = 0;
