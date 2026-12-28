@@ -1,0 +1,76 @@
+    { x1: LN.mainS, z1: LN.crossS_w, x2: LN.alleyE_s, z2: LN.crossS_w, cut: 11 },
+    { x1: LN.alleyE_s, z1: LN.crossS_w, x2: LN.alleyE_s, z2: LN.ringS_w, cut: 10 },
+    { x1: LN.alleyE_s, z1: LN.ringS_w, x2: LN.mainS, z2: LN.ringS_w, cut: 12 },
+    { x1: LN.mainS, z1: LN.ringS_w, x2: LN.mainS, z2: -420, cut: 0 },
+  ];
+  const raw = pathFromSegs(segs, false);
+  for (let z = -424; z >= -2750; z -= 8) raw.push({ x: hwX(z) - RACE_OFF, z });
+  const c = resampleCourse(raw, false, 1);
+  c.id = 'reactor';
+  for (let i = 0; i < c.pts.length; i++) {
+    if (c.pts[i]!.z <= -2550) {
+      c.finishS = c.cum[i]!;
+      break;
+    }
+  }
+  c.sectors = [c.finishS / 3, (c.finishS * 2) / 3];
+  const t0 = courseSNear(c, hwX(-860) - RACE_OFF, -860);
+  const t1 = courseSNear(c, hwX(-960) - RACE_OFF, -960);
+  const rp = courseSNear(c, hwX(-1440) - RACE_OFF, -1440);
+  const core = courseSNear(c, hwX(-1780) - RACE_OFF, -1780);
+  c.zones = [
+    { k: 'ring', s: t0, w: 13, color: 0x7dff6a },
+    { k: 'tunnel', s0: t0, s1: t1, w: 26 },
+    { k: 'ramp', s: rp, len: 12, h: 2.5, air: 48, w: 19 },
+    { k: 'core', s: core, side: -1, color: 0x7dff6a },
+  ];
+  return c;
+}
+
+function courseAlpine(): RaceCourse {
+  // The mountain road starts with a short run-in before the start line; the course starts at the line.
+  let i0 = 0;
+  while (i0 < ALPINE_PATH.length - 1 && ALPINE_PATH[i0]!.z > -119) i0++;
+  const c = resampleCourse(ALPINE_PATH.slice(i0), false, 1);
+  c.id = 'alpine';
+  for (let i = 0; i < c.pts.length; i++) {
+    if (c.cum[i]! > 2000 && c.pts[i]!.z >= -385) {
+      c.finishS = c.cum[i]!;
+      break;
+    }
+  }
+  c.sectors = [c.finishS / 3, (c.finishS * 2) / 3];
+  const rp = courseSNear(c, -1670, -852);
+  // Two more jumps on the long straights: the descent back to the valley and the finish straight.
+  const rp2 = courseSNear(c, -1353, -817);
+  const rp3 = courseSNear(c, -976, -498);
+  const t0 = courseSNear(c, -1670, -958);
+  const t1 = courseSNear(c, -1670, -1032);
+  c.zones = [
+    { k: 'ramp', s: rp, len: 12, h: 2.4, air: 44, w: 19 },
+    { k: 'ramp', s: rp2, len: 12, h: 2.2, air: 36, w: 19 },
+    { k: 'ring', s: t0, w: 13, color: 0x9fdcff },
+    { k: 'tunnel', s0: t0, s1: t1, w: 26 },
+    { k: 'ramp', s: rp3, len: 12, h: 2.4, air: 38, w: 19 },
+  ];
+  return c;
+}
+
+function courseFor(id: RaceTrackId): RaceCourse {
+  if (id === 'sprint') return courseSprint();
+  if (id === 'downtown') return courseDowntown();
+  if (id === 'reactor') return courseReactor();
+  if (id === 'alpine') return courseAlpine();
+  return courseCircuit();
+}
+
+/** Six grid boxes behind the start line, two columns, pointing down the course. */
+function gridFor(c: RaceCourse, slots: number): RaceGridPose[] {
+  const p0 = c.pts[0]!;
+  const d = c.dirs[0]!;
+  const rx = -d.z;
+  const rz = d.x;
+  const heading = Math.atan2(-d.x, -d.z);
+  const out: RaceGridPose[] = [];
+  for (let i = 0; i < slots; i++) {
+    const back = 8 + Math.floor(i / 2) * 7;
