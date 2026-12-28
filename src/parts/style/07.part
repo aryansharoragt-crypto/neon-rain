@@ -1,0 +1,40 @@
+
+/* ---------------- Quality selector (performance pass) ---------------- */
+.quality-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+.quality-label {
+  font-size: 10px;
+  letter-spacing: 0.22em;
+  opacity: 0.72;
+  margin-right: 2px;
+}
+.modal-card .quality-row {
+  justify-content: center;
+  margin: 4px 0 14px;
+}
+.q-chip {
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(10, 12, 20, 0.55);
+  color: inherit;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+.q-chip:hover {
+  border-color: rgba(25, 227, 255, 0.7);
+}
+.q-chip.active {
+  border-color: #19e3ff;
+  background: rgba(25, 227, 255, 0.16);
+  color: #eafcff;
+}
