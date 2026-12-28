@@ -24,6 +24,27 @@
     }
   }
 
+  const _hideM = new THREE.Matrix4().makeTranslation(0, -10000, 0);
+  const _numOff = new THREE.Matrix4();
+  const _numM = new THREE.Matrix4();
+
+  /** Place one bot's roof-number and name-tag cards (instances i and n+i) or park them when far. */
+  function placeBotCard(i: number, v: BotVisual, x: number, y: number, z: number, heading: number, dd: number): void {
+    const n = kit.bots.length;
+    if (dd < 75) {
+      _numOff.makeTranslation(0, v.numY, v.numZ);
+      _numM.makeRotationY(heading).setPosition(x, y, z).multiply(_numOff);
+      kit.cards.setMatrixAt(i, _numM);
+    } else {
+      kit.cards.setMatrixAt(i, _hideM);
+    }
+    if (dd < 90) {
+      kit.cards.setMatrixAt(n + i, _numM.identity().setPosition(x, y + v.tagY, z));
+    } else {
+      kit.cards.setMatrixAt(n + i, _hideM);
+    }
+  }
+
   function syncVisuals(time: number): void {
     const c = course;
     const px = lastP ? lastP.x : 0;
@@ -33,21 +54,42 @@
       const b = bots[i];
       if (!b) {
         v.grp.visible = false;
+        placeBotCard(i, v, 0, 0, 0, 0, 1e9);
         continue;
       }
+      const by = c ? rampLift(c, b.s) : 0;
       v.grp.visible = true;
-      v.grp.position.set(b.x, c ? rampLift(c, b.s) : 0, b.z);
+      v.grp.position.set(b.x, by, b.z);
       v.grp.rotation.y = b.heading;
-      // Bot detail (wheels, trim, lamps) draws only within 60 m; roof number and name tag within 90 m.
-      const dd = Math.hypot(b.x - px, b.z - pz);
-      const det = v.grp.getObjectByName('bot-detail');
-      if (det) det.visible = dd < 45;
-      const numM = v.grp.getObjectByName('bot-num');
-      if (numM) numM.visible = dd < 75;
-      const tagM = v.grp.getObjectByName('bot-tag');
-      if (tagM) tagM.visible = dd < 90;
+      // Bot body carries full detail at every distance (merged). Roof number draws within 75 m,
+      // name tag within 90 m: both are instances of one shared card draw.
+      placeBotCard(i, v, b.x, by, b.z, b.heading, Math.hypot(b.x - px, b.z - pz));
       if (c && c.id === 'alpine') alpineSpray(b.x, b.z, b.heading, b.speed);
     }
+    kit.cards.instanceMatrix.needsUpdate = true;
+    // Race kit: hide pieces far from the car (in fog). Chevrons, checkpoint gates
+    // and the next marker always draw; the start line gate, count board and finish gate
+    // show near their anchors.
+    const near = (ax: number, az: number, r: number) => (ax - px) * (ax - px) + (az - pz) * (az - pz) <= r * r;
+    const A = kit.anchors;
+    kit.board.visible = near(A.start.x, A.start.z, 170);
+    kit.startGrp.visible = near(A.start.x, A.start.z, 230);
+    kit.finishGrp.visible = !!A.finish && near(A.finish.x, A.finish.z, 230);
+    // Tunnel arches and glow strips draw within 200 m (in fog beyond), ramps within 220 m,
+    // ring gates and reactor cores within 320 m. Instances are parked far away to hide them.
+    const arr = kit.solid.instanceMatrix.array as Float32Array;
+    arr.set(kit.solidBase);
+    const park = (i: number): void => {
+      const o = i * 16;
+      arr[o + 12] = 0;
+      arr[o + 13] = -10000;
+      arr[o + 14] = 0;
+    };
+    if (!A.tunnel.some((p) => near(p.x, p.z, 200))) for (let i = A.tunFrom; i < A.tunTo; i++) park(i);
+    for (const r of kit.ringsPos) if (!near(r.x, r.z, 320)) park(r.i);
+    for (const r of kit.coresPos) if (!near(r.x, r.z, 320)) park(r.i);
+    kit.solid.instanceMatrix.needsUpdate = true;
+    kit.ramps.visible = kit.ramps.count > 0 && A.ramps.some((p) => near(p.x, p.z, 220));
     for (let j = 0; j < kit.humans.length; j++) {
       const v = kit.humans[j]!;
       const h = j > 0 && j < humanIds.length ? remotes[j - 1] : undefined;
@@ -61,8 +103,8 @@
       if (c && c.id === 'alpine') alpineSpray(h.x, h.z, h.heading, h.speed);
     }
     const pulse = 0.78 + 0.22 * Math.sin(time * 3.8);
-    kit.chevMat.color.setRGB(0.62 + 0.38 * pulse, 0.82 + 0.18 * pulse, 1.0);
-    kit.chevAltMat.color.setRGB(0.62 + 0.38 * pulse, 1.0, 0.74 + 0.2 * pulse);
+    kit.chevTint.value.setRGB(0.62 + 0.38 * pulse, 0.82 + 0.18 * pulse, 1.0);
+    kit.chevAltTint.value.setRGB(0.62 + 0.38 * pulse, 1.0, 0.74 + 0.2 * pulse);
   }
 
   function start(next: RaceSetup): RaceGridPose {
@@ -169,8 +211,7 @@
     kit.board.visible = false;
     for (const v of kit.bots) v.grp.visible = false;
     for (const v of kit.humans) v.grp.visible = false;
-    for (const r of kit.rings) r.visible = false;
-    for (const r of kit.cores) r.visible = false;
+    kit.solid.count = 0;
   }
 
   function update(dt: number, time: number, p: RacePlayerState): RaceFinishInfo | null {

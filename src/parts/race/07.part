@@ -182,12 +182,19 @@
       const sp = vx * -Math.sin(ms.youH) + vz * -Math.cos(ms.youH);
       ms.youSpeed += (sp - ms.youSpeed) * (1 - Math.exp(-dt * 10));
     }
-    for (let i = 0; i < ms.botN && i < kit.bots.length; i++) {
+    for (let i = 0; i < kit.bots.length; i++) {
       const v = kit.bots[i]!;
-      v.grp.visible = true;
-      v.grp.position.set(ms.x[i]!, 0, ms.z[i]!);
-      v.grp.rotation.y = ms.h[i]!;
+      if (i < ms.botN) {
+        v.grp.visible = true;
+        v.grp.position.set(ms.x[i]!, 0, ms.z[i]!);
+        v.grp.rotation.y = ms.h[i]!;
+        placeBotCard(i, v, ms.x[i]!, 0, ms.z[i]!, ms.h[i]!, Math.hypot(ms.x[i]! - ms.youX, ms.z[i]! - ms.youZ));
+      } else {
+        v.grp.visible = false;
+        placeBotCard(i, v, 0, 0, 0, 0, 1e9);
+      }
     }
+    kit.cards.instanceMatrix.needsUpdate = true;
     for (let j = 0; j < kit.humans.length; j++) {
       const idx = ms.botN + j;
       const v = kit.humans[j]!;
@@ -200,7 +207,7 @@
       v.grp.rotation.y = ms.h[idx]!;
     }
     const pulse = 0.72 + 0.28 * Math.sin(time * 3.4);
-    kit.chevMat.color.setRGB(0.5 + 0.45 * pulse, 0.8 + 0.18 * pulse, 1.0);
+    kit.chevTint.value.setRGB(0.5 + 0.45 * pulse, 0.8 + 0.18 * pulse, 1.0);
     if (pendingResult) {
       const out = pendingResult;
       pendingResult = null;
