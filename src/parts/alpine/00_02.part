@@ -1,0 +1,81 @@
+    b += (FOG_LIN[2] - b) * fade;
+  }
+  buf.pos.push(ax, ay, az, bx, by, bz, cx, cy, cz);
+  for (let k = 0; k < 3; k++) buf.col.push(r, g, b);
+}
+
+/** Append a geometry (made non-indexed and transformed) with a base colour or a per-face colour picker. */
+function appendGeo(
+  buf: Buf,
+  geo: THREE.BufferGeometry,
+  color: THREE.Color | ((nx: number, ny: number, nz: number, cy: number) => THREE.Color),
+  mat: THREE.Matrix4 | null = null,
+): void {
+  const g = geo.index ? geo.toNonIndexed() : geo;
+  const p = g.getAttribute('position') as THREE.BufferAttribute;
+  for (let i = 0; i < p.count; i += 3) {
+    _va.fromBufferAttribute(p, i);
+    _vb.fromBufferAttribute(p, i + 1);
+    _vc.fromBufferAttribute(p, i + 2);
+    if (mat) {
+      _va.applyMatrix4(mat);
+      _vb.applyMatrix4(mat);
+      _vc.applyMatrix4(mat);
+    }
+    _e1.subVectors(_vb, _va);
+    _e2.subVectors(_vc, _va);
+    _e1.cross(_e2);
+    const l = _e1.length() || 1;
+    const nx = _e1.x / l;
+    const ny = _e1.y / l;
+    const nz = _e1.z / l;
+    const cy = (_va.y + _vb.y + _vc.y) / 3;
+    const base = typeof color === 'function' ? color(nx, ny, nz, cy) : color;
+    tri(buf, _va.x, _va.y, _va.z, _vb.x, _vb.y, _vb.z, _vc.x, _vc.y, _vc.z, base);
+  }
+  if (g !== geo) g.dispose();
+}
+
+function bufGeo(buf: Buf): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(buf.pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(buf.col, 3));
+  return g;
+}
+
+/** Shared material for baked vertex-colour geometry (never fogged, double sided). */
+function facetMat(): THREE.MeshBasicMaterial {
+  return new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, fog: false });
+}
+
+/** Box helper: geometry for a box at (x, y, z), baked into a buffer at mat. */
+const _bm = new THREE.Matrix4();
+function boxAt(buf: Buf, w: number, h: number, d: number, x: number, y: number, z: number, hex: number, rot?: { x?: number; y?: number; z?: number }, parent?: THREE.Matrix4): void {
+  const g = new THREE.BoxGeometry(w, h, d);
+  _bm.makeRotationFromEuler(new THREE.Euler(rot?.x ?? 0, rot?.y ?? 0, rot?.z ?? 0));
+  _bm.setPosition(x, y, z);
+  if (parent) _bm.premultiply(parent);
+  appendGeo(buf, g, new THREE.Color(hex), _bm);
+  g.dispose();
+}
+
+/* ---------------- Instanced helper ---------------- */
+
+function makeInstanced(name: string, geo: THREE.BufferGeometry, mat: THREE.Material, count: number): THREE.InstancedMesh {
+  const im = new THREE.InstancedMesh(geo, mat, Math.max(1, count));
+  im.count = count;
+  im.frustumCulled = false;
+  im.name = name;
+  return im;
+}
+
+interface AlpineState {
+  group: THREE.Group;
+  spray: { pos: Float32Array; vel: Float32Array; life: Float32Array; bi: number; acc: number; side: number; geo: THREE.BufferGeometry };
+  inAlpine: boolean;
+  sky: THREE.Mesh;
+  sun: THREE.Sprite;
+}
+
+let sys: AlpineState | null = null;
+

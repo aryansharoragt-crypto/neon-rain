@@ -1,0 +1,92 @@
+/** True while the camera is inside the alpine district (the city is hidden then). */
+export function alpineActive(): boolean {
+  return !!sys && sys.inAlpine;
+}
+
+/** Build the district and add it to the scene. */
+export function buildAlpine(scene: THREE.Scene): void {
+  const group = new THREE.Group();
+  group.name = 'alpine';
+  group.visible = false;
+  scene.add(group);
+
+  const rnd = rng32(0xa1b2c3);
+  const GX0 = -2000;
+  const GX1 = -660;
+  const GZ0 = -1520;
+  const GZ1 = -10;
+  const GW = GX1 - GX0;
+  const GD = GZ1 - GZ0;
+  const HALF = ALPINE.half;
+  const dummy = new THREE.Object3D();
+  const col = new THREE.Color();
+  const FMAT = facetMat();
+
+  const TUN0 = sNear(-1670, -958);
+  const TUN1 = sNear(-1670, -1032);
+
+  // Jump spots on the stage (the race adds ramp zones at the same places).
+  const JUMPS = [sNear(-1670, -852), sNear(-1353, -817), sNear(-976, -498)];
+  // Rough, snowy stretches of road (slush overlay + more wheel spray).
+  const ROUGH: [number, number][] = [[430, 565], [1985, 2130]];
+
+  // Corners: any stretch where the road heading keeps turning one way by 20 degrees or more.
+  const corners: { s: number; len: number; sign: number }[] = [];
+  {
+    const n = PATH_PTS.length;
+    const W = 8;
+    const head: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const a = PATH_PTS[Math.max(0, i - W)]!;
+      const b = PATH_PTS[Math.min(n - 1, i + W)]!;
+      head.push(Math.atan2(-(b.x - a.x), -(b.z - a.z)));
+    }
+    let i = W;
+    while (i < n - W) {
+      let j = i;
+      let total = 0;
+      let sign = 0;
+      let gap = 0;
+      while (j < n - W) {
+        let dh = head[j + W]! - head[j - W]!;
+        while (dh > Math.PI) dh -= Math.PI * 2;
+        while (dh < -Math.PI) dh += Math.PI * 2;
+        if (Math.abs(dh) < 0.035) {
+          if (sign === 0) {
+            j++;
+            i = j;
+            continue;
+          }
+          gap++;
+          if (gap > 10) break;
+        } else {
+          const sg = dh > 0 ? 1 : -1;
+          if (sign !== 0 && sg !== sign) break;
+          sign = sg;
+          gap = 0;
+          total += dh;
+        }
+        j++;
+      }
+      if (sign !== 0 && Math.abs(total) > 0.35) {
+        const s0 = PATH_CUM[i]!;
+        corners.push({ s: s0, len: PATH_CUM[Math.min(n - 1, j)]! - s0, sign });
+      }
+      i = Math.max(i + 1, j);
+    }
+  }
+
+  /* ---------- Placement lists (pines, bare trees, rocks, props) ---------- */
+
+  interface Tree { x: number; z: number; s: number; h: number; rot: number; green: boolean }
+  const trees: Tree[] = [];
+  for (let s = 2; s < PATH_LEN && trees.length < 330; s += 10.5) {
+    const p = pathAt(s);
+    for (const side of [-1, 1]) {
+      const r = rnd();
+      let off = 0;
+      if (r < 0.86) off = 14 + Math.pow(rnd(), 1.4) * 26;
+      else if (r < 0.98) off = 40 + rnd() * 16;
+      else continue;
+      const along = (rnd() - 0.5) * 8;
+      const x = p.x + p.tx * along - p.tz * side * off;
