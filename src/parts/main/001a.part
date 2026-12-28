@@ -1,147 +1,136 @@
-  /* ---------------- Race mode ---------------- */
-  const race = createRace(scene, raceEvent);
-  let raceChoice: { track: RaceTrackId; bots: number; difficulty: RaceDifficulty } = { track: 'circuit', bots: 4, difficulty: 'normal' };
+  /* ---------------- Race mode glue ---------------- */
+  let raceChoice: RaceSetup = { track: 'circuit', bots: 4, difficulty: 'normal' };
   let raceRush = 0;
   let raceFlashT = 0;
   let raceStuckT = 0;
-  const raceFmt = (t: number) => {
-    const s = Math.max(0, t);
-    const m = Math.floor(s / 60);
-    const r = s - m * 60;
-    return `${m}:${r < 10 ? '0' : ''}${r.toFixed(1)}`;
-  };
-  const raceBestKey = (track: RaceTrackId, diff: RaceDifficulty) => `neonRainRace_v2_${track}_${diff}`;
 
-  function raceFlash(text: string, kind: 'lap' | 'sector' | 'best'): void {
+  function clock(t: number): string {
+    const safe = Math.max(0, t);
+    const m = Math.floor(safe / 60);
+    const s = safe - m * 60;
+    return `${m}:${s < 10 ? '0' : ''}${s.toFixed(1)}`;
+  }
+
+  function raceFmt(t: number): string {
+    return Number.isFinite(t) && t > 0 ? clock(t) : '—';
+  }
+
+  function raceBestKey(track: RaceSetup['track'], difficulty: RaceSetup['difficulty']): string {
+    // v2: the tracks were redesigned, so old best times do not compare any more.
+    return `neonRainRace_v2_${track}_${difficulty}`;
+  }
+
+  /** Big centre flash for lap splits, sector splits and a new best lap. */
+  function raceFlash(text: string, cls = ''): void {
     const el = document.getElementById('raceFlash');
     if (!el) return;
     el.textContent = text;
-    el.className = `race-flash show ${kind}`;
+    el.className = `race-flash${cls ? ' ' + cls : ''}`;
+    void el.offsetWidth; // restart the CSS animation
+    el.classList.add('show');
     window.clearTimeout(raceFlashT);
-    raceFlashT = window.setTimeout(() => {
-      el.className = `race-flash ${kind}`;
-    }, kind === 'best' ? 2600 : 1700);
+    raceFlashT = window.setTimeout(() => el.classList.remove('show'), 1700);
   }
 
-  function raceEvent(ev: RaceEvent, msg?: string): void {
-    if (mode !== 'race') return;
+  function raceEvent(ev: RaceEvent, msg?: string) {
     if (ev === 'count') {
-      audio.chime('tick');
-    } else if (ev === 'go') {
       audio.chime('start');
-    } else if (msg) {
-      const kind = ev === 'sector' ? 'sector' : ev === 'best' ? 'best' : 'lap';
-      raceFlash(msg, kind);
-      if (ev === 'best') audio.chime('finish');
-      else if (ev === 'lap') audio.chime('gate');
+      return;
+    }
+    if (ev === 'go') {
+      audio.chime('gate');
+      return;
+    }
+    if (ev === 'sector') {
+      raceFlash(msg || 'SECTOR', 'sector');
+      audio.chime('gate');
+      return;
+    }
+    if (ev === 'best') {
+      raceFlash(msg || 'BEST LAP', 'best');
+      showToast(`<b>${msg || 'BEST LAP'}</b> · your best lap yet`, 2100);
+      audio.chime('gate');
+      return;
+    }
+    if (ev === 'lap') {
+      raceFlash(msg || 'LAP', 'lap');
+      showToast(`<b>${msg || 'LAP'}</b>`, 1700);
+      audio.chime('gate');
     }
   }
 
-  /** Back on the track at the current race distance. A short hold keeps the clock honest. */
-  function resetRaceCar(auto: boolean): void {
+  /** Put the car back on the racing line, facing the right way, with a short hold as the penalty. */
+  function resetRaceCar(auto = false): void {
     if (mode !== 'race' || race.isMirror()) return;
-    const pose = race.respawn();
-    if (!pose) return;
-    resetCar(pose.x, pose.z, pose.heading);
-    race.penalizeReset();
-    raceStuckT = 0;
+    const p = race.respawn();
+    if (!p) return;
+    resetCar(p.x, p.z, p.heading);
     snapChase();
-    showToast(auto ? '<b>AUTO RESET</b> · back on the track' : '<b>RESET</b> · hold 1.2 s, the clock keeps running', 1400);
+    race.penalizeReset();
+    updateHud(0, true);
+    showToast(auto ? '<b>BACK ON TRACK</b> · auto reset' : '<b>RESET</b> · back on track · short hold', 1500);
   }
 
-  /** Off the road and barely moving for a few seconds: put the car back without a tap. */
+  /** A car stuck on the pavement for a few seconds frees itself: back on the line, short hold. */
   function raceResetTick(dt: number): void {
     if (mode !== 'race' || race.isMirror()) {
       raceStuckT = 0;
       return;
     }
-    const h = race.hud();
-    if (h.phase !== 'racing') {
-      raceStuckT = 0;
-      return;
-    }
-    const off = roadDistance(C.x, C.z) > 0.6;
-    if (off && Math.abs(C.speedF) < 1.2) raceStuckT += dt;
-    else raceStuckT = 0;
+    if (roadDistance(C.x, C.z) > 0.6 && Math.abs(C.speedF) < 1.2 && !race.holding()) raceStuckT += dt;
+    else raceStuckT = Math.max(0, raceStuckT - dt * 2);
     if (raceStuckT > 3.2) {
       raceStuckT = 0;
       resetRaceCar(true);
     }
   }
 
-  function raceRefreshSetupUi(): void {
-    document.querySelectorAll<HTMLElement>('#raceTracks .race-track').forEach((b) => {
-      const on = b.dataset.track === raceChoice.track;
-      b.classList.toggle('active', on);
-      b.setAttribute('aria-pressed', on ? 'true' : 'false');
-    });
-    document.querySelectorAll<HTMLElement>('#raceBotOpts .race-opt').forEach((b) => {
-      const on = b.dataset.bots !== 'auto' && Number(b.dataset.bots) === raceChoice.bots;
-      b.classList.toggle('active', on);
-      b.setAttribute('aria-pressed', on ? 'true' : 'false');
-    });
-    document.querySelectorAll<HTMLElement>('#raceDiffOpts .race-opt').forEach((b) => {
-      const on = b.dataset.diff === raceChoice.difficulty;
-      b.classList.toggle('active', on);
-      b.setAttribute('aria-pressed', on ? 'true' : 'false');
-    });
-    const info = raceTrackInfo(raceChoice.track);
-    const note = document.getElementById('raceRecord');
-    if (note) {
-      let bestT = 0;
-      try {
-        bestT = Number(localStorage.getItem(raceBestKey(raceChoice.track, raceChoice.difficulty)) || 0) || 0;
-      } catch {
-        bestT = 0;
-      }
-      const modeTxt = info.loop ? `${info.laps} LAPS` : 'SPRINT';
-      note.innerHTML = `${info.blurb}<br><b>${modeTxt}</b> · <b>${info.tag.toUpperCase()}</b> · best ${raceFmt(bestT)}`;
-    }
+  function raceRefreshSetupUi() {
+    document
+      .querySelectorAll<HTMLElement>('#raceTrackOpts .race-opt')
+      .forEach((b) => b.classList.toggle('active', b.dataset.track === raceChoice.track));
+    document
+      .querySelectorAll<HTMLElement>('#raceBotOpts .race-opt')
+      .forEach((b) => b.classList.toggle('active', Number(b.dataset.bots) === raceChoice.bots));
+    document
+      .querySelectorAll<HTMLElement>('#raceDiffOpts .race-opt')
+      .forEach((b) => b.classList.toggle('active', b.dataset.diff === raceChoice.difficulty));
   }
 
-  function openRaceSetup(): void {
-    netLeaveIfActive();
+  function openRaceSetup() {
+    if (mode !== 'title') return;
     audio.ensure();
-    if (mode === 'playing' || mode === 'free' || mode === 'chase') {
-      mode = 'title';
-      syncUiForMode();
-    }
-    els.fxPanel.classList.add('hidden');
     raceRefreshSetupUi();
-    syncUiForMode();
+    netSetupOpened();
+    document.getElementById('raceSetup')?.classList.remove('hidden');
   }
 
-  function closeRaceSetup(): void {
-    const setup = document.getElementById('raceSetup');
-    setup?.classList.add('hidden');
-    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-    syncUiForMode();
+  function closeRaceSetup() {
+    document.getElementById('raceSetup')?.classList.add('hidden');
   }
 
-  function startRace(next?: Partial<RaceSetup>): void {
-    const src = next ?? { track: raceChoice.track, bots: raceChoice.bots, difficulty: raceChoice.difficulty };
-    const setup: RaceSetup = {
-      track: raceNormalizeTrack(src.track),
-      bots: Math.max(3, Math.min(5, Math.round(Number(src.bots) || 4))),
-      difficulty: src.difficulty === 'easy' || src.difficulty === 'hard' ? src.difficulty : 'normal',
-      online: src.online,
-      humans: src.humans,
-    };
-    raceChoice = { track: setup.track, bots: setup.bots, difficulty: setup.difficulty };
+  function startRace(over?: Partial<RaceSetup>) {
+    if (roomActive()) netLeaveIfActive();
+    if (over) raceChoice = { ...raceChoice, ...over };
+    raceChoice.track = raceNormalizeTrack(raceChoice.track);
+    if (raceChoice.difficulty !== 'easy' && raceChoice.difficulty !== 'normal' && raceChoice.difficulty !== 'hard') {
+      raceChoice.difficulty = 'normal';
+    }
+    raceChoice.bots = Math.max(3, Math.min(5, Math.round(Number(raceChoice.bots) || 4)));
     audio.ensure();
     closeRaceSetup();
     city.setGatesVisible(false);
-    run = { timeLeft: 0, score: 0, gatesDone: 0, nextGate: 0, topSpeed: 0, dist: 0 };
     chase = newChase();
     police.clear();
     audio.setSiren(0);
+    run = { timeLeft: 0, score: 0, gatesDone: 0, nextGate: 0, topSpeed: 0, dist: 0 };
     clearInputs();
     els.fxPanel.classList.add('hidden');
     mode = 'race';
     lastRun = 'race';
-    raceRush = 0;
     raceStuckT = 0;
-    const g = race.start(setup);
+    raceRush = 0;
+    const g = race.start(raceChoice);
     resetCar(g.x, g.z, g.heading);
     syncUiForMode();
     snapChase();
@@ -151,60 +140,88 @@
     hudAcc = 1;
     updateHud(0, true);
     updateRaceHud();
-    updateTiltUi();
-    const info = raceTrackInfo(setup.track);
-    const modeTxt = info.loop ? `${info.laps} laps` : 'Sprint';
-    showToast(`<b>${info.name}</b> · ${modeTxt} · ${setup.difficulty.toUpperCase()}<br>${info.blurb}`, 4200);
-  }
-
-  function updateRaceHud(): void {
-    if (mode !== 'race') {
-      document.body.classList.remove('race-rush');
-      raceRush = 0;
-      return;
-    }
+    const ti = raceTrackInfo(raceChoice.track);
     const h = race.hud();
-    const open = !raceTrackInfo(h.track).loop;
-    if (els.timerLabel) els.timerLabel.textContent = open ? 'DIST' : 'LAP';
-    if (els.timer) els.timer.textContent = open ? `${h.distKm.toFixed(2)} / ${h.distLenKm.toFixed(2)} KM` : `${h.lap}/${h.laps}`;
-    els.timer.classList.remove('low');
-    if (els.gateInfo) els.gateInfo.textContent = `P${h.place} / ${h.total}`;
-    if (els.gateHint) els.gateHint.textContent = h.go ? 'GO!' : h.hint;
-    els.copArrow.style.transform = `rotate(${((h.arrow * 180) / Math.PI).toFixed(1)}deg)`;
-    els.copArrow.classList.remove('hidden');
-    els.copDist.textContent = h.time.toFixed(1);
-    els.payout.textContent = h.bestLap > 0 ? raceFmt(h.bestLap) : '--:--';
-    els.evadeNote.textContent = h.phase === 'countdown' ? 'GET READY' : h.reset ? 'RESET · HOLD' : 'BEST LAP';
-    els.evadeNote.className = 'evade-note';
-    els.chaseBustFill.style.width = '0%';
-    els.chasePayoutBox.classList.remove('alert');
-    raceRush = h.rush;
-    document.body.classList.toggle('race-rush', h.rush > 0.42);
-    const resetBtn = document.getElementById('raceResetBtn');
-    if (resetBtn) {
-      resetBtn.classList.toggle('hidden', h.phase !== 'racing' || race.isMirror());
-      resetBtn.classList.toggle('warn', roadDistance(C.x, C.z) > 0.6 && Math.abs(C.speedF) < 2.5);
-    }
+    const lenTxt = ti.loop ? `${ti.laps} laps` : `${h.distLenKm.toFixed(1)} km`;
+    showToast(`<b>${ti.name}</b> · ${lenTxt} · ${raceChoice.bots} bots · ${raceChoice.difficulty.toUpperCase()} · ${ti.blurb.toLowerCase()}`, 3600);
   }
 
-  function finishRace(info: RaceFinishInfo): void {
+  function updateRaceHud() {
+    const h = race.hud();
+    const ti = raceTrackInfo(h.track);
+    const sprint = !ti.loop;
+    const lapText = sprint ? `${h.distKm.toFixed(2)} / ${h.distLenKm.toFixed(2)} KM` : `${h.lap} / ${h.laps}`;
+    els.timerLabel.textContent = sprint ? 'DIST' : 'LAP';
+    els.timer.textContent = lapText;
+    els.gateInfo.textContent = `POS ${h.place} / ${h.total}`;
+    els.gateHint.textContent = h.phase === 'countdown' ? 'GET READY' : h.hint;
+    const pos = document.getElementById('racePos');
+    const lap = document.getElementById('raceLap');
+    const lapLabel = document.getElementById('raceLapLabel');
+    const tm = document.getElementById('raceTime');
+    const best = document.getElementById('raceBest');
+    const bestLabel = document.getElementById('raceBestLabel');
+    const arrow = document.getElementById('raceArrow');
+    if (pos) pos.textContent = `${h.place} / ${h.total}`;
+    if (lap && lapLabel) {
+      lapLabel.textContent = sprint ? 'DIST' : 'LAP';
+      lap.textContent = sprint ? `${h.distKm.toFixed(2)} KM` : `${h.lap} / ${h.laps}`;
+    }
+    if (tm) tm.textContent = clock(h.time);
+    if (best && bestLabel) {
+      if (sprint) {
+        bestLabel.textContent = 'TO GO';
+        best.textContent = `${Math.max(0, h.distLenKm - h.distKm).toFixed(2)} KM`;
+      } else {
+        bestLabel.textContent = 'BEST LAP';
+        best.textContent = raceFmt(h.bestLap);
+      }
+    }
+    if (arrow) arrow.style.transform = `translate(-50%, -55%) rotate(${(-h.arrow).toFixed(3)}rad)`;
+    const cc = document.getElementById('raceCount');
+    if (cc) {
+      if (h.count) {
+        cc.textContent = h.count;
+        cc.classList.remove('hidden');
+        cc.classList.toggle('go', h.go);
+      } else {
+        cc.classList.add('hidden');
+      }
+    }
+    // Speed feel on the long straights and the reset button (not shown to online guests: the host drives their car).
+    raceRush = h.phase === 'racing' ? h.rush : 0;
+    document.body.classList.toggle('race-rush', raceRush > 0.45);
+    const rb = document.getElementById('raceResetBtn');
+    if (rb) {
+      rb.classList.toggle('hidden', race.isMirror() || h.phase === 'done');
+      rb.classList.toggle('warn', roadDistance(C.x, C.z) > 0.6 || h.reset);
+    }
+    updateNetCell();
+  }
+
+  function finishRace(info: RaceFinishInfo) {
     if (mode !== 'race') return;
     mode = 'result';
     lastRun = 'race';
-    raceRush = 0;
+    clearInputs();
+    audio.quietEngine();
+    audio.setSiren(0);
+    document.getElementById('raceCount')?.classList.add('hidden');
     document.body.classList.remove('race-rush');
-    document.getElementById('raceResetBtn')?.classList.add('hidden');
+    roomOnRaceEnd(info);
+    const ord = (n: number) => (n === 1 ? '1ST' : n === 2 ? '2ND' : n === 3 ? '3RD' : `${n}TH`);
     const key = raceBestKey(info.track, info.difficulty);
-    let prevBest = 0;
+    let bestPrev = 0;
     try {
-      prevBest = Number(localStorage.getItem(key) || 0) || 0;
+      bestPrev = Number(localStorage.getItem(key) || 0) || 0;
     } catch {
-      prevBest = 0;
+      bestPrev = 0;
     }
-    const placeTxt = `${info.place}/${info.total}`;
-    const isBest = info.totalTime > 0 && (!prevBest || info.totalTime < prevBest);
-    if (isBest) {
+    const isBest = !bestPrev || (info.totalTime > 0 && info.totalTime < bestPrev);
+    if (isBest && info.totalTime > 0) {
+      bestPrev = info.totalTime;
       try {
-        localStorage.setItem(key, String(info.totalTime));
-        // Storage can be off; the result still shows.
+        localStorage.setItem(key, String(bestPrev));
       } catch {
+        // Storage can be off; the result still shows.
+      }
