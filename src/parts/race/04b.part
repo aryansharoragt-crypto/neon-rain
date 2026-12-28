@@ -26,6 +26,8 @@
 
   function syncVisuals(time: number): void {
     const c = course;
+    const px = lastP ? lastP.x : 0;
+    const pz = lastP ? lastP.z : 0;
     for (let i = 0; i < kit.bots.length; i++) {
       const v = kit.bots[i]!;
       const b = bots[i];
@@ -36,6 +38,14 @@
       v.grp.visible = true;
       v.grp.position.set(b.x, c ? rampLift(c, b.s) : 0, b.z);
       v.grp.rotation.y = b.heading;
+      // Bot detail (wheels, trim, lamps) draws only within 60 m; roof number and name tag within 90 m.
+      const dd = Math.hypot(b.x - px, b.z - pz);
+      const det = v.grp.getObjectByName('bot-detail');
+      if (det) det.visible = dd < 45;
+      const numM = v.grp.getObjectByName('bot-num');
+      if (numM) numM.visible = dd < 75;
+      const tagM = v.grp.getObjectByName('bot-tag');
+      if (tagM) tagM.visible = dd < 90;
       if (c && c.id === 'alpine') alpineSpray(b.x, b.z, b.heading, b.speed);
     }
     for (let j = 0; j < kit.humans.length; j++) {

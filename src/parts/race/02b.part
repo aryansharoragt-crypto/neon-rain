@@ -191,9 +191,11 @@ function buildRaceKit(scene: THREE.Scene): RaceKit {
       numGeo,
       new THREE.MeshBasicMaterial({ map: raceNumberTex(spec.num, spec.css), transparent: true, depthWrite: false, toneMapped: false }),
     );
+    numMesh.name = 'bot-num';
     numMesh.position.set(0, ss.roof + 0.065, -ss.len / 2 + ss.hood + ss.cabin / 2);
     grp.add(numMesh);
     const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: raceTagTex(spec.name, spec.num, spec.css), transparent: true, depthWrite: false, toneMapped: false }));
+    tag.name = 'bot-tag';
     tag.scale.set(3.0, 0.675, 1);
     tag.position.set(0, ss.roof + 1.0, 0);
     grp.add(tag);
