@@ -1,0 +1,77 @@
+    const spots: { x: number; z: number; yaw: number; sx: number }[] = [];
+    for (const c of corners) {
+      const at = [Math.max(4, c.s - 15)];
+      if (c.len > 70) at.push(c.s + c.len * 0.45);
+      for (const s of at) {
+        if (s < 4 || s > PATH_LEN - 8) continue;
+        const p = pathAt(s);
+        const yaw = Math.atan2(-p.tx, -p.tz) + c.sign * 0.3;
+        spots.push({ x: p.x, z: p.z, yaw, sx: c.sign > 0 ? -1 : 1 });
+      }
+    }
+    const im = makeInstanced('alpine-arrows', geo, mat, spots.length);
+    for (let i = 0; i < spots.length; i++) {
+      const a = spots[i]!;
+      dummy.position.set(a.x, 0.08, a.z);
+      dummy.rotation.set(0, a.yaw, 0);
+      dummy.scale.set(8.4 * a.sx, 1, 8.4);
+      dummy.updateMatrix();
+      im.setMatrixAt(i, dummy.matrix);
+    }
+    group.add(im);
+  }
+
+  /* ---------- Jump markers: bold orange chevrons before each ramp ---------- */
+  {
+    const jumpTex = canvasTex(128, 256, (ctx, w, h) => {
+      ctx.clearRect(0, 0, w, h);
+      ctx.lineJoin = 'miter';
+      for (let k = 0; k < 3; k++) {
+        const y = 26 + k * 74;
+        ctx.strokeStyle = '#7c2408';
+        ctx.lineWidth = 30;
+        ctx.beginPath();
+        ctx.moveTo(16, y + 46);
+        ctx.lineTo(64, y);
+        ctx.lineTo(112, y + 46);
+        ctx.stroke();
+        ctx.strokeStyle = k === 0 ? '#ffb02e' : k === 1 ? '#ff9220' : '#ff7a16';
+        ctx.lineWidth = 20;
+        ctx.beginPath();
+        ctx.moveTo(16, y + 46);
+        ctx.lineTo(64, y);
+        ctx.lineTo(112, y + 46);
+        ctx.stroke();
+      }
+    });
+    const geo = new THREE.PlaneGeometry(5.4, 10.8).rotateX(-Math.PI / 2);
+    const mat = new THREE.MeshBasicMaterial({ map: jumpTex, transparent: true, depthWrite: false, toneMapped: false, fog: false, side: THREE.DoubleSide });
+    const spots: { x: number; z: number; yaw: number }[] = [];
+    for (const J of JUMPS) {
+      for (const d of [-30, -19]) {
+        const p = pathAt(J + d);
+        spots.push({ x: p.x, z: p.z, yaw: Math.atan2(-p.tx, -p.tz) });
+      }
+    }
+    const im = makeInstanced('alpine-jumps', geo, mat, spots.length);
+    for (let i = 0; i < spots.length; i++) {
+      const a = spots[i]!;
+      dummy.position.set(a.x, 0.082, a.z);
+      dummy.rotation.set(0, a.yaw, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      im.setMatrixAt(i, dummy.matrix);
+    }
+    group.add(im);
+  }
+
+  /* ---------- Rocks: faceted grey boulders with snow caps (one merged geometry, instanced) ---------- */
+  {
+    const buf = newBuf();
+    appendGeo(buf, new THREE.DodecahedronGeometry(1, 0), new THREE.Color(0x7c8590));
+    const capBuf: Buf = newBuf();
+    appendGeo(capBuf, new THREE.DodecahedronGeometry(0.74, 0), new THREE.Color(0xf4f8fc));
+    // Merge cap into the main buffer, lifted onto the boulder top.
+    const cg = capBuf;
+    for (let i = 0; i < cg.pos.length; i += 3) {
+      buf.pos.push(cg.pos[i]!, cg.pos[i + 1]! * 0.36 + 0.56, cg.pos[i + 2]!);

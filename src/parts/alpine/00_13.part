@@ -1,0 +1,68 @@
+      buf.col.push(cg.col[i]!, cg.col[i + 1]!, cg.col[i + 2]!);
+    }
+    const geo = bufGeo(buf);
+    const im = makeInstanced('alpine-rocks', geo, FMAT, rocks.length);
+    for (let i = 0; i < rocks.length; i++) {
+      const r = rocks[i]!;
+      dummy.position.set(r.x, r.s * 0.26, r.z);
+      dummy.rotation.set(r.rx, r.rot, r.rz);
+      dummy.scale.set(r.s, r.s * r.ys, r.s * r.zs);
+      dummy.updateMatrix();
+      im.setMatrixAt(i, dummy.matrix);
+      const t = 0.88 + rnd() * 0.22;
+      im.setColorAt(i, col.setRGB(t, t, t));
+    }
+    if (im.instanceColor) im.instanceColor.needsUpdate = true;
+    group.add(im);
+  }
+
+  /* ---------- Pines: simple stacked cones, blue-white with a few dark green trees ---------- */
+  {
+    const buf = newBuf();
+    // Trunk.
+    appendGeo(buf, new THREE.CylinderGeometry(0.2, 0.3, 2.2, 5).translate(0, 1.1, 0), new THREE.Color(0x59483a));
+    // Three snow-loaded tiers.
+    appendGeo(buf, new THREE.ConeGeometry(2.55, 3.7, 6, 1, true).translate(0, 3.4, 0), new THREE.Color(0xd4e2f2));
+    appendGeo(buf, new THREE.ConeGeometry(2.0, 3.3, 6, 1, true).translate(0, 5.7, 0), new THREE.Color(0xe6eff9));
+    appendGeo(buf, new THREE.ConeGeometry(1.35, 3.0, 6, 1, true).translate(0, 7.9, 0), new THREE.Color(0xf4f8fd));
+    const geo = bufGeo(buf);
+    const im = makeInstanced('alpine-pines', geo, FMAT, trees.length);
+    for (let i = 0; i < trees.length; i++) {
+      const t = trees[i]!;
+      dummy.position.set(t.x, 0, t.z);
+      dummy.rotation.set(0, t.rot, 0);
+      dummy.scale.set(t.s, t.h * t.s, t.s);
+      dummy.updateMatrix();
+      im.setMatrixAt(i, dummy.matrix);
+      if (t.green) im.setColorAt(i, col.setRGB(0.28, 0.43, 0.35));
+      else im.setColorAt(i, col.setRGB(1, 1, 1));
+    }
+    if (im.instanceColor) im.instanceColor.needsUpdate = true;
+    group.add(im);
+  }
+
+  /* ---------- Bare brown trees: trunk with a few stubby branches ---------- */
+  {
+    const buf = newBuf();
+    const wood = new THREE.Color(0x6f4a34);
+    appendGeo(buf, new THREE.CylinderGeometry(0.12, 0.26, 5.6, 5).translate(0, 2.8, 0), wood);
+    const br = (ang: number, tilt: number, y: number, len: number) => {
+      const g = new THREE.CylinderGeometry(0.05, 0.11, len, 4).translate(0, len * 0.5, 0);
+      const m = new THREE.Matrix4().makeRotationZ(tilt).premultiply(new THREE.Matrix4().makeRotationY(ang));
+      m.setPosition(Math.sin(ang) * 0.15, y, Math.cos(ang) * 0.15);
+      appendGeo(buf, g, wood, m);
+      g.dispose();
+    };
+    br(0.4, 0.7, 3.3, 2.4);
+    br(2.6, 0.85, 3.0, 2.2);
+    br(4.4, 0.62, 3.8, 2.5);
+    br(1.5, 0.5, 4.6, 2.0);
+    br(5.4, 0.55, 4.2, 1.9);
+    const geo = bufGeo(buf);
+    const im = makeInstanced('alpine-bare', geo, FMAT, bares.length);
+    for (let i = 0; i < bares.length; i++) {
+      const b = bares[i]!;
+      dummy.position.set(b.x, 0, b.z);
+      dummy.rotation.set(0, b.rot, 0);
+      dummy.scale.set(b.s, b.s, b.s);
+      dummy.updateMatrix();
