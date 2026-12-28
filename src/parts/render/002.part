@@ -64,6 +64,10 @@
       rain.visible = on ? false : pipeline.cinematic;
     },
     setSize(w: number, h: number, dpr: number) {
+      // Never hand a 0 or fractional size to the canvas or the render targets.
+      w = Math.max(1, Math.floor(w));
+      h = Math.max(1, Math.floor(h));
+      dpr = Math.max(0.25, dpr);
       lastW = w;
       lastH = h;
       lastDpr = dpr;
