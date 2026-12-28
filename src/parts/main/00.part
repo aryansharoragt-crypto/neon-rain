@@ -17,7 +17,9 @@ import {
   districtAt,
   hwHeading,
   hwX,
+  groundHeightAt,
   junctionAt,
+  loopWall,
   roadDistance,
   segmentHitsBlock,
   type HRoad,
@@ -197,6 +199,7 @@ function setProgress(p: number, label: string) {
 /** Arcade car state. World units are roughly metres; forward is -Z. */
 interface CarState {
   x: number;
+  y: number; // height of the drivable surface: 0 on the streets, up to 8 on the raised loop
   z: number;
   heading: number;
   vx: number;
