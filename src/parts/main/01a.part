@@ -19,6 +19,19 @@
     els.chasePayoutBox.classList.toggle('alert', chase.pinned || chase.bust > 0.6);
   }
 
+  // DOM writes go through a value cache: text and style only change when the value changes.
+  const hudCache: Record<string, string> = {};
+  const hudText = (el: HTMLElement | null, key: string, v: string) => {
+    if (!el || hudCache[key] === v) return;
+    hudCache[key] = v;
+    el.textContent = v;
+  };
+  const hudWidth = (el: HTMLElement | null, key: string, v: string) => {
+    if (!el || hudCache[key] === v) return;
+    hudCache[key] = v;
+    el.style.width = v;
+  };
+
   function updateHud(dt: number, force = false) {
     if (!force) {
       hudAcc += dt;
@@ -26,49 +39,49 @@
       hudAcc = 0;
     }
     const kmh = Math.round(Math.abs(C.speedF) * 3.6);
-    els.speed.textContent = String(kmh);
-    els.speedFill.style.width = `${clamp((kmh / 230) * 100, 0, 100)}%`;
-    els.nitroFill.style.width = `${Math.round(C.nitro * 100)}%`;
-    if (els.gear) els.gear.textContent = String(C.gear);
+    hudText(els.speed, 'speed', String(kmh));
+    hudWidth(els.speedFill, 'speedW', `${clamp((kmh / 230) * 100, 0, 100)}%`);
+    hudWidth(els.nitroFill, 'nitroW', `${Math.round(C.nitro * 100)}%`);
+    hudText(els.gear, 'gear', String(C.gear));
     if (mode === 'chase') {
-      els.score.textContent = `$${fmt(Math.max(0, Math.round(chase.payout)))}`;
-      els.bestMini.textContent = `BEST $${fmt(bestChase)}`;
+      hudText(els.score, 'score', `$${fmt(Math.max(0, Math.round(chase.payout)))}`);
+      hudText(els.bestMini, 'bestMini', `BEST $${fmt(bestChase)}`);
     } else if (mode === 'free') {
-      els.score.textContent = pad6(Math.floor(run.dist) + run.gatesDone * 250);
-      els.bestMini.textContent = `BEST ${fmt(bestFree)} M`;
+      hudText(els.score, 'score', pad6(Math.floor(run.dist) + run.gatesDone * 250));
+      hudText(els.bestMini, 'bestMini', `BEST ${fmt(bestFree)} M`);
     } else {
-      els.score.textContent = pad6(run.score);
-      els.bestMini.textContent = `BEST ${fmt(best)}`;
+      hudText(els.score, 'score', pad6(run.score));
+      hudText(els.bestMini, 'bestMini', `BEST ${fmt(best)}`);
     }
 
     if (mode === 'playing') {
-      els.timerLabel.textContent = 'TIME';
-      els.timer.textContent = Math.max(0, run.timeLeft).toFixed(1);
+      hudText(els.timerLabel, 'tLabel', 'TIME');
+      hudText(els.timer, 'timer', Math.max(0, run.timeLeft).toFixed(1));
       els.timer.classList.toggle('low', run.timeLeft < 8);
       const g = city.gates[run.nextGate];
       if (g) {
-        els.gateInfo.textContent = `GATE ${run.nextGate + 1} / ${GATE_COUNT}`;
-        els.gateHint.textContent = gateHintText(g);
+        hudText(els.gateInfo, 'gateInfo', `GATE ${run.nextGate + 1} / ${GATE_COUNT}`);
+        hudText(els.gateHint, 'gateHint', gateHintText(g));
       }
     } else if (mode === 'free') {
-      els.timerLabel.textContent = 'DIST';
-      els.timer.textContent = `${Math.round(run.dist)} M`;
+      hudText(els.timerLabel, 'tLabel', 'DIST');
+      hudText(els.timer, 'timer', `${Math.round(run.dist)} M`);
       els.timer.classList.remove('low');
       const g = city.gates[run.nextGate];
-      els.gateInfo.textContent = g ? `HIGHWAY GATE ${run.nextGate + 1} / ${GATE_COUNT}` : 'HIGHWAY CLEAR';
-      els.gateHint.textContent = g ? `${Math.max(0, Math.round(C.z - g.z))} M · ${districtName(C.x, C.z)}` : districtName(C.x, C.z);
+      hudText(els.gateInfo, 'gateInfo', g ? `HIGHWAY GATE ${run.nextGate + 1} / ${GATE_COUNT}` : 'HIGHWAY CLEAR');
+      hudText(els.gateHint, 'gateHint', g ? `${Math.max(0, Math.round(C.z - g.z))} M · ${districtName(C.x, C.z)}` : districtName(C.x, C.z));
     } else if (mode === 'chase') {
-      els.timerLabel.textContent = 'SURVIVED';
-      els.timer.textContent = chase.time.toFixed(1);
+      hudText(els.timerLabel, 'tLabel', 'SURVIVED');
+      hudText(els.timer, 'timer', chase.time.toFixed(1));
       els.timer.classList.remove('low');
-      els.gateInfo.textContent = `HEAT ${chase.stars} / 5`;
-      els.gateHint.textContent = chase.pinned ? 'PINNED · MOVE!' : chase.seen ? 'IN SIGHT' : 'BREAK LINE OF SIGHT';
+      hudText(els.gateInfo, 'gateInfo', `HEAT ${chase.stars} / 5`);
+      hudText(els.gateHint, 'gateHint', chase.pinned ? 'PINNED · MOVE!' : chase.seen ? 'IN SIGHT' : 'BREAK LINE OF SIGHT');
     } else if (mode === 'title') {
-      els.timerLabel.textContent = 'TIME';
-      els.timer.textContent = '40.0';
+      hudText(els.timerLabel, 'tLabel', 'TIME');
+      hudText(els.timer, 'timer', '40.0');
       els.timer.classList.remove('low');
-      els.gateInfo.textContent = `GATE 1 / ${GATE_COUNT}`;
-      els.gateHint.textContent = 'READY';
+      hudText(els.gateInfo, 'gateInfo', `GATE 1 / ${GATE_COUNT}`);
+      hudText(els.gateHint, 'gateHint', 'READY');
     }
     updateChaseHud();
     updateTurnCue();

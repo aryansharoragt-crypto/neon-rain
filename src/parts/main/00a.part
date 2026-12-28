@@ -3,13 +3,34 @@
   car.applyEnvMap(envRT.texture);
   city.applyEnvMap(envRT.texture);
 
-  // Traffic and police share one instanced car mesh and live from title to result.
-  const traffic: TrafficSystem = createTraffic(scene, tex, { count: perfMobile ? 14 : 22, parked: perfMobile ? 10 : 16 });
+  // Traffic lives from title to result. A weak machine gets fewer cars (LOW tier).
+  const traffic: TrafficSystem = createTraffic(scene, tex, hw.weak ? { count: 10, parked: 8 } : { count: perfMobile ? 14 : 22, parked: perfMobile ? 10 : 16 });
   traffic.applyEnvMap(envRT.texture);
-  const police: PoliceSystem = createPolice(scene, tex);
-  police.applyEnvMap(envRT.texture);
-  const race: RaceSystem = createRace(scene, raceEvent);
-  race.applyEnvMap(envRT.texture);
+  // Police and the race kit are built on first use (chase / race mode), not on the title street:
+  // this keeps their geometry, materials and shaders out of the page load.
+  const lazyKit = <T extends object>(make: () => T): T => {
+    let kit: T | null = null;
+    const get = (): T => {
+      if (!kit) {
+        kit = make();
+        (kit as { applyEnvMap?: (t: THREE.Texture) => void }).applyEnvMap?.(envRT.texture);
+      }
+      return kit;
+    };
+    return new Proxy({} as T, {
+      get(_t, prop) {
+        const k = get() as unknown as Record<PropertyKey, unknown>;
+        const v = k[prop];
+        return typeof v === 'function' ? (v as (...a: unknown[]) => unknown).bind(k) : v;
+      },
+      set(_t, prop, value) {
+        (get() as unknown as Record<PropertyKey, unknown>)[prop] = value;
+        return true;
+      },
+    });
+  };
+  const police: PoliceSystem = lazyKit(() => createPolice(scene, tex));
+  const race: RaceSystem = lazyKit(() => createRace(scene, raceEvent));
 
   /* ---------------- Local state ---------------- */
   const C: CarState = {
@@ -71,10 +92,13 @@
   const fwd2 = new THREE.Vector2(0, -1);
 
   /* ---------------- Rendering quality ---------------- */
-  // QUALITY presets: LOW, MEDIUM, HIGH. AUTO starts on LOW and steps up only
-  // when the frame time has plenty of room for a few seconds in a row.
+  // QUALITY presets: LOW, MEDIUM, HIGH. AUTO starts on the tier the hardware guess picks:
+  // a weak machine starts LOW and never climbs above MEDIUM. It steps up only when the frame
+  // time has plenty of room for a few seconds in a row, and drops fast on a stutter.
+  const AUTO_START: QualityId = hw.start;
+  const AUTO_CEIL: QualityId = hw.ceiling;
   let qualityPref: QualityPref = loadQualityPref();
-  let quality: QualityId = qualityPref === 'auto' ? 'low' : qualityPref;
+  let quality: QualityId = qualityPref === 'auto' ? AUTO_START : qualityPref;
   let dpr = qualityDpr(quality, isTouchUi);
   let perfWarm = 0;
   let perfAccum = 0;
@@ -91,6 +115,7 @@
     pipeline.setQuality(QUALITY[quality]);
     pipeline.setSize(window.innerWidth, window.innerHeight, dpr);
     city.setMirrorRules(QUALITY[quality].mirrorDist, quality === 'low');
+    city.tiles.setDetail(QUALITY[quality].tileScale, quality === 'low');
     updateQualityUi();
   }
 
@@ -101,10 +126,10 @@
     perfAccum = 0;
     perfFrames = 0;
     autoGood = 0;
-    applyQuality(pref === 'auto' ? 'low' : pref);
+    applyQuality(pref === 'auto' ? AUTO_START : pref);
     if (announce) {
       showToast(
-        `<b>QUALITY ${QUALITY_LABEL[pref]}</b> · ${pref === 'auto' ? 'starts LOW, steps up when frame time has room' : `${QUALITY_LABEL[pref]} preset`}`,
+        `<b>QUALITY ${QUALITY_LABEL[pref]}</b> · ${pref === 'auto' ? (hw.weak ? 'weak hardware: starts LOW, climbs at most to MEDIUM' : 'steps up and down with frame time') : `${QUALITY_LABEL[pref]} preset`}`,
         2000,
       );
     }
