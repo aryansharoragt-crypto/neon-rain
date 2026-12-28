@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { REFLECT_LAYER } from './config';
-import { BLOCKS, HROADS, JUNCTIONS, segmentHitsBlock, VROADS } from './layout';
+import { BLOCKS, HROADS, JUNCTIONS, WORLD, segmentHitsBlock, VROADS } from './layout';
 import type { GameTextures } from './textures';
 import { SHAPE_SPEC, newAcc, pushGeo, rb, toGeo, type RGB } from './traffic';
 
