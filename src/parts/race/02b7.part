@@ -1,0 +1,12 @@
+/** Name tags for the human racers; grey and marked LEFT once a racer has left. */
+function setHumanTags(kit: RaceKit, names: string[], left: boolean[]): void {
+  for (let j = 0; j < kit.humans.length; j++) {
+    const h = kit.humans[j]!;
+    const name = names[j] ?? '';
+    const gone = !!left[j];
+    const old = h.tagMat.map;
+    h.tagMat.map = raceNameTex(name ? `${name}${gone ? ' · LEFT' : ''}` : '', gone || !name ? '#93a0b5' : h.css);
+    h.tagMat.needsUpdate = true;
+    if (old) old.dispose();
+  }
+}
