@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 export interface CarWheel {
   pivot: THREE.Group;
@@ -288,6 +289,40 @@ export function createCar(tex: { glow: THREE.Texture; shadow: THREE.Texture; tai
   add(body, rb(1.5, 0.04, 0.06, 0.015), pair.blue, 0, 0.3, 2.32);
   sprite(body, tex.glow, new THREE.Color(0.14, 0.55, 1.25), 1.25, 0, 0.2, 2.34);
 
+  /* ---------------- Merge body parts by material (same look, far fewer draw calls) ---------------- */
+  {
+    const pairOf = new Map<THREE.Material, MatPair>();
+    for (const s of swappable) pairOf.set(s.cine, [s.cine, s.basic]);
+    const groups = new Map<THREE.Material, THREE.Mesh[]>();
+    for (const ch of [...body.children]) {
+      const mesh = ch as THREE.Mesh;
+      if (!mesh.isMesh) continue;
+      const mat = mesh.material as THREE.Material;
+      const list = groups.get(mat) ?? [];
+      list.push(mesh);
+      groups.set(mat, list);
+    }
+    for (const [mat, list] of groups) {
+      if (list.length < 2) continue;
+      const geos: THREE.BufferGeometry[] = [];
+      for (const mesh of list) {
+        mesh.updateMatrix();
+        const g = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
+        g.applyMatrix4(mesh.matrix);
+        for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'uv') g.deleteAttribute(k);
+        geos.push(g);
+      }
+      const merged = mergeGeometries(geos, false);
+      for (const g of geos) g.dispose();
+      if (!merged) continue;
+      for (const mesh of list) body.remove(mesh);
+      const mm = new THREE.Mesh(merged, mat);
+      body.add(mm);
+      const pairMat = pairOf.get(mat);
+      if (pairMat) swappable.push({ mesh: mm, cine: pairMat[0], basic: pairMat[1] });
+    }
+  }
+
   /* ---------------- Underglow and contact shadow ---------------- */
   // Soft radial pool under the car, drawn with the glow texture so it feathers
   // out on the wet road instead of showing a hard rectangle.
@@ -397,6 +432,39 @@ export function createCar(tex: { glow: THREE.Texture; shadow: THREE.Texture; tai
     pivot.add(caliper);
     swappable.push({ mesh: caliper, cine: paintCine, basic: paintBasic });
 
+    // Merge the wheel parts by material so each wheel draws four pieces, not fourteen.
+    {
+      const pairOf = new Map<THREE.Material, MatPair>();
+      for (const s of swappable) pairOf.set(s.cine, [s.cine, s.basic]);
+      const byMat = new Map<THREE.Material, THREE.Mesh[]>();
+      for (const ch of [...spinner.children]) {
+        const mesh = ch as THREE.Mesh;
+        if (!mesh.isMesh) continue;
+        const mat = mesh.material as THREE.Material;
+        const l = byMat.get(mat) ?? [];
+        l.push(mesh);
+        byMat.set(mat, l);
+      }
+      for (const [mat, l] of byMat) {
+        if (l.length < 2) continue;
+        const geos: THREE.BufferGeometry[] = [];
+        for (const mesh of l) {
+          mesh.updateMatrix();
+          const g = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
+          g.applyMatrix4(mesh.matrix);
+          for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'uv') g.deleteAttribute(k);
+          geos.push(g);
+        }
+        const merged = mergeGeometries(geos, false);
+        for (const g of geos) g.dispose();
+        if (!merged) continue;
+        for (const mesh of l) spinner.remove(mesh);
+        const mm = new THREE.Mesh(merged, mat);
+        spinner.add(mm);
+        const pairMat = pairOf.get(mat);
+        if (pairMat) swappable.push({ mesh: mm, cine: pairMat[0], basic: pairMat[1] });
+      }
+    }
     wheels.push({ pivot, spinner });
   });
 
