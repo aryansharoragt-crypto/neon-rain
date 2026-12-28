@@ -1,0 +1,9 @@
+      redraws: mapRedraws,
+      dot: { x: +mapDotPx.x.toFixed(2), y: +mapDotPx.y.toFixed(2) },
+      centre: { x: (tx + 0.5) * 300, z: (tz + 0.5) * 300 },
+      scale: MAP_SCALE,
+      target: mapTargetInfo,
+      car: { x: +C.x.toFixed(2), z: +C.z.toFixed(2), heading: +C.heading.toFixed(3) },
+    };
+  }
+
