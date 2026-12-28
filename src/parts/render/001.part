@@ -1,0 +1,72 @@
+  mirror: MirrorPass;
+  rain: THREE.LineSegments;
+  bloom: UnrealBloomPass;
+  grade: ShaderPass;
+  vol: ShaderPass;
+  cinematic: boolean;
+  setCinematic(on: boolean): void;
+  /** Swap the post look between the night city and the daylight Alpine Pass (no-op as a state change; cheap to call every frame). */
+  setAlpineDay(on: boolean): void;
+  setSize(w: number, h: number, dpr: number): void;
+  /** Applies a quality preset (volumetric pass, bloom scale, mirror scale, rain share). */
+  setQuality(q: QualityPreset): void;
+  /** Called just before / after the planar mirror render, for near-tile mirror culling. */
+  beforeMirror?: () => void;
+  afterMirror?: () => void;
+  setRoadMaterial(mat: THREE.ShaderMaterial): void;
+  captureEnvironment(scene: THREE.Scene, carRoot: THREE.Object3D): THREE.WebGLCubeRenderTarget;
+  /** Mirrors the camera, renders the reflection target, and updates road uniforms. */
+  startFrame(cam: THREE.PerspectiveCamera, carPos: THREE.Vector3, carForward: THREE.Vector2, time: number, speed01: number): void;
+  setVolLights(pos: THREE.Vector3[], color: THREE.Vector3[], count: number): void;
+  render(cam: THREE.PerspectiveCamera, time: number, dt: number): void;
+  dispose(): void;
+}
+
+export function createRenderPipeline(
+  renderer: THREE.WebGLRenderer,
+  scene: THREE.Scene,
+  camera: THREE.PerspectiveCamera,
+  tex: GameTextures,
+  opts: { mobile: boolean },
+): RenderPipeline {
+  renderer.toneMapping = THREE.NoToneMapping;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.autoClear = true;
+  camera.layers.enable(REFLECT_LAYER);
+  camera.far = CAMERA_FAR;
+  camera.updateProjectionMatrix();
+
+  const size = new THREE.Vector2(window.innerWidth, window.innerHeight);
+  const dpr0 = Math.min(window.devicePixelRatio || 1, opts.mobile ? 1.0 : 1.5);
+  const rt = new THREE.WebGLRenderTarget(Math.floor(size.x * dpr0), Math.floor(size.y * dpr0), {
+    type: THREE.HalfFloatType,
+    depthBuffer: true,
+    stencilBuffer: false,
+  });
+  rt.texture.name = 'SceneColorHDR';
+  rt.depthTexture = new THREE.DepthTexture(Math.floor(size.x * dpr0), Math.floor(size.y * dpr0));
+  rt.depthTexture.format = THREE.DepthFormat;
+  rt.depthTexture.type = THREE.UnsignedIntType;
+  rt.depthTexture.minFilter = THREE.NearestFilter;
+  rt.depthTexture.magFilter = THREE.NearestFilter;
+
+  const composer = new EffectComposer(renderer, rt);
+  composer.setPixelRatio(dpr0);
+  composer.setSize(size.x, size.y);
+
+  const renderPass = new RenderPass(scene, camera);
+  composer.addPass(renderPass);
+
+  const vol = new ShaderPass(VolumetricShader);
+  vol.uniforms.tDepth!.value = composer.renderTarget2.depthTexture;
+  composer.addPass(vol);
+
+  const bloom = new UnrealBloomPass(new THREE.Vector2(size.x * dpr0, size.y * dpr0), 0.62, 0.72, 0.82);
+  composer.addPass(bloom);
+
+  const grade = new ShaderPass(ColorGradeShader);
+  grade.uniforms.uExposure!.value = 0.83;
+  grade.uniforms.uVignette!.value = 0.78;
+  composer.addPass(grade);
+
+  const mirror = new MirrorPass();
