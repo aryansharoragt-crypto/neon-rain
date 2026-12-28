@@ -73,7 +73,7 @@ export function createCar(tex: { glow: THREE.Texture; shadow: THREE.Texture; tai
   const glassCine = new THREE.MeshPhysicalMaterial({
     color: 0x050a12,
     metalness: 0.7,
-    roughness: 7.0e-2,
+    roughness: 0.07,
     clearcoat: 1.0,
     clearcoatRoughness: 0.04,
     envMapIntensity: 1.5,

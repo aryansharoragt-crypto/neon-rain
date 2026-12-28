@@ -1,0 +1,70 @@
+  const chromeCine = new THREE.MeshStandardMaterial({ color: 0x9da2ad, metalness: 1.0, roughness: 0.18, envMapIntensity: 1.2 });
+
+  const tireCine = new THREE.MeshStandardMaterial({ color: 0x08080a, metalness: 0.0, roughness: 0.86 });
+  const tireBasic = new THREE.MeshStandardMaterial({ color: 0x17171a, roughness: 0.9 });
+
+  const tailCine = new THREE.MeshBasicMaterial({ map: tex.tailLed, color: new THREE.Color(2.5, 0.62, 0.46), toneMapped: false, name: 'TailLED' });
+  const tailBasic = new THREE.MeshBasicMaterial({ map: tex.tailLed, color: new THREE.Color(0.85, 0.22, 0.16), toneMapped: false });
+
+  const blueCine = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 1.15, 2.4), toneMapped: false, name: 'BlueGlow' });
+  const blueBasic = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.24, 0.55, 0.72) });
+
+  const headCine = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.1, 1.9, 1.45), toneMapped: false });
+  const headBasic = new THREE.MeshBasicMaterial({ color: 0xf2e2b8 });
+
+  const plateCine = new THREE.MeshStandardMaterial({ color: 0xcfc7b2, roughness: 0.55, metalness: 0.1, emissive: 0x2a251a, emissiveIntensity: 0.4 });
+  const plateBasic = new THREE.MeshStandardMaterial({ color: 0xc9c2b0, roughness: 0.7 });
+
+  const envMats = [paintCine, darkCine, trimCine, glassCine, alloyCine, chromeCine, tireCine, plateCine];
+
+  /* ---------------- Part builders ---------------- */
+  const swappable: Swappable[] = [];
+  const cineOnly: THREE.Object3D[] = [];
+  const glowPts: THREE.Points[] = [];
+
+  type MatPair = [THREE.Material, THREE.Material];
+  const pair = {
+    paint: [paintCine, paintBasic] as MatPair,
+    dark: [darkCine, darkBasic] as MatPair,
+    trim: [darkCine, darkBasic] as MatPair,
+    glass: [glassCine, darkBasic] as MatPair,
+    alloy: [alloyCine, alloyBasic] as MatPair,
+    chrome: [alloyCine, alloyBasic] as MatPair,
+    tire: [tireCine, tireBasic] as MatPair,
+    tail: [tailCine, tailBasic] as MatPair,
+    blue: [blueCine, blueBasic] as MatPair,
+    head: [headCine, headBasic] as MatPair,
+    plate: [plateCine, plateBasic] as MatPair,
+  };
+
+  function add(
+    parent: THREE.Object3D,
+    geo: THREE.BufferGeometry,
+    mats: MatPair,
+    x: number,
+    y: number,
+    z: number,
+    rx = 0,
+    ry = 0,
+    rz = 0,
+  ): THREE.Mesh {
+    const mesh = new THREE.Mesh(geo, mats[0]);
+    mesh.position.set(x, y, z);
+    mesh.rotation.set(rx, ry, rz);
+    parent.add(mesh);
+    swappable.push({ mesh, cine: mats[0], basic: mats[1] });
+    return mesh;
+  }
+
+  // Glow halos: recorded here and built as two Points clouds (one on the body, one
+  // on the root) so all car glow draws in 2 calls instead of 10 sprite calls.
+  const glowRecs: { host: THREE.Object3D; color: THREE.Color; size: number; x: number; y: number; z: number }[] = [];
+  function sprite(
+    parent: THREE.Object3D,
+    _map: THREE.Texture,
+    color: THREE.Color,
+    size: number,
+    x: number,
+    y: number,
+    z: number,
+  ): THREE.Object3D {
