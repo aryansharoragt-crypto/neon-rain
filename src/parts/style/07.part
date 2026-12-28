@@ -29,6 +29,13 @@
   cursor: pointer;
   transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
 }
+.q-chip small {
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  opacity: 0.72;
+  text-transform: none;
+}
 .q-chip:hover {
   border-color: rgba(25, 227, 255, 0.7);
 }

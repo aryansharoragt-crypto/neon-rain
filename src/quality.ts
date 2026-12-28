@@ -1,7 +1,8 @@
 // Quality presets (performance pass 3).
-// LOW, MEDIUM and HIGH fix the render load. AUTO starts on the tier the hardware
-// guess picks: a weak machine starts LOW and may climb to MEDIUM only; a strong
-// machine starts HIGH and drops fast when a frame window stutters.
+// LOW, MEDIUM and HIGH fix the render load. HIGH is the default on first load on every
+// machine. AUTO is an option the player can pick: it starts on the tier the hardware
+// guess picks (a weak machine starts LOW and may climb to MEDIUM only; a strong machine
+// starts HIGH) and steps up and down with the frame time.
 export type QualityId = 'low' | 'medium' | 'high';
 export type QualityPref = 'auto' | QualityId;
 
@@ -46,9 +47,10 @@ export function loadQualityPref(): QualityPref {
     const v = localStorage.getItem(QUALITY_KEY);
     if (isQualityPref(v)) return v;
   } catch {
-    // Private mode: use AUTO.
+    // Private mode: use HIGH.
   }
-  return 'auto';
+  // First load, or no valid saved choice: always start at HIGH, on every machine.
+  return 'high';
 }
 
 export function saveQualityPref(p: QualityPref): void {
