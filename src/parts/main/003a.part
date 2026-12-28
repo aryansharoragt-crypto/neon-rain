@@ -1,0 +1,214 @@
+  function netSendRoom(): void {
+    if (!roomIsHost()) return;
+    netSend({
+      t: 'room',
+      host: Net.name,
+      hostId: Net.peerId,
+      humans: room.humans.map((h) => ({ id: h.id, name: h.name })),
+      track: raceChoice.track,
+      diff: raceChoice.difficulty,
+      bots: roomBotCount(),
+      open: room.phase === 'lobby',
+    });
+  }
+
+  function netSendHello(): void {
+    if (roomIsGuest()) netSend({ t: 'hello', name: Net.name });
+  }
+
+  /** Host: create a room with a fresh 5-character code. */
+  function netDoCreate(): void {
+    const nm = roomName(netEl.name?.value || '');
+    try {
+      localStorage.setItem(NET_NAMES_KEY, nm);
+    } catch {
+      // Ignore storage failures.
+    }
+    if (netEl.entryMsg) netEl.entryMsg.textContent = '';
+    const code = netOpen('host', nm);
+    if (!code) {
+      if (netEl.entryMsg) netEl.entryMsg.textContent = 'Could not create a room. Try again.';
+      return;
+    }
+    if (Net.status === 'error') {
+      // No connection at all: stay on the entry view, the message is already shown.
+      room.phase = 'closed';
+      netRefresh();
+      return;
+    }
+    room.phase = 'lobby';
+    room.humans = [{ id: Net.peerId, name: nm }];
+    room.hostId = Net.peerId;
+    room.hostRole = true;
+    room.hostSeen = true;
+    room.left.clear();
+    room.endInfo = null;
+    room.roomAcc = 0;
+    room.helloAcc = 0;
+    netRefresh();
+    if (netEl.roomMsg) netEl.roomMsg.textContent = 'Connecting to the online service…';
+  }
+
+  /** Guest: join the room with the typed code and name. */
+  function netDoJoin(): void {
+    const nm = roomName(netEl.name?.value || '');
+    const code = netCleanCode(netEl.code?.value || '');
+    if (netEl.entryMsg) netEl.entryMsg.textContent = '';
+    if (!netValidCode(code)) {
+      if (netEl.entryMsg) netEl.entryMsg.textContent = 'Enter a 5-character room code. No 0, O, 1 or I.';
+      return;
+    }
+    try {
+      localStorage.setItem(NET_NAMES_KEY, nm);
+    } catch {
+      // Ignore storage failures.
+    }
+    const got = netOpen('guest', nm, code);
+    if (!got) {
+      if (netEl.entryMsg) netEl.entryMsg.textContent = 'Enter a 5-character room code. No 0, O, 1 or I.';
+      return;
+    }
+    if (Net.status === 'error') {
+      // No connection at all: stay on the entry view, the message is already shown.
+      room.phase = 'closed';
+      netRefresh();
+      return;
+    }
+    room.phase = 'lobby';
+    room.humans = [];
+    room.hostId = '';
+    room.hostRole = false;
+    room.hostSeen = false;
+    room.left.clear();
+    room.endInfo = null;
+    room.roomAcc = 0;
+    room.helloAcc = 0;
+    netRefresh();
+    if (netEl.roomMsg) netEl.roomMsg.textContent = 'Joining the room…';
+  }
+
+  /** Leave the room. 'end' tells everyone the host closed it, 'leave' is a guest leaving. */
+  function netLeaveSession(how: 'leave' | 'end' | 'quiet' = 'quiet'): void {
+    if (Net.joined) {
+      if (how === 'end') netSend({ t: 'end', reason: 'The host left the race.' });
+      else if (how === 'leave') netSend({ t: 'leave', reason: 'A player left the race.' });
+    }
+    netClose();
+    room.phase = 'closed';
+    room.humans = [];
+    room.left.clear();
+    room.endInfo = null;
+    room.hostId = '';
+    room.hostRole = false;
+    room.hostSeen = false;
+    netCellCache = '';
+    netRefresh();
+  }
+
+  /** Back to the title from a race, without touching the online session. */
+  function leaveRaceToTitle(): void {
+    clearInputs();
+    audio.quietEngine();
+    audio.setSiren(0);
+    police.clear();
+    race.clear();
+    chase = newChase();
+    resetCar(SPAWN.x, SPAWN.z);
+    mode = 'title';
+    els.fxPanel.classList.add('hidden');
+    syncUiForMode();
+    updateModeUi();
+    updateHud(0, true);
+  }
+
+  /** The host closed the room or left the race: end it cleanly with a message. */
+  function netHostLeft(reason: string): void {
+    const wasRacing = mode === 'race' || mode === 'result';
+    netLeaveSession('quiet');
+    if (wasRacing) leaveRaceToTitle();
+    netShowNotice('HOST LEFT.', `${reason} The online race is over. You can play solo or create a new room.`);
+  }
+
+  function netOnStatus(st: NetStatus, err?: string): void {
+    if (st === 'joined') {
+      if (roomIsHost()) {
+        room.humans = [{ id: Net.peerId, name: Net.name }, ...room.humans.filter((h) => h.id !== Net.peerId)];
+        netSendRoom();
+        if (netEl.roomMsg) netEl.roomMsg.textContent = '';
+      } else {
+        netSendHello();
+        if (netEl.roomMsg) netEl.roomMsg.textContent = 'Connected. Waiting for the host…';
+      }
+      netRefresh();
+      return;
+    }
+    if (st !== 'error' && st !== 'closed') return;
+    const msg = err || 'Connection lost.';
+    if (room.phase === 'closed') {
+      if (netEl.entryMsg) netEl.entryMsg.textContent = msg;
+      return;
+    }
+    const wasRacing = mode === 'race' || mode === 'result';
+    const wasHost = room.hostRole; // netClose already cleared Net.role and Net.peerId
+    if (wasHost && wasRacing) {
+      // The link is gone, and the guests with it. The host finishes the race alone.
+      for (const h of room.humans) if (h.id !== room.hostId) race.setHumanLeft(h.id);
+      netLeaveSession('quiet');
+      showToast(`<b>CONNECTION LOST</b> · ${msg} The race continues offline.`, 3200);
+    } else if (wasRacing) {
+      netLeaveSession('quiet');
+      leaveRaceToTitle();
+      netShowNotice('CONNECTION LOST.', `${msg} The online race is over. You can play solo or create a new room.`);
+    } else {
+      netLeaveSession('quiet');
+      if (netEl.entryMsg) netEl.entryMsg.textContent = msg;
+      netShowNotice(st === 'error' ? 'CONNECTION FAILED.' : 'ROOM CLOSED.', `${msg} You can create a new room or play solo.`);
+    }
+  }
+
+  /** A guest is gone: mark their car LEFT on the host and keep the race going. */
+  function netGuestLeft(id: string): void {
+    const h = room.humans.find((x) => x.id === id);
+    if (!h || room.left.has(id)) return;
+    room.left.add(id);
+    if (room.phase === 'race') {
+      race.setHumanLeft(id);
+      showToast(`<b>${netHtml(h.name)} LEFT</b> · the race goes on`, 2200);
+    } else if (room.phase === 'lobby') {
+      room.humans = room.humans.filter((x) => x.id !== id);
+      room.left.delete(id);
+      netSendRoom();
+    }
+    netRefresh();
+  }
+
+  /** Presence changed: host rebuilds the guest list, guest watches for the host. */
+  function netOnPeers(peers: NetPeer[]): void {
+    if (room.phase === 'closed') return;
+    if (roomIsHost()) {
+      const guests = peers.filter((p) => p.role === 'guest');
+      const byId = new Map(guests.map((g) => [g.id, g]));
+      for (const h of room.humans.slice()) {
+        if (h.id === Net.peerId) continue;
+        const g = byId.get(h.id);
+        if (!g) netGuestLeft(h.id);
+        else if (room.phase === 'lobby' && g.name) h.name = roomName(g.name);
+      }
+      if (room.phase === 'lobby') {
+        for (const g of guests) {
+          if (room.humans.some((h) => h.id === g.id)) continue;
+          if (room.humans.length >= 6) continue;
+          room.humans.push({ id: g.id, name: roomName(g.name || 'RACER') });
+        }
+        netSendRoom();
+        netRefresh();
+      }
+    } else {
+      const host = peers.find((p) => p.role === 'host');
+      if (host) {
+        room.hostId = host.id;
+        room.hostSeen = true;
+        netRefresh();
+      } else if (room.hostSeen) {
+        netHostLeft('The host left the room.');
+      }

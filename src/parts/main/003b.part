@@ -1,0 +1,206 @@
+    }
+  }
+
+  function netHostOnHello(msg: NetWire, from: string): void {
+    if (from === Net.peerId) return;
+    room.left.delete(from);
+    const name = roomName(typeof msg.name === 'string' && msg.name ? msg.name : 'RACER');
+    const ex = room.humans.find((h) => h.id === from);
+    if (ex) {
+      if (room.phase === 'lobby' && ex.name !== name) ex.name = name;
+    } else if (room.phase === 'lobby' && room.humans.length < 6) {
+      room.humans.push({ id: from, name });
+    }
+    if (room.phase === 'lobby') {
+      netSendRoom();
+      netRefresh();
+    }
+  }
+
+  function netGuestOnRoom(msg: NetWire): void {
+    const hs = Array.isArray(msg.humans) ? (msg.humans as RaceHuman[]) : room.humans;
+    room.humans = hs.slice(0, 6).map((h) => ({ id: String(h.id), name: roomName(String(h.name || 'RACER')) }));
+    if (typeof msg.hostId === 'string' && msg.hostId) room.hostId = msg.hostId;
+    room.gTrack = msg.track === 'sprint' ? 'sprint' : 'circuit';
+    room.gDiff = msg.diff === 'easy' || msg.diff === 'hard' ? msg.diff : 'normal';
+    room.gBots = Math.max(0, Math.min(6, Math.round(Number(msg.bots) || 0)));
+    if (room.phase === 'lobby') netRefresh();
+  }
+
+  /** Host: start the race (first race or rematch) for everyone in the room. */
+  function roomStartRace(): void {
+    if (!roomIsHost() || room.phase === 'race') return;
+    const humans = room.humans.filter((h) => h.id === Net.peerId || !room.left.has(h.id)).slice(0, 6);
+    room.humans = humans;
+    room.left.clear();
+    const bots = roomBotCount();
+    const setup: RaceSetup = { track: raceChoice.track, bots, difficulty: raceChoice.difficulty, online: true, humans };
+    room.phase = 'race';
+    room.endInfo = null;
+    netSend({ t: 'start', humans, setup: { track: raceChoice.track, bots, difficulty: raceChoice.difficulty } });
+    startOnlineRace(setup);
+  }
+
+  function startOnlineRace(setup: RaceSetup): void {
+    audio.ensure();
+    closeRaceSetup();
+    city.setGatesVisible(false);
+    chase = newChase();
+    police.clear();
+    audio.setSiren(0);
+    run = { timeLeft: 0, score: 0, gatesDone: 0, nextGate: 0, topSpeed: 0, dist: 0 };
+    clearInputs();
+    els.fxPanel.classList.add('hidden');
+    mode = 'race';
+    lastRun = 'race';
+    const g = race.start(setup);
+    resetCar(g.x, g.z, g.heading);
+    syncUiForMode();
+    snapChase();
+    perfWarm = 0;
+    perfAccum = 0;
+    perfFrames = 0;
+    hudAcc = 1;
+    updateHud(0, true);
+    updateRaceHud();
+    const people = setup.humans?.length ?? 1;
+    showToast(`<b>ONLINE RACE</b> · room ${Net.code} · ${people} ${people === 1 ? 'player' : 'players'} + ${setup.bots} bots`, 2600);
+  }
+
+  /** Guest: the host started a race (or a rematch). */
+  function netGuestOnStart(msg: NetWire): void {
+    const su = (msg.setup ?? null) as { track?: unknown; bots?: unknown; difficulty?: unknown } | null;
+    if (!su) return;
+    const rawHumans = Array.isArray(msg.humans) ? (msg.humans as RaceHuman[]) : room.humans;
+    const humans = rawHumans.slice(0, 6).map((h) => ({ id: String(h.id), name: roomName(String(h.name || 'RACER')) }));
+    if (!humans.length) return;
+    room.humans = humans;
+    room.hostId = humans[0]!.id || room.hostId;
+    room.left.clear();
+    room.endInfo = null;
+    room.phase = 'race';
+    const track: RaceTrackId = su.track === 'sprint' ? 'sprint' : 'circuit';
+    const difficulty: RaceDifficulty = su.difficulty === 'easy' || su.difficulty === 'hard' ? su.difficulty : 'normal';
+    const bots = Math.max(0, Math.min(5, Math.round(Number(su.bots) || 0), 6 - humans.length));
+    audio.ensure();
+    closeRaceSetup();
+    city.setGatesVisible(false);
+    chase = newChase();
+    police.clear();
+    audio.setSiren(0);
+    run = { timeLeft: 0, score: 0, gatesDone: 0, nextGate: 0, topSpeed: 0, dist: 0 };
+    clearInputs();
+    els.fxPanel.classList.add('hidden');
+    mode = 'race';
+    lastRun = 'race';
+    const g = race.startMirror({ track, bots, difficulty, humans, youId: Net.peerId });
+    resetCar(g.x, g.z, g.heading);
+    syncUiForMode();
+    snapChase();
+    perfWarm = 0;
+    perfAccum = 0;
+    perfFrames = 0;
+    hudAcc = 1;
+    updateHud(0, true);
+    updateRaceHud();
+    showToast(`<b>ONLINE RACE</b> · room ${Net.code} · ${humans.length} ${humans.length === 1 ? 'player' : 'players'} + ${bots} bots`, 2600);
+  }
+
+  /** Guest: final order from the host: same result screen, names of every racer. */
+  function netGuestOnResult(msg: NetWire): void {
+    const info = msg.info as RaceFinishInfo | undefined;
+    if (!info || !Array.isArray(info.order)) return;
+    const me = Net.peerId;
+    const order: RaceOrderEntry[] = info.order.map((o) => {
+      const base = String(o.base ?? o.name ?? 'RACER');
+      const bot = !!o.bot;
+      const mine = !bot && o.id === me;
+      const time = o.finished ? Number(o.time) || 0 : Infinity;
+      return {
+        name: bot ? base : `${base}${mine ? ' (YOU)' : ''}${o.left ? ' (LEFT)' : ''}`,
+        base,
+        isPlayer: mine,
+        finished: !!o.finished,
+        left: !!o.left,
+        id: o.id,
+        bot,
+        time,
+        best: typeof o.best === 'number' && o.best > 0 ? o.best : undefined,
+        top: typeof o.top === 'number' && o.top > 0 ? o.top : undefined,
+      };
+    });
+    const own = order.find((o) => o.isPlayer);
+    const at = order.findIndex((o) => o.isPlayer);
+    const res: RaceFinishInfo = {
+      track: info.track === 'sprint' ? 'sprint' : 'circuit',
+      difficulty: info.difficulty === 'easy' || info.difficulty === 'hard' ? info.difficulty : 'normal',
+      bots: Math.max(0, Number(info.bots) || 0),
+      place: at >= 0 ? at + 1 : order.length,
+      total: order.length,
+      bestLap: own?.best ?? 0,
+      totalTime: own && own.finished ? own.time : 0,
+      topKmh: own?.top ?? 0,
+      order,
+      online: true,
+      people: Math.max(1, Number(info.people) || 1),
+    };
+    race.applyResult(res);
+  }
+
+  /** Play again in an online room: the host restarts the race for all; a guest asks the host. */
+  function onlinePlayAgain(): void {
+    if (room.phase !== 'done' && room.phase !== 'race') return;
+    if (roomIsHost()) {
+      roomStartRace();
+    } else if (roomIsGuest()) {
+      netSend({ t: 'againreq' });
+      const againLabel = els.againBtn.querySelector('span');
+      if (againLabel) againLabel.textContent = 'WAITING FOR HOST…';
+      showToast('<b>PLAY AGAIN</b> · waiting for the host', 1800);
+    }
+  }
+
+  function netOnWire(msg: NetWire): void {
+    const from = typeof msg.from === 'string' ? msg.from : '';
+    switch (msg.t) {
+      case 'room':
+        if (roomIsGuest()) netGuestOnRoom(msg);
+        break;
+      case 'hello':
+        if (roomIsHost() && from) netHostOnHello(msg, from);
+        break;
+      case 'start':
+        if (roomIsGuest()) netGuestOnStart(msg);
+        break;
+      case 'st':
+        if (roomIsGuest()) race.applySnapshot(msg as unknown as RaceSnapshot);
+        break;
+      case 'in':
+        if (roomIsHost() && from) {
+          race.setRemoteInput(from, {
+            st: Number(msg.st) || 0,
+            th: Number(msg.th) || 0,
+            br: Number(msg.br) || 0,
+            dr: !!msg.dr,
+            g: Number(msg.g) || 1,
+          });
+        }
+        break;
+      case 'res':
+        if (roomIsGuest()) netGuestOnResult(msg);
+        break;
+      case 'againreq':
+        if (roomIsHost() && room.phase === 'done') roomStartRace();
+        break;
+      case 'leave':
+        if (roomIsHost() && from) netGuestLeft(from);
+        else if (roomIsGuest() && from && from === room.hostId) netHostLeft('The host left the race.');
+        break;
+      case 'end':
+        if (roomIsGuest()) netHostLeft(typeof msg.reason === 'string' && msg.reason ? msg.reason : 'The host left the race.');
+        break;
+      default:
+        break;
+    }
+  }
+
