@@ -1,0 +1,52 @@
+  const mat = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      uCamPos: { value: new THREE.Vector3() },
+      uArea: { value: area.clone() },
+      uHeight: { value: height },
+      uSpeed: { value: 0 },
+      uOpacity: { value: 0.2 },
+    },
+    vertexShader: /* glsl */ `
+      attribute vec3 aBase;
+      attribute float aEnd;
+      uniform vec3 uCamPos;
+      uniform vec2 uArea;
+      uniform float uTime, uHeight, uSpeed;
+      varying float vFade;
+      void main() {
+        float speed = 18.0 + fract(aBase.x * 3.17 + aBase.z * 1.31) * 11.0;
+        vec2 ext = uArea;
+        float wx = uCamPos.x - ext.x + mod(aBase.x - uCamPos.x + ext.x, ext.x * 2.0);
+        float wz = uCamPos.z - ext.y + mod(aBase.z - uCamPos.z + ext.y, ext.y * 2.0);
+        float wy = mod(aBase.y - uTime * speed, uHeight) - 1.0;
+        float len = 0.36 + speed * 0.028 + uSpeed * 0.05;
+        vec3 wp = vec3(wx, wy, wz);
+        wp.y += aEnd * len;
+        wp.x += aEnd * (0.16 + uSpeed * 0.05) * len;
+        // Wrap drops around the camera, fading at the near and far edges.
+        float d = distance(wp.xz, uCamPos.xz);
+        vFade = smoothstep(0.8, 3.0, d) * (1.0 - smoothstep(ext.y * 0.7, ext.y, d)) * (1.0 - aEnd * 0.55);
+        gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      precision highp float;
+      uniform float uOpacity;
+      varying float vFade;
+      void main() {
+        gl_FragColor = vec4(vec3(0.5, 0.64, 0.85) * vFade * uOpacity, 1.0);
+      }
+    `,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    toneMapped: false,
+    fog: false,
+  });
+  mat.uniforms.uArea!.value = area.clone();
+  const lines = new THREE.LineSegments(geo, mat);
+  lines.frustumCulled = false;
+  lines.renderOrder = 20;
+  return lines;
+}
