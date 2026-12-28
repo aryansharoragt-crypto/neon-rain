@@ -34,24 +34,39 @@ export interface HRoad {
   lanes: number[];
 }
 
-// Sorted by pos, low to high.
+// Sorted by pos, low to high. The first five ids (ringW, alleyW, main, alleyE,
+// ringE) and their original spans stay where they were: the race tracks, start
+// lines and gate routes are cut to those coordinates. The outer ring (edgeW,
+// edgeE, ringS, edgeN) is the world edge; side streets and the two outer
+// avenues feed back into the old core.
 export const VROADS: VRoad[] = [
-  { id: 'ringW', name: 'RING WEST', kind: 'ring', pos: -190, half: 10, z0: -360, z1: 40, lanes: [2.0, 4.9] },
+  { id: 'edgeW', name: 'OUTER RING WEST', kind: 'ring', pos: -620, half: 6.5, z0: -360, z1: 420, lanes: [1.7, 4.0] },
+  { id: 'aveW', name: 'WEST AVENUE', kind: 'main', pos: -470, half: 10, z0: -360, z1: 420, lanes: [2.4, 7.0] },
+  { id: 'sideW', name: 'WEST SIDE', kind: 'cross', pos: -330, half: 7, z0: -360, z1: 420, lanes: [1.9, 4.4] },
+  { id: 'ringW', name: 'RING WEST', kind: 'ring', pos: -190, half: 10, z0: -360, z1: 420, lanes: [2.0, 4.9] },
   { id: 'alleyW', name: 'WEST ALLEY', kind: 'alley', pos: -95, half: 5, z0: -360, z1: 40, lanes: [2.1] },
-  { id: 'main', name: 'NEON AVE', kind: 'main', pos: 0, half: 9, z0: -420, z1: 52, lanes: [2.15, 6.45] },
+  { id: 'main', name: 'NEON AVE', kind: 'main', pos: 0, half: 9, z0: -420, z1: 420, lanes: [2.15, 6.45] },
   { id: 'alleyE', name: 'EAST ALLEY', kind: 'alley', pos: 95, half: 5, z0: -360, z1: 40, lanes: [2.1] },
-  { id: 'ringE', name: 'RING EAST', kind: 'ring', pos: 190, half: 10, z0: -360, z1: 40, lanes: [2.0, 4.9] },
+  { id: 'ringE', name: 'RING EAST', kind: 'ring', pos: 190, half: 10, z0: -360, z1: 420, lanes: [2.0, 4.9] },
+  { id: 'sideE', name: 'EAST SIDE', kind: 'cross', pos: 330, half: 7, z0: -360, z1: 420, lanes: [1.9, 4.4] },
+  { id: 'aveE', name: 'EAST AVENUE', kind: 'main', pos: 470, half: 10, z0: -360, z1: 420, lanes: [2.4, 7.0] },
+  { id: 'edgeE', name: 'OUTER RING EAST', kind: 'ring', pos: 620, half: 6.5, z0: -360, z1: 420, lanes: [1.7, 4.0] },
 ];
 
-// Sorted by pos, low (south) to high (north).
+// Sorted by pos, low (south) to high (north). The original H roads keep their
+// position and half width and now run the full width of the city.
 export const HROADS: HRoad[] = [
-  { id: 'ringS', name: 'RING SOUTH', kind: 'ring', pos: -360, half: 10, x0: -190, x1: 190, lanes: [2.0, 4.9] },
-  { id: 'crossS', name: 'SOUTH CROSS', kind: 'cross', pos: -260, half: 7.5, x0: -190, x1: 190, lanes: [1.9, 4.7] },
+  { id: 'ringS', name: 'RING SOUTH', kind: 'ring', pos: -360, half: 10, x0: -620, x1: 620, lanes: [2.0, 4.9] },
+  { id: 'crossS', name: 'SOUTH CROSS', kind: 'cross', pos: -260, half: 7.5, x0: -620, x1: 620, lanes: [1.9, 4.7] },
   { id: 'alleyS', name: 'BACK ALLEY', kind: 'alley', pos: -210, half: 5, x0: -95, x1: 95, lanes: [2.1] },
-  { id: 'crossM', name: 'MID CROSS', kind: 'cross', pos: -160, half: 7.5, x0: -190, x1: 190, lanes: [1.9, 4.7] },
+  { id: 'crossM', name: 'MID CROSS', kind: 'cross', pos: -160, half: 7.5, x0: -620, x1: 620, lanes: [1.9, 4.7] },
   { id: 'alleyN', name: 'BACK ALLEY', kind: 'alley', pos: -110, half: 5, x0: -95, x1: 95, lanes: [2.1] },
-  { id: 'crossN', name: 'NORTH CROSS', kind: 'cross', pos: -60, half: 7.5, x0: -190, x1: 190, lanes: [1.9, 4.7] },
-  { id: 'ringN', name: 'RING NORTH', kind: 'ring', pos: 40, half: 10, x0: -190, x1: 190, lanes: [2.0, 4.9] },
+  { id: 'crossN', name: 'NORTH CROSS', kind: 'cross', pos: -60, half: 7.5, x0: -620, x1: 620, lanes: [1.9, 4.7] },
+  { id: 'ringN', name: 'RING NORTH', kind: 'ring', pos: 40, half: 10, x0: -620, x1: 620, lanes: [2.0, 4.9] },
+  { id: 'north1', name: 'UPTOWN CROSS', kind: 'cross', pos: 130, half: 7.5, x0: -620, x1: 620, lanes: [1.9, 4.7] },
+  { id: 'north2', name: 'UPTOWN AVENUE', kind: 'main', pos: 215, half: 10, x0: -620, x1: 620, lanes: [2.4, 7.0] },
+  { id: 'north3', name: 'NORTH SIDE', kind: 'cross', pos: 305, half: 7.5, x0: -620, x1: 620, lanes: [1.9, 4.7] },
+  { id: 'edgeN', name: 'OUTER RING NORTH', kind: 'ring', pos: 420, half: 6.5, x0: -620, x1: 620, lanes: [1.7, 4.0] },
 ];
 
 /**
@@ -114,10 +129,14 @@ export function hwDistance(x: number, z: number): number {
   return Math.max(Math.abs(x - hwX(z)) - HW.half, HW.z0 - z, z - HW.z1);
 }
 
-/** Playable edge: outer kerb of the ring road plus the expressway. */
-export const WORLD = { minX: -200, maxX: 200, minZ: HW.z0, maxZ: 52 };
+/** Playable edge: the outer ring guardrail plus the expressway. */
+export const WORLD = { minX: -633, maxX: 633, minZ: HW.z0, maxZ: 433 };
 /** Ground plane covers a little more than the playable area. */
-export const GROUND = { minX: -232, maxX: 232, minZ: HW.z0 - 44, maxZ: 112 };
+export const GROUND = { minX: -670, maxX: 670, minZ: HW.z0 - 44, maxZ: 470 };
+
+import { LOOP, PLAZAS, groundHeightAt, loopHeightAt, loopPillars, loopWall } from './loops';
+
+export { LOOP, PLAZAS, groundHeightAt, loopHeightAt, loopPillars, loopWall } from './loops';
 
 export const SPAWN = { x: -2.15, z: 8 };
 /** Free roam starts on the expressway just past the city, heading down the long road. */
@@ -140,7 +159,7 @@ export const BLOCKS: Block[] = (() => {
   for (let i = 0; i < VROADS.length - 1; i++) {
     const w = VROADS[i]!;
     const e = VROADS[i + 1]!;
-    const crossing = HROADS.filter((h) => h.x0 <= w.pos + 0.01 && h.x1 >= e.pos - 0.01).sort((a, b) => b.pos - a.pos);
+    const crossing = HROADS.filter((h) => crosses(w, h) && crosses(e, h)).sort((a, b) => b.pos - a.pos);
     for (let j = 0; j < crossing.length - 1; j++) {
       const n = crossing[j]!;
       const s = crossing[j + 1]!;
@@ -204,6 +223,10 @@ export function roadDistance(x: number, z: number): number {
     const d = Math.max(Math.abs(z - h.pos) - h.half, h.x0 - x, x - h.x1);
     if (d < best) best = d;
   }
+  for (const p of PLAZAS) {
+    const d = Math.max(Math.abs(x - p.x), Math.abs(z - p.z)) - p.half;
+    if (d < best) best = d;
+  }
   const al = alpineRoadDistance(x, z);
   if (al < best) best = al;
   return best;
@@ -222,7 +245,7 @@ export const ALPINE = {
 };
 
 /** Control points of the Alpine Pass road, start run-in first, finish run-off last. */
-const ALPINE_CTRL: [number, number][] = [
+export const ALPINE_CTRL: [number, number][] = [
   [-1080, -60], [-1080, -90],
   [-1080, -120], [-1080, -220], [-1080, -310],
   [-1094, -390], [-1142, -458], [-1222, -505], [-1322, -528], [-1430, -528],
@@ -345,6 +368,13 @@ export function districtAt(x: number, z: number): string {
     if (d <= 0 && -d < best) {
       best = -d;
       name = h.name;
+    }
+  }
+  for (const p of PLAZAS) {
+    const d = Math.max(Math.abs(x - p.x), Math.abs(z - p.z)) - p.half;
+    if (d <= 0 && -d < best) {
+      best = -d;
+      name = 'PLAZA';
     }
   }
   return name;
