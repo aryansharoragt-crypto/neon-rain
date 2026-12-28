@@ -1,0 +1,73 @@
+        for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'uv') g.deleteAttribute(k);
+        geos.push(g);
+      }
+      const merged = mergeGeometries(geos, false);
+      for (const g of geos) g.dispose();
+      if (!merged) continue;
+      for (const mesh of list) body.remove(mesh);
+      const mm = new THREE.Mesh(merged, mat);
+      body.add(mm);
+      const pairMat = pairOf.get(mat);
+      if (pairMat) swappable.push({ mesh: mm, cine: pairMat[0], basic: pairMat[1] });
+    }
+  }
+
+  /* ---------------- Underglow and contact shadow ---------------- */
+  // Soft radial pool under the car, drawn with the glow texture so it feathers
+  // out on the wet road instead of showing a hard rectangle.
+  const underMatCine = new THREE.MeshBasicMaterial({
+    map: tex.glow,
+    color: new THREE.Color(0.07, 0.28, 0.72),
+    transparent: true,
+    opacity: 0.42,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const underMatBasic = new THREE.MeshBasicMaterial({
+    color: new THREE.Color(0.16, 0.42, 0.72),
+    transparent: true,
+    opacity: 0.1,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const under = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 8.2), underMatCine);
+  under.rotation.x = -Math.PI / 2;
+  under.position.set(0, 0.04, 0.3);
+  under.renderOrder = 3;
+  body.add(under);
+  swappable.push({ mesh: under, cine: underMatCine, basic: underMatBasic });
+  // Low blue pools under each sill.
+  sprite(body, tex.glow, new THREE.Color(0.09, 0.36, 0.9), 1.35, -1.02, 0.16, 0.5);
+  sprite(body, tex.glow, new THREE.Color(0.09, 0.36, 0.9), 1.35, 1.02, 0.16, 0.5);
+
+  const shadow = new THREE.Mesh(
+    new THREE.PlaneGeometry(3.5, 6.0),
+    new THREE.MeshBasicMaterial({ map: tex.shadow, transparent: true, opacity: 0.88, depthWrite: false, color: 0x000000 }),
+  );
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.set(0, 0.022, 0.05);
+  shadow.renderOrder = 2;
+  root.add(shadow);
+
+  // Headlight glow sprites.
+  for (const sx of [-1, 1]) {
+    sprite(root, tex.glow, new THREE.Color(1.5, 1.35, 0.95), 0.9, sx * 0.63, 0.83, -2.34);
+  }
+
+  /* ---------------- Wheels: two instanced draws for all four ---------------- */
+  // One left-wheel geometry per material; the right pair is the same geometry
+  // turned 180 degrees, so four wheels cost 2 draws instead of 8.
+  const WHEEL_W = 0.34;
+  const faceX = -(WHEEL_W / 2 + 0.004);
+  const cleanGeo = (g: THREE.BufferGeometry): THREE.BufferGeometry => {
+    const c = g.index ? g.toNonIndexed() : g.clone();
+    for (const k of Object.keys(c.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'uv') c.deleteAttribute(k);
+    return c;
+  };
+  const tireParts: THREE.BufferGeometry[] = [];
+  const alloyParts: THREE.BufferGeometry[] = [];
+  {
+    const tire = new THREE.CylinderGeometry(0.365, 0.365, WHEEL_W, 26, 1);
+    tire.rotateZ(Math.PI / 2);
+    tireParts.push(cleanGeo(tire));
