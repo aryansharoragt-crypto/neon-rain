@@ -1,0 +1,208 @@
+      }
+    }
+  }
+
+  // Bots look a little way ahead and steer around the player or another car.
+  function steerAroundCars(p: RacePlayerState, dt: number): void {
+    for (const b of bots) {
+      const fx = -Math.sin(b.heading);
+      const fz = -Math.cos(b.heading);
+      let push = 0;
+      const check = (ox: number, oz: number) => {
+        const dx = ox - b.x;
+        const dz = oz - b.z;
+        const along = dx * fx + dz * fz;
+        const side = dx * -fz + dz * fx; // right of the bot is positive
+        if (along > 0.5 && along < 4.2 + b.speed * 0.2 && Math.abs(side) < 2.3) push = side > 0.2 ? -1 : 1;
+      };
+      for (const o of bots) if (o !== b) check(o.x, o.z);
+      for (const h of remotes) check(h.x, h.z);
+      check(p.x, p.z);
+      if (push !== 0) {
+        b.avoid = push;
+        b.avoidT = 0.5;
+      } else if (b.avoidT > 0) {
+        b.avoidT -= dt;
+        if (b.avoidT <= 0) b.avoid = 0;
+      }
+    }
+  }
+
+  function syncVisuals(time: number): void {
+    for (let i = 0; i < kit.bots.length; i++) {
+      const v = kit.bots[i]!;
+      const b = bots[i];
+      if (!b) {
+        v.grp.visible = false;
+        continue;
+      }
+      v.grp.visible = true;
+      v.grp.position.set(b.x, 0, b.z);
+      v.grp.rotation.y = b.heading;
+    }
+    for (let j = 0; j < kit.humans.length; j++) {
+      const v = kit.humans[j]!;
+      const h = j > 0 && j < humanIds.length ? remotes[j - 1] : undefined;
+      if (!h || mirror) {
+        v.grp.visible = false;
+        continue;
+      }
+      v.grp.visible = true;
+      v.grp.position.set(h.x, 0, h.z);
+      v.grp.rotation.y = h.heading;
+    }
+    const pulse = 0.72 + 0.28 * Math.sin(time * 3.4);
+    kit.chevMat.color.setRGB(0.5 + 0.45 * pulse, 0.8 + 0.18 * pulse, 1.0);
+  }
+
+  function start(next: RaceSetup): RaceGridPose {
+    const track: RaceTrackId = next.track === 'sprint' ? 'sprint' : 'circuit';
+    const difficulty: RaceDifficulty = next.difficulty === 'easy' || next.difficulty === 'hard' ? next.difficulty : 'normal';
+    const hs = (next.humans && next.humans.length ? next.humans : [{ id: 'local', name: 'YOU' }]).slice(0, 6);
+    online = !!next.online;
+    mirror = false;
+    mirrorState = null;
+    pendingResult = null;
+    humanIds = hs.map((h) => h.id);
+    humanNames = hs.map((h) => h.name);
+    const n = online
+      ? Math.max(0, Math.min(5, Math.round(Number(next.bots) || 0), 6 - hs.length))
+      : Math.max(3, Math.min(5, Math.round(Number(next.bots) || 4)));
+    setup = { track, bots: n, difficulty, online, humans: hs };
+    const c = courseFor(track);
+    course = c;
+    const tune = RACE_TUNE[difficulty];
+    vlim = limitSpeeds(c, tune.latAccel);
+    grid = gridFor(c, 6);
+    dressCourse(kit, c);
+    bots = [];
+    for (let i = 0; i < n; i++) {
+      const g = grid[i]!;
+      const jitter = ((i * 0.618 + 0.27) % 1) - 0.5; // -0.5..0.5
+      bots.push({
+        i,
+        x: g.x,
+        z: g.z,
+        heading: g.heading,
+        speed: 0,
+        s: gridS(c, i),
+        lap: 0,
+        finished: false,
+        finishTime: 0,
+        lapStart: 0,
+        bestLap: 0,
+        slowT: 0,
+        avoid: 0,
+        avoidT: 0,
+        top: tune.top * (1 + jitter * 2 * tune.spread),
+        accel: tune.accel * (0.96 + 0.08 * ((i * 0.37 + 0.2) % 1)),
+        brake: tune.brake,
+      });
+    }
+    remotes = [];
+    for (let j = 1; j < hs.length; j++) remotes.push(newRemoteCar(j, c, tune));
+    for (let i = 0; i < kit.bots.length; i++) kit.bots[i]!.grp.visible = i < n;
+    setHumanTags(kit, humanNames, humanNames.map(() => false));
+    for (let j = 0; j < kit.humans.length; j++) {
+      const v = kit.humans[j]!;
+      const h = j > 0 ? remotes[j - 1] : undefined;
+      v.grp.visible = !!h;
+      if (h) {
+        v.grp.position.set(h.x, 0, h.z);
+        v.grp.rotation.y = h.heading;
+      }
+    }
+    phase = 'countdown';
+    countdown = 3.0;
+    lastCount = 0;
+    goT = 0;
+    raceTime = 0;
+    playerLap = 0;
+    playerBest = 0;
+    playerLapStart = 0;
+    playerFinished = false;
+    playerTop = 0;
+    firstFinishAt = 0;
+    playerFinishAt = 0;
+    finishInfo = null;
+    order = [];
+    const pg = grid[n]!;
+    let s0 = playerAlong(pg, c);
+    if (c.loop) s0 = ((s0 % c.len) + c.len) % c.len;
+    playerS = s0;
+    playerPrevS = s0;
+    lastP = { x: pg.x, z: pg.z, heading: pg.heading, speed: 0 };
+    updateRanking();
+    syncVisuals(0);
+    return { x: pg.x, z: pg.z, heading: pg.heading };
+  }
+
+  function clear(): void {
+    phase = 'idle';
+    bots = [];
+    remotes = [];
+    finishInfo = null;
+    order = [];
+    online = false;
+    mirror = false;
+    mirrorState = null;
+    pendingResult = null;
+    for (const v of kit.bots) v.grp.visible = false;
+    for (const v of kit.humans) v.grp.visible = false;
+  }
+
+  function update(dt: number, time: number, p: RacePlayerState): RaceFinishInfo | null {
+    if (mirror) return updateMirror(dt, time);
+    if (phase === 'idle' || !course) return null;
+    lastP = p;
+    if (finishInfo) {
+      const out = finishInfo;
+      finishInfo = null;
+      return out;
+    }
+    if (phase === 'done') return null;
+    if (phase === 'countdown') {
+      countdown -= dt;
+      const shown = Math.max(1, Math.ceil(countdown));
+      if (countdown > 0 && shown !== lastCount) {
+        lastCount = shown;
+        onEvent?.('count');
+      }
+      if (countdown <= 0) {
+        phase = 'racing';
+        goT = 0.95;
+        raceTime = 0;
+        playerPrevS = playerS;
+        onEvent?.('go');
+      }
+    } else {
+      raceTime += dt;
+      if (goT > 0) goT = Math.max(0, goT - dt);
+    }
+    const held = phase === 'countdown';
+    if (!held) steerAroundCars(p, dt);
+    for (const b of bots) advanceBot(b, course, vlim, dt, raceTime, held);
+    if (!held) {
+      for (const h of remotes) stepRemote(h, course, dt, raceTime);
+      remoteContacts();
+      separateBots();
+      updatePlayer(p, dt);
+      // Online: the race ends when every human is done or has left, or 30 s
+      // after the first human finished.
+      if (online && phase === 'racing') {
+        let allDone = playerFinished;
+        for (const h of remotes) if (!h.finished && !h.left) allDone = false;
+        if (firstFinishAt && (allDone || raceTime - firstFinishAt >= 30)) endRace();
+      }
+    }
+    if (finishInfo) {
+      const out = finishInfo;
+      finishInfo = null;
+      syncVisuals(time);
+      return out;
+    }
+    updateRanking();
+    syncVisuals(time);
+    return null;
+  }
+

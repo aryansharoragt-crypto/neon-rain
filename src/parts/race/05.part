@@ -5,10 +5,30 @@
       const hit = botCircleHit(b, ss.wid / 2 + 0.02, ss.len / 2 + 0.02, x, z, r, vx, vz);
       if (hit && (!best || hit.pen > best.pen)) best = hit;
     }
+    // Guest cars are solid too: their hit index is bots.length + remote index.
+    for (let j = 0; j < remotes.length; j++) {
+      const hit = botCircleHit(remotes[j]! as unknown as BotState, 1.0, 2.2, x, z, r, vx, vz);
+      if (hit && (!best || hit.pen > best.pen)) best = { index: bots.length + j, nx: hit.nx, nz: hit.nz, pen: hit.pen, closing: hit.closing };
+    }
     return best;
   }
 
   function bumpBot(index: number, nx: number, nz: number, closing: number): void {
+    if (index >= bots.length) {
+      const h = remotes[index - bots.length];
+      if (!h) return;
+      h.x -= nx * 0.14;
+      h.z -= nz * 0.14;
+      if (closing > 7) {
+        h.slowT = Math.max(h.slowT, 0.4 + Math.min(0.5, (closing - 7) * 0.03));
+        h.vx *= 0.86;
+        h.vz *= 0.86;
+      } else if (closing > 1.5) {
+        h.vx *= 0.96;
+        h.vz *= 0.96;
+      }
+      return;
+    }
     const b = bots[index];
     if (!b) return;
     b.x -= nx * 0.14;
@@ -25,6 +45,7 @@
   }
 
   function hud(): RaceHudState {
+    if (mirror && mirrorState) return mirrorHud();
     const c = course;
     const L = c ? c.len : 1;
     let arrow = 0;
@@ -51,7 +72,7 @@
       distKm: Math.max(0, Math.min(c ? c.finishS : L, playerS)) / 1000,
       distLenKm: (c ? c.finishS : L) / 1000,
       place,
-      total: bots.length + 1,
+      total: bots.length + remotes.length + 1,
       time: raceTime,
       bestLap: playerBest,
       arrow,
@@ -61,72 +82,3 @@
     };
   }
 
-  return {
-    start,
-    clear,
-    setVisible: (on: boolean) => {
-      kit.root.visible = on;
-    },
-    applyEnvMap: (env: THREE.Texture) => {
-      kit.detailMat.envMap = env;
-      kit.detailMat.needsUpdate = true;
-      for (const b of kit.bots) {
-        b.paintMat.envMap = env;
-        b.paintMat.needsUpdate = true;
-      }
-    },
-    holding: () => phase === 'countdown',
-    update,
-    hitBot,
-    bumpBot,
-    hud,
-    finishPlayerNow: () => {
-      if (course && phase === 'racing') finishPlayer();
-    },
-    route: () => (course ? course.pts.map((q) => ({ x: +q.x.toFixed(2), z: +q.z.toFixed(2) })) : []),
-    aim: (x: number, z: number, k = 5) => {
-      const c = course;
-      if (!c) return null;
-      const N = c.pts.length;
-      let bi = 0;
-      let bd = Infinity;
-      for (let i = 0; i < N; i++) {
-        const dx = x - c.pts[i]!.x;
-        const dz = z - c.pts[i]!.z;
-        const d2 = dx * dx + dz * dz;
-        if (d2 < bd) {
-          bd = d2;
-          bi = i;
-        }
-      }
-      const ti = c.loop ? (bi + k) % N : Math.min(N - 1, bi + k);
-      const p = c.pts[ti]!;
-      return { x: p.x, z: p.z, idx: bi };
-    },
-    debug: () => ({
-      phase,
-      track: setup.track,
-      difficulty: setup.difficulty,
-      bots: bots.map((b) => ({
-        name: RACE_BOTS[b.i]!.name,
-        x: +b.x.toFixed(1),
-        z: +b.z.toFixed(1),
-        kmh: +(b.speed * 3.6).toFixed(0),
-        lap: b.lap,
-        s: +b.s.toFixed(1),
-        total: +botTotal(b, course!).toFixed(1),
-        finished: b.finished,
-        time: +b.finishTime.toFixed(2),
-        bestLap: +b.bestLap.toFixed(2),
-        slowT: +b.slowT.toFixed(2),
-      })),
-      player: { lap: playerLap, s: +playerS.toFixed(1), best: +playerBest.toFixed(2), total: +playerTotal().toFixed(1) },
-      place,
-      total: bots.length + 1,
-      time: +raceTime.toFixed(2),
-      len: course ? +course.len.toFixed(1) : 0,
-      countdown: +countdown.toFixed(2),
-      order: order.map((o) => `${o.isPlayer ? 'YOU' : o.name}:${isFinite(o.time) ? o.time.toFixed(2) : '-'}`),
-    }),
-  };
-}
