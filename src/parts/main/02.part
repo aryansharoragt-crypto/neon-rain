@@ -50,6 +50,7 @@
   }
 
   function enterFreeRoam() {
+    netLeaveIfActive();
     audio.ensure();
     city.resetGates(mulberry32(7), HW_GATE_ROUTE);
     city.setGatesVisible(true);
@@ -111,6 +112,7 @@
     // The result screen (after a Gate Run, free roam, police chase or race) must
     // also return to the title, so the mode chips can pick a new mode.
     if (mode === 'playing' || mode === 'free' || mode === 'chase' || mode === 'result' || mode === 'race') {
+      netLeaveIfActive();
       clearInputs();
       audio.quietEngine();
       audio.setSiren(0);
@@ -129,8 +131,10 @@
   }
 
   function restartCurrent() {
-    if (lastRun === 'race') startRace();
-    else if (lastRun === 'chase') enterChase();
+    if (lastRun === 'race') {
+      if (roomActive()) onlinePlayAgain();
+      else startRace();
+    } else if (lastRun === 'chase') enterChase();
     else if (lastRun === 'free') enterFreeRoam();
     else startRun();
   }
