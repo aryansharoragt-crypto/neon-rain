@@ -104,7 +104,6 @@
     }
     if (mode === 'paused') resumeGame();
     else if (mode === 'playing' || mode === 'free' || mode === 'chase' || mode === 'race') pauseGame();
-    else if (mode === 'result') enterFreeRoam();
   }
 
   function backToTitle() {

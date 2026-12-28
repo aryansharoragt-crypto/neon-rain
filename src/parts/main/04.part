@@ -56,6 +56,7 @@
         alpineFrame(dt, time, camera, C.x, C.z, C.heading, C.speedF);
         city.group.visible = !alpineActive();
         pipeline.setAlpineDay(alpineActive());
+        scene.fog = alpineActive() || !cinematic ? null : nightFog;
         car.setGlow(!alpineActive());
         if (mode === 'race') {
           raceResetTick(dt);

@@ -359,3 +359,5 @@ async function boot() {
   city.setCinematic(true);
   car.setCinematic(true);
   pipeline.setCinematic(true);
+  // Night fog object (the city switches it on in Cinematic view); Alpine daylight runs without it.
+  const nightFog = scene.fog;
