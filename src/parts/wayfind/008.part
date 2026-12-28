@@ -1,0 +1,61 @@
+        const yaw = Math.atan2(-dx, -dz);
+        list.push({ x, y: 0.085, z, yaw, w, h: len, flat: true, cell: way.turn === 'straight' ? 'arrowS' : way.turn === 'left' ? 'arrowL' : 'arrowR', gain: 1.05 });
+        arrows++;
+      }
+    }
+    // Street-name plates at the two corner posts (same corners as the district posts).
+    for (const [sx, sz] of [[1, 1], [-1, -1]] as const) {
+      const x = v.pos + sx * (v.half + 2.5);
+      const z = h.pos + sz * (h.half + 2.5);
+      if (districtZoneAt(x, z) === 'downtown') {
+        // The old core had blank posts only in the new districts: give it the same post + plates.
+        cyl(x, 1.6, z, 0.055, 3.2, [0.12, 0.13, 0.16]);
+        col(x, z, 0.12, 0.12);
+        sbox(x, 2.95, z, 1.05, 0.24, 0.05, 0, [0.72, 0.78, 0.74]);
+        sbox(x, 2.66, z, 0.85, 0.2, 0.05, Math.PI / 2, [0.66, 0.72, 0.7]);
+      }
+      const cellV = 'plate:' + v.name;
+      const cellH = 'plate:' + h.name;
+      // Face +Z and -Z (bigger plate, names the street that runs along Z).
+      for (const face of [0, Math.PI]) {
+        const o = face === 0 ? 0.034 : -0.034;
+        list.push({ x, y: 2.95, z: z + o, yaw: face, w: 1.05, h: 0.24, flat: false, cell: cellV, gain: 1.18 });
+        list.push({ x: x + o, y: 2.66, z, yaw: face + Math.PI / 2, w: 0.85, h: 0.2, flat: false, cell: cellH, gain: 1.12 });
+      }
+    }
+  }
+  for (const s of DISTRICT_SIGNS) {
+    postsFor(s);
+    const yaw = rightYaw(s.dx, s.dz);
+    const nx = Math.sin(yaw) * 0.05;
+    const nz = Math.cos(yaw) * 0.05;
+    list.push({ x: s.x + nx, y: s.y, z: s.z + nz, yaw, w: s.w, h: s.h, flat: false, cell: s.cell, gain: 1.15 });
+    list.push({ x: s.x - nx, y: s.y, z: s.z - nz, yaw: yaw + Math.PI, w: s.w, h: s.h, flat: false, cell: s.cell, gain: 1.15 });
+  }
+  for (const s of DIR_BOARDS) {
+    postsFor(s);
+    const yaw = rightYaw(s.dx, s.dz);
+    const nx = Math.sin(yaw) * 0.05;
+    const nz = Math.cos(yaw) * 0.05;
+    list.push({ x: s.x + nx, y: s.y, z: s.z + nz, yaw, w: s.w, h: s.h, flat: false, cell: s.cell, gain: 1.12 });
+    list.push({ x: s.x - nx, y: s.y, z: s.z - nz, yaw: yaw + Math.PI, w: s.w, h: s.h, flat: false, cell: s.cell, gain: 1.12 });
+  }
+  return { list, arrows, plates: list.filter((i) => !i.flat && i.cell.startsWith('plate:')).length, districts: DISTRICT_SIGNS.length, boards: DIR_BOARDS.length };
+}
+
+let cached: { mesh: THREE.InstancedMesh | null; info: ReturnType<typeof buildInstances> } | null = null;
+
+/** ONE instanced draw for all wayfinding paint and signs: tile-culled by tiles.ts (name "wayfind"). */
+export function makeWayfindMesh(): THREE.InstancedMesh {
+  const atlas = buildAtlas();
+  const info = buildInstances();
+  cached = { mesh: null, info };
+  const tex = new THREE.CanvasTexture(atlas.canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.needsUpdate = true;
+
+  const list = info.list;
+  const geo = new THREE.PlaneGeometry(1, 1);

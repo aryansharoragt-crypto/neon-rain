@@ -1,0 +1,101 @@
+  const n = list.length;
+  const uv0 = new Float32Array(n * 2);
+  const uv1 = new Float32Array(n * 2);
+  const gain = new Float32Array(n);
+  list.forEach((it, i) => {
+    const cell = atlas.cells[it.cell]!;
+    uv0[i * 2] = cell.u0;
+    uv0[i * 2 + 1] = cell.v0;
+    uv1[i * 2] = cell.u1;
+    uv1[i * 2 + 1] = cell.v1;
+    gain[i] = it.gain;
+  });
+  geo.setAttribute('aUv0', new THREE.InstancedBufferAttribute(uv0, 2));
+  geo.setAttribute('aUv1', new THREE.InstancedBufferAttribute(uv1, 2));
+  geo.setAttribute('aGain', new THREE.InstancedBufferAttribute(gain, 1));
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { map: { value: tex } },
+    transparent: true,
+    depthWrite: false,
+    side: THREE.FrontSide,
+    vertexShader: /* glsl */ `
+      attribute vec2 aUv0;
+      attribute vec2 aUv1;
+      attribute float aGain;
+      varying vec2 vUv;
+      varying float vGain;
+      void main() {
+        vUv = vec2(mix(aUv0.x, aUv1.x, uv.x), mix(aUv0.y, aUv1.y, uv.y));
+        vGain = aGain;
+        gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D map;
+      varying vec2 vUv;
+      varying float vGain;
+      void main() {
+        vec4 c = texture2D(map, vUv);
+        if (c.a < 0.06) discard;
+        gl_FragColor = vec4(c.rgb * vGain, c.a);
+      }
+    `,
+  });
+  const mesh = new THREE.InstancedMesh(geo, mat, n);
+  mesh.name = 'wayfind';
+  mesh.frustumCulled = false;
+  mesh.matrixAutoUpdate = false;
+  mesh.renderOrder = 3;
+  const d = new THREE.Object3D();
+  list.forEach((it, i) => {
+    d.position.set(it.x, it.y, it.z);
+    if (it.flat) {
+      d.rotation.order = 'YXZ';
+      d.rotation.set(-Math.PI / 2, it.yaw, 0);
+      d.scale.set(it.w, it.h, 1);
+    } else {
+      d.rotation.order = 'YXZ';
+      d.rotation.set(0, it.yaw, 0);
+      d.scale.set(it.w, it.h, 1);
+    }
+    d.updateMatrix();
+    mesh.setMatrixAt(i, d.matrix);
+  });
+  mesh.instanceMatrix.needsUpdate = true;
+  mesh.computeBoundingSphere();
+  cached.mesh = mesh;
+  mesh.userData.wayfind = {
+    arrows: info.arrows,
+    plates: info.plates,
+    districts: info.districts,
+    boards: info.boards,
+    instances: n,
+    junctions: JUNCTIONS.length,
+  };
+  return mesh;
+}
+
+/** Instance positions (per kind) for checks. */
+export function wayfindInstances(): Inst[] {
+  if (!cached) makeWayfindMesh();
+  return cached!.info.list;
+}
+
+export interface JunctionWay {
+  id: number;
+  x: number;
+  z: number;
+  v: string;
+  h: string;
+  vKind: string;
+  hKind: string;
+  painted: boolean;
+  ways: Record<string, { turn: Turn; onto: string }>;
+}
+
+/** Every junction with the way on for each approach (for checks). */
+export function junctionWays(): JunctionWay[] {
+  const key = ['S', 'N', 'E', 'W'];
+  return JUNCTIONS.map((j) => {
+    const w = WAY.get(j.id)!;
+    const ways: Record<string, { turn: Turn; onto: string }> = {};
