@@ -173,23 +173,25 @@
         C.scrape = Math.max(C.scrape, 0.6);
       }
     };
+    // On the raised loop the deck walls are the only obstacle: everything below is beneath the car.
+    const onDeck = C.y > 0.5;
     // Every building is its own box (no invisible walls in the gaps between them).
-    for (const b of BUILDING_BOXES) {
+    if (!onDeck) for (const b of BUILDING_BOXES) {
       if (Math.abs(C.x - b.x) > b.rad + R || Math.abs(C.z - b.z) > b.rad + R) continue;
       hitBox(b);
     }
-    // Guardrails: ring road perimeter, avenue end, expressway end.
-    for (const b of RAIL_BOXES) {
+    // Guardrails: outer ring perimeter and the expressway end.
+    if (!onDeck) for (const b of RAIL_BOXES) {
       if (Math.abs(C.x - b.x) > b.rad + R || Math.abs(C.z - b.z) > b.rad + R) continue;
       hitBox(b);
     }
     // Street clutter: barrels, cones, signs, barricades, crates, vending boxes and wrecks.
-    for (const b of CLUTTER_BOXES) {
+    if (!onDeck) for (const b of CLUTTER_BOXES) {
       if (Math.abs(C.x - b.x) > b.rad + R || Math.abs(C.z - b.z) > b.rad + R) continue;
       hitBox(b);
     }
-    // Poles: lamp posts, signal poles and overpass pillars. The car slides around them.
-    for (const p of POLES) {
+    // Poles: lamp posts, signal poles, overpass pillars and loop pillars. The car slides around them.
+    if (!onDeck) for (const p of POLES) {
       const dx = C.x - p.x;
       const dz = C.z - p.z;
       const rr = R + p.r;
@@ -228,9 +230,27 @@
       }
     }
 
+    // ---- raised loop: deck walls keep the car on the deck, and the car follows the ramp height ----
+    for (let k = 0; k < 2; k++) {
+      const lw = loopWall(C.x, C.z, C.y);
+      if (!lw) break;
+      C.x += lw.nx * lw.pen;
+      C.z += lw.nz * lw.pen;
+      const vn = vx * lw.nx + vz * lw.nz;
+      if (vn < 0) {
+        wallImpact = Math.max(wallImpact, -vn * 0.8);
+        vx -= lw.nx * vn * 1.15;
+        vz -= lw.nz * vn * 1.15;
+        vx *= 0.86;
+        vz *= 0.86;
+        C.scrape = Math.max(C.scrape, 0.4);
+      }
+    }
+    C.y = groundHeightAt(C.x, C.z, C.y);
+
     // ---- traffic and parked cars: speed loss, push out, penalties ----
-    // (Traffic is hidden during a race, so it cannot be hit there.)
-    if (mode !== 'result' && mode !== 'paused' && mode !== 'race') {
+    // (Traffic is hidden during a race, so it cannot be hit there; traffic at ground level is below the deck.)
+    if (!onDeck && mode !== 'result' && mode !== 'paused' && mode !== 'race') {
       const tc = traffic.hitCar(C.x, C.z, 1.05);
       if (tc) {
         // Closing speed is measured before the bounce: the player's approach
