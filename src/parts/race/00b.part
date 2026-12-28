@@ -1,3 +1,16 @@
+/** A set piece along the course: covered tunnel, ramp jump, giant ring gate or reactor core. */
+type CourseZone =
+  | { k: 'tunnel'; s0: number; s1: number; w: number }
+  | { k: 'ramp'; s: number; len: number; h: number; air: number; w: number }
+  | { k: 'ring'; s: number; w: number; color: number }
+  | { k: 'core'; s: number; side: number; color: number };
+
+/** Shortcut: an alternate line from base distance fromS to toS (real roads only). */
+interface RaceAlt {
+  fromS: number;
+  toS: number;
+  c: RaceCourse;
+}
 
 interface RaceCourse {
   pts: V2[];
@@ -9,6 +22,10 @@ interface RaceCourse {
   laps: number;
   finishS: number; // distance along the course where the race ends (the sprint runs on past the flag)
   curvature: number[]; // 1 / radius (1/m) at each point, 0 on straights
+  id: RaceTrackId;
+  zones: CourseZone[];
+  alts: RaceAlt[]; // shortcuts
+  sectors: number[]; // distance marks of the sector splits
 }
 
 function finishCourse(pts: V2[], step: number, len: number, loop: boolean, laps: number): RaceCourse {
@@ -35,7 +52,7 @@ function finishCourse(pts: V2[], step: number, len: number, loop: boolean, laps:
     const ang = Math.abs(Math.atan2(va.x * vb.z - va.z * vb.x, va.x * vb.x + va.z * vb.z));
     return ang / arc;
   });
-  return { pts, dirs, cum, step, len, loop, laps, finishS: len, curvature };
+  return { pts, dirs, cum, step, len, loop, laps, finishS: len, curvature, id: 'circuit', zones: [], alts: [], sectors: [] };
 }
 
 /** Evenly space a dense polyline at RACE_DS metres. */
@@ -60,7 +77,10 @@ function resampleCourse(raw: V2[], loop: boolean, laps: number): RaceCourse {
     const t = l1 > l0 ? Math.min(1, Math.max(0, (d - l0) / (l1 - l0))) : 0;
     pts.push({ x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t });
   }
-  return finishCourse(pts, step, total, loop, laps);
+  const c = finishCourse(pts, step, total, loop, laps);
+  if (!loop) c.sectors = [total / 3, (total * 2) / 3];
+  else c.sectors = [total / 3, (total * 2) / 3];
+  return c;
 }
 
 /** Shift a loop so point 0 is the start line. Open courses stay as built. */
@@ -74,93 +94,245 @@ function rotateCourse(c: RaceCourse, target: V2): RaceCourse {
       bi = i;
     }
   }
-  return finishCourse(c.pts.slice(bi).concat(c.pts.slice(0, bi)), c.step, c.len, c.loop, c.laps);
+  const r = finishCourse(c.pts.slice(bi).concat(c.pts.slice(0, bi)), c.step, c.len, c.loop, c.laps);
+  r.sectors = c.sectors.slice();
+  return r;
+}
+
+/** One straight of a course: from (x1,z1) to (x2,z2); cut = radius of the rounded corner at its end. */
+interface Seg {
+  x1: number;
+  z1: number;
+  x2: number;
+  z2: number;
+  cut?: number;
 }
 
 /** Straight road lines joined by rounded corners cut through the junctions. */
-function pathFromLines(lines: { x1: number; z1: number; x2: number; z2: number }[], cut: number, loop: boolean): V2[] {
+function pathFromSegs(segs: Seg[], loop: boolean): V2[] {
   const raw: V2[] = [];
-  const n = lines.length;
-  const dirs = lines.map((l) => {
-    const dx = l.x2 - l.x1;
-    const dz = l.z2 - l.z1;
+  const n = segs.length;
+  const dirs = segs.map((s) => {
+    const dx = s.x2 - s.x1;
+    const dz = s.z2 - s.z1;
     const d = Math.hypot(dx, dz) || 1;
     return { x: dx / d, z: dz / d };
   });
-  const bez = (p0: V2, p1: V2, p2: V2) => {
-    for (let i = 1; i <= 9; i++) {
+  const bez = (p0: V2, cp: V2, p2: V2) => {
+    for (let i = 1; i <= 10; i++) {
       const t = i / 10;
       const u = 1 - t;
       raw.push({
-        x: u * u * p0.x + 2 * u * t * p1.x + t * t * p2.x,
-        z: u * u * p0.z + 2 * u * t * p1.z + t * t * p2.z,
+        x: u * u * p0.x + 2 * u * t * cp.x + t * t * p2.x,
+        z: u * u * p0.z + 2 * u * t * cp.z + t * t * p2.z,
       });
     }
   };
-  const corners = loop ? n : n - 1;
   for (let i = 0; i < n; i++) {
-    const L = lines[i]!;
+    const L = segs[i]!;
     const d = dirs[i]!;
-    raw.push({ x: L.x1 + (i === 0 && !loop ? 0 : d.x * cut), z: L.z1 + (i === 0 && !loop ? 0 : d.z * cut) });
-    if (i < corners) {
-      const B = lines[(i + 1) % n]!;
-      const db = dirs[(i + 1) % n]!;
-      const p0 = { x: L.x2 - d.x * cut, z: L.z2 - d.z * cut };
-      // Intersection of the two tangent lines: corner control point.
-      const qx = B.x1 - L.x2;
-      const qz = B.z1 - L.z2;
-      const den = d.x * db.z - d.z * db.x;
-      const t = Math.abs(den) > 1e-6 ? (qx * db.z - qz * db.x) / den : 0;
-      const cp = { x: L.x2 + d.x * t, z: L.z2 + d.z * t };
-      const p2 = { x: B.x1 + db.x * cut, z: B.z1 + db.z * cut };
-      raw.push(p0);
-      bez(p0, cp, p2);
-    } else {
+    if (i === 0 && !loop) raw.push({ x: L.x1, z: L.z1 });
+    const hasNext = loop || i < n - 1;
+    if (!hasNext) {
       raw.push({ x: L.x2, z: L.z2 });
+      continue;
     }
+    const B = segs[(i + 1) % n]!;
+    const db = dirs[(i + 1) % n]!;
+    const cut = L.cut ?? 10;
+    const den = d.x * db.z - d.z * db.x;
+    let cp: V2;
+    if (Math.abs(den) < 1e-4) {
+      cp = { x: L.x2, z: L.z2 };
+    } else {
+      // Where the two road lines meet: the corner point.
+      const t = ((B.x1 - L.x1) * db.z - (B.z1 - L.z1) * db.x) / den;
+      cp = { x: L.x1 + d.x * t, z: L.z1 + d.z * t };
+    }
+    if (cut <= 0.01) {
+      raw.push(cp);
+      continue;
+    }
+    const p0 = { x: cp.x - d.x * cut, z: cp.z - d.z * cut };
+    const p2 = { x: cp.x + db.x * cut, z: cp.z + db.z * cut };
+    raw.push(p0);
+    bez(p0, cp, p2);
+  }
+  // A loop must also include the straight that closes it: from the exit of the last corner
+  // back to the entry of the first corner (for the race tracks that is the start/finish straight).
+  if (loop && raw.length > 1) {
+    const a = raw[raw.length - 1]!;
+    const b = raw[0]!;
+    const D = Math.hypot(b.x - a.x, b.z - a.z);
+    const k = Math.max(1, Math.round(D / 2));
+    for (let i = 1; i < k; i++) raw.push({ x: a.x + ((b.x - a.x) * i) / k, z: a.z + ((b.z - a.z) * i) / k });
   }
   return raw;
 }
 
-/** Ring Circuit: Neon Ave south, ring road south and east, cross street north, back to Neon Ave. */
-function courseCircuit(): RaceCourse {
-  const xa = -RACE_OFF; // Neon Ave southbound line
-  const zs = -360 - RACE_OFF; // ring road south edge, eastbound
-  const xe = 190 + RACE_OFF; // ring road east edge, northbound
-  const zn = -60 + RACE_OFF; // North Cross, westbound
-  const raw = pathFromLines(
-    [
-      { x1: xa, z1: -60, x2: xa, z2: -360 },
-      { x1: 0, z1: zs, x2: 190, z2: zs },
-      { x1: xe, z1: -360, x2: xe, z2: -60 },
-      { x1: 190, z1: zn, x2: 0, z2: zn },
-    ],
-    12,
-    true,
-  );
-  return rotateCourse(resampleCourse(raw, true, 3), { x: xa, z: -85 });
+/** Distance along the course of the route point nearest to (x, z). */
+function courseSNear(c: RaceCourse, x: number, z: number): number {
+  let bi = 0;
+  let bd = Infinity;
+  for (let i = 0; i < c.pts.length; i++) {
+    const dx = c.pts[i]!.x - x;
+    const dz = c.pts[i]!.z - z;
+    const d2 = dx * dx + dz * dz;
+    if (d2 < bd) {
+      bd = d2;
+      bi = i;
+    }
+  }
+  return c.cum[bi]!;
 }
 
-/** Expressway Sprint: straight down Neon Ave, then the full sweep of the Neon Expressway. The flag is at 1.7 km;
- *  the line carries on to 1.9 km so cars that have finished can roll on and pull over off the racing line. */
+function courseAlt(c: RaceCourse, from: V2, to: V2, segs: Seg[]): RaceAlt {
+  const ac = resampleCourse(pathFromSegs(segs, false), false, 1);
+  return { fromS: courseSNear(c, from.x, from.z), toS: courseSNear(c, to.x, to.z), c: ac };
+}
+
+/* Racing lines: keep-left lane offsets on the real roads. */
+const LN = {
+  mainS: -3.6, // Neon Ave southbound
+  ringEe: 193.6, // ring east, northbound
+  ringS_e: -363.6, // ring south, eastbound
+  ringS_w: -356.4, // ring south, westbound
+  ringN_w: 43.6, // ring north, westbound
+  ringWn: -186.4, // ring west, northbound
+  crossS_e: -263.2,
+  crossS_w: -256.8,
+  crossM_e: -163.2,
+  crossM_w: -156.8,
+  crossN_w: -56.8,
+  alleyW_s: -97.2,
+  alleyE_n: 97.2,
+  alleyE_s: 92.8,
+};
+
+/** Ring Circuit: start straight on Neon Ave, ring road sweepers with a tunnel, cross street, alley run, hairpin, finish straight. */
+function courseCircuit(): RaceCourse {
+  const segs: Seg[] = [
+    { x1: LN.mainS, z1: LN.ringN_w, x2: LN.mainS, z2: LN.ringS_e, cut: 16 }, // Neon Straight south
+    { x1: LN.mainS, z1: LN.ringS_e, x2: LN.ringEe, z2: LN.ringS_e, cut: 26 }, // ring south sweeper
+    { x1: LN.ringEe, z1: LN.ringS_e, x2: LN.ringEe, z2: LN.crossM_w, cut: 15 }, // ring east north (tunnel)
+    { x1: LN.ringEe, z1: LN.crossM_w, x2: LN.alleyE_n, z2: LN.crossM_w, cut: 11 }, // cross street west
+    { x1: LN.alleyE_n, z1: LN.crossM_w, x2: LN.alleyE_n, z2: LN.ringN_w, cut: 11 }, // back alley north (narrow)
+    { x1: LN.alleyE_n, z1: LN.ringN_w, x2: LN.mainS, z2: LN.ringN_w, cut: 12 }, // ring north west, tight double right = hairpin
+  ];
+  const c = rotateCourse(resampleCourse(pathFromSegs(segs, true), true, 2), { x: LN.mainS, z: -90 });
+  c.id = 'circuit';
+  const t0 = courseSNear(c, LN.ringEe, -344);
+  const t1 = courseSNear(c, LN.ringEe, -176);
+  c.zones = [
+    { k: 'ring', s: t0, w: 13, color: 0x5fdcff },
+    { k: 'tunnel', s0: t0, s1: t1, w: 26 },
+  ];
+  c.alts = [
+    courseAlt(c, { x: LN.alleyE_n, z: LN.ringS_e }, { x: LN.alleyE_n, z: LN.crossM_w }, [
+      { x1: LN.alleyE_n, z1: LN.ringS_e, x2: LN.alleyE_n, z2: LN.crossM_w, cut: 0 },
+    ]),
+  ];
+  return c;
+}
+
+/** Expressway Sprint: city prologue with two linked bends, then the sweepers, tunnel, ramp jump and finish straight of the Neon Expressway. */
 function courseSprint(): RaceCourse {
-  const raw: V2[] = [];
-  for (let z = 8; z > -420; z -= 8) raw.push({ x: -RACE_OFF, z });
-  for (let z = -420; z >= -1900; z -= 8) raw.push({ x: hwX(z) - RACE_OFF, z });
+  const segs: Seg[] = [
+    { x1: LN.mainS, z1: -100, x2: LN.mainS, z2: LN.crossS_w, cut: 15 },
+    { x1: LN.mainS, z1: LN.crossS_w, x2: LN.alleyW_s, z2: LN.crossS_w, cut: 11 },
+    { x1: LN.alleyW_s, z1: LN.crossS_w, x2: LN.alleyW_s, z2: LN.ringS_e, cut: 10 },
+    { x1: LN.alleyW_s, z1: LN.ringS_e, x2: LN.mainS, z2: LN.ringS_e, cut: 13 },
+    { x1: LN.mainS, z1: LN.ringS_e, x2: LN.mainS, z2: -420, cut: 0 },
+  ];
+  const raw = pathFromSegs(segs, false);
+  for (let z = -424; z >= -2100; z -= 8) raw.push({ x: hwX(z) - RACE_OFF, z });
   const c = resampleCourse(raw, false, 1);
-  let fs = c.len;
+  c.id = 'sprint';
   for (let i = 0; i < c.pts.length; i++) {
     if (c.pts[i]!.z <= -1700) {
-      fs = c.cum[i]!;
+      c.finishS = c.cum[i]!;
       break;
     }
   }
-  c.finishS = fs;
+  c.sectors = [c.finishS / 3, (c.finishS * 2) / 3];
+  const t0 = courseSNear(c, hwX(-900) - RACE_OFF, -900);
+  const t1 = courseSNear(c, hwX(-985) - RACE_OFF, -985);
+  const rp = courseSNear(c, hwX(-1260) - RACE_OFF, -1260);
+  c.zones = [
+    { k: 'ring', s: t0, w: 13, color: 0xff5ad0 },
+    { k: 'tunnel', s0: t0, s1: t1, w: 26 },
+    { k: 'ramp', s: rp, len: 10, h: 1.8, air: 38, w: 17 },
+  ];
+  return c;
+}
+
+/** Downtown Grid: hard braking into a tight alley, a covered alley, a fast cross street, ring sweepers and a cut-through. */
+function courseDowntown(): RaceCourse {
+  const segs: Seg[] = [
+    { x1: LN.mainS, z1: LN.crossN_w, x2: LN.mainS, z2: LN.crossS_e, cut: 13 }, // short fast straight
+    { x1: LN.mainS, z1: LN.crossS_e, x2: LN.alleyE_n, z2: LN.crossS_e, cut: 11 }, // cross street east
+    { x1: LN.alleyE_n, z1: LN.crossS_e, x2: LN.alleyE_n, z2: LN.crossM_e, cut: 10 }, // tight alley north (covered)
+    { x1: LN.alleyE_n, z1: LN.crossM_e, x2: LN.ringWn, z2: LN.crossM_e, cut: 11 }, // long cross street west
+    { x1: LN.ringWn, z1: LN.crossM_e, x2: LN.ringWn, z2: LN.crossN_w, cut: 14 }, // ring west sweeper
+    { x1: LN.ringWn, z1: LN.crossN_w, x2: LN.mainS, z2: LN.crossN_w, cut: 13 }, // cross street east to the finish straight
+  ];
+  const c = rotateCourse(resampleCourse(pathFromSegs(segs, true), true, 3), { x: LN.mainS, z: -90 });
+  c.id = 'downtown';
+  const t0 = courseSNear(c, LN.alleyE_n, -252);
+  const t1 = courseSNear(c, LN.alleyE_n, -174);
+  const rg = courseSNear(c, LN.ringWn, -110);
+  c.zones = [
+    { k: 'ring', s: t0, w: 8, color: 0xffd24a },
+    { k: 'tunnel', s0: t0, s1: t1, w: 15 },
+    { k: 'ring', s: rg, w: 13, color: 0x5fdcff },
+  ];
+  c.alts = [
+    courseAlt(c, { x: LN.alleyE_n, z: LN.crossM_e }, { x: LN.mainS, z: LN.crossN_w }, [
+      { x1: LN.alleyE_n, z1: LN.crossM_e, x2: LN.alleyE_n, z2: LN.crossN_w, cut: 10 },
+      { x1: LN.alleyE_n, z1: LN.crossN_w, x2: LN.mainS, z2: LN.crossN_w, cut: 0 },
+    ]),
+  ];
+  return c;
+}
+
+/** Reactor Run: quick city bends, then the long Neon Expressway with a tunnel, the big jump, the reactor core and a fast finish. */
+function courseReactor(): RaceCourse {
+  const segs: Seg[] = [
+    { x1: LN.mainS, z1: -120, x2: LN.mainS, z2: LN.crossS_w, cut: 15 },
+    { x1: LN.mainS, z1: LN.crossS_w, x2: LN.alleyE_s, z2: LN.crossS_w, cut: 11 },
+    { x1: LN.alleyE_s, z1: LN.crossS_w, x2: LN.alleyE_s, z2: LN.ringS_w, cut: 10 },
+    { x1: LN.alleyE_s, z1: LN.ringS_w, x2: LN.mainS, z2: LN.ringS_w, cut: 12 },
+    { x1: LN.mainS, z1: LN.ringS_w, x2: LN.mainS, z2: -420, cut: 0 },
+  ];
+  const raw = pathFromSegs(segs, false);
+  for (let z = -424; z >= -2750; z -= 8) raw.push({ x: hwX(z) - RACE_OFF, z });
+  const c = resampleCourse(raw, false, 1);
+  c.id = 'reactor';
+  for (let i = 0; i < c.pts.length; i++) {
+    if (c.pts[i]!.z <= -2550) {
+      c.finishS = c.cum[i]!;
+      break;
+    }
+  }
+  c.sectors = [c.finishS / 3, (c.finishS * 2) / 3];
+  const t0 = courseSNear(c, hwX(-860) - RACE_OFF, -860);
+  const t1 = courseSNear(c, hwX(-960) - RACE_OFF, -960);
+  const rp = courseSNear(c, hwX(-1440) - RACE_OFF, -1440);
+  const core = courseSNear(c, hwX(-1780) - RACE_OFF, -1780);
+  c.zones = [
+    { k: 'ring', s: t0, w: 13, color: 0x7dff6a },
+    { k: 'tunnel', s0: t0, s1: t1, w: 26 },
+    { k: 'ramp', s: rp, len: 12, h: 2.5, air: 48, w: 19 },
+    { k: 'core', s: core, side: -1, color: 0x7dff6a },
+  ];
   return c;
 }
 
 function courseFor(id: RaceTrackId): RaceCourse {
-  return id === 'circuit' ? courseCircuit() : courseSprint();
+  if (id === 'sprint') return courseSprint();
+  if (id === 'downtown') return courseDowntown();
+  if (id === 'reactor') return courseReactor();
+  return courseCircuit();
 }
 
 /** Six grid boxes behind the start line, two columns, pointing down the course. */
@@ -183,4 +355,32 @@ function gridFor(c: RaceCourse, slots: number): RaceGridPose[] {
 function gridS(c: RaceCourse, slot: number): number {
   const back = 8 + Math.floor(slot / 2) * 7;
   return c.loop ? c.len - back : -back;
+}
+
+/** How much the local straight is a speed rush: 0..1 (fast on a long straight, more with speed). */
+function rushAt(c: RaceCourse, s: number, v: number): number {
+  if (v < 22) return 0;
+  const N = c.pts.length;
+  const L = c.len;
+  const k0 = Math.max(0, Math.floor((s - 36) / c.step));
+  const k1 = Math.min(N - 1, Math.floor((s + 56) / c.step));
+  for (let k = k0; k <= k1; k++) {
+    const i = c.loop ? ((k % N) + N) % N : k;
+    if (c.curvature[i]! > 0.004) return 0;
+  }
+  return Math.min(1, (v - 22) / 16);
+}
+
+/** Height of a car at route distance s on a ramp or in its jump arc (for bots and other drivers). */
+function rampLift(c: RaceCourse, s: number): number {
+  for (const z of c.zones) {
+    if (z.k !== 'ramp') continue;
+    const top = z.s + z.len;
+    if (s >= z.s && s < top) return z.h * ((s - z.s) / z.len);
+    if (s >= top && s < top + z.air) {
+      const u = (s - top) / z.air;
+      return z.h * (1 + u - 2 * u * u);
+    }
+  }
+  return 0;
 }
