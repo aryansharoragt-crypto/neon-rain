@@ -1,0 +1,85 @@
+  kit.ramps.instanceMatrix.needsUpdate = true;
+
+  // Ring gates (never over the alpine rock arch) and reactor cores.
+  let ringN = 0;
+  let coreN = 0;
+  kit.ringsPos = [];
+  kit.coresPos = [];
+  for (const z of c.zones) {
+    if (z.k === 'ring' && ringN < RACE_MAX_RING) {
+      if (snow) continue; // the alpine rock arch is plain rock: no glow ring over it
+      const i = pointAt(z.s);
+      const p = c.pts[i]!;
+      d.position.set(p.x, z.w + 0.5, p.z);
+      d.quaternion.setFromAxisAngle(up, headingAt(i));
+      d.scale.set(z.w, z.w, z.w);
+      d.updateMatrix();
+      kit.solid.setMatrixAt(sCount, d.matrix);
+      solidSort(sCount, SOLID_RING, new THREE.Color(z.color));
+      kit.ringsPos.push({ i: sCount, x: p.x, z: p.z });
+      sCount++;
+      ringN++;
+    } else if (z.k === 'core' && coreN < RACE_MAX_CORE) {
+      const i = pointAt(z.s);
+      const p = c.pts[i]!;
+      const dir = c.dirs[i]!;
+      const cx = p.x - dir.z * z.side * 36;
+      const cz = p.z + dir.x * z.side * 36;
+      d.position.set(cx, 10, cz);
+      d.quaternion.identity();
+      d.scale.setScalar(6);
+      d.updateMatrix();
+      kit.solid.setMatrixAt(sCount, d.matrix);
+      solidSort(sCount, SOLID_CORE, new THREE.Color(z.color));
+      kit.coresPos.push({ i: sCount, x: cx, z: cz });
+      sCount++;
+      coreN++;
+    }
+  }
+  kit.solid.instanceMatrix.needsUpdate = true;
+  kit.solid.geometry.getAttribute('aKind').needsUpdate = true;
+  kit.solid.geometry.getAttribute('aColor').needsUpdate = true;
+
+  // Start gate sits on the line at point 0 (always drawn); the sprint gets its own finish
+  // gate, which is drawn near the flag. Both are instances of the solid kit draw.
+  const p0 = c.pts[0]!;
+  kit.anchors.start = { x: p0.x, z: p0.z };
+  d.position.set(p0.x, 0, p0.z);
+  d.quaternion.setFromAxisAngle(up, headingAt(0));
+  d.scale.set(1, 1, 1);
+  d.updateMatrix();
+  kit.solid.setMatrixAt(sCount, d.matrix);
+  solidSort(sCount, SOLID_GATE2, gateWhite);
+  sCount++;
+  kit.anchors.finish = null;
+  kit.anchors.finishIdx = -1;
+  if (!c.loop) {
+    let fi = N - 1;
+    for (let i = 0; i < N; i++) {
+      if (c.cum[i]! >= c.finishS) {
+        fi = i;
+        break;
+      }
+    }
+    const fp = c.pts[fi]!;
+    kit.anchors.finish = { x: fp.x, z: fp.z };
+    d.position.set(fp.x, 0, fp.z);
+    d.quaternion.setFromAxisAngle(up, headingAt(fi));
+    d.updateMatrix();
+    kit.solid.setMatrixAt(sCount, d.matrix);
+    solidSort(sCount, SOLID_GATE2, gateWhite);
+    kit.anchors.finishIdx = sCount;
+    sCount++;
+  }
+  kit.solid.count = sCount;
+  kit.solidBase.set(kit.solid.instanceMatrix.array as Float32Array);
+
+  // Countdown board above the start gate.
+  kit.board.visible = true;
+  kit.board.position.set(p0.x, 8.7, p0.z);
+  kit.board.rotation.set(0, headingAt(0), 0);
+  const ti = raceTrackInfo(c.id);
+  kit.boardSub = `${ti.name} · ${ti.tag}`;
+  raceDrawBoard(kit, c.loop ? `${c.laps} LAPS` : 'SPRINT', kit.boardSub, false);
+}
+

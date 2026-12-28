@@ -1,0 +1,84 @@
+      const i = Math.max(0, Math.min(an - 1, Math.round(s / ac.step)));
+      const p = ac.pts[i]!;
+      qY.setFromAxisAngle(up, Math.atan2(-ac.dirs[i]!.x, -ac.dirs[i]!.z));
+      d.position.set(p.x, 0.085, p.z);
+      d.quaternion.copy(qY).multiply(qX);
+      d.scale.set(0.9, 0.9, 1);
+      d.updateMatrix();
+      kit.chev.setMatrixAt(count + altCount, d.matrix);
+      kit.chev.geometry.getAttribute('aAlt').setX(count + altCount, 1);
+      altCount++;
+    }
+  }
+  for (let i = count + altCount; i < RACE_MAX_CHEV + RACE_MAX_CHEV_ALT; i++) kit.chev.geometry.getAttribute('aAlt').setX(i, 1);
+  kit.chev.geometry.getAttribute('aAlt').needsUpdate = true;
+  kit.chev.count = count + altCount;
+  kit.chev.instanceMatrix.needsUpdate = true;
+
+  // Checkpoint gates every ~190 m (never near the start line or the flag). Always drawn.
+  for (let k = 1; k < RACE_MAX_GATES; k++) {
+    const s = k * 190;
+    if (s > dress - 40) break;
+    const i = pointAt(s);
+    const p = c.pts[i]!;
+    d.position.set(p.x, 0, p.z);
+    d.quaternion.setFromAxisAngle(up, headingAt(i));
+    d.scale.set(1, 1, 1);
+    d.updateMatrix();
+    kit.solid.setMatrixAt(sCount, d.matrix);
+    solidSort(sCount, SOLID_GATE, gateGold);
+    sCount++;
+  }
+
+  // Tunnels: arches every 8 m, neon strips every 16 m, colours alternating.
+  let aCount = 0;
+  let nCount = 0;
+  const neonA = new THREE.Color(0x6fe6ff);
+  const neonB = new THREE.Color(0xff5ad0);
+  kit.anchors.tunFrom = sCount;
+  for (const z of c.zones) {
+    if (z.k !== 'tunnel') continue;
+    for (const s of [z.s0, (z.s0 + z.s1) / 2, z.s1]) {
+      const p = c.pts[pointAt(s)]!;
+      kit.anchors.tunnel.push({ x: p.x, z: p.z });
+    }
+    let k = 0;
+    for (let s = z.s0; s <= z.s1 + 0.5 && aCount < RACE_MAX_TUNNEL; s += 8, k++) {
+      const i = pointAt(s);
+      const p = c.pts[i]!;
+      qY.setFromAxisAngle(up, headingAt(i));
+      d.position.set(p.x, 0, p.z);
+      d.quaternion.copy(qY);
+      d.scale.set(z.w / 24, 1, 1);
+      d.updateMatrix();
+      kit.solid.setMatrixAt(sCount, d.matrix);
+      solidSort(sCount, SOLID_ARCH, archCol);
+      sCount++;
+      aCount++;
+      if (!snow && k % 2 === 0 && nCount < RACE_MAX_TUNNEL_NEON) {
+        d.scale.set(1, 1, 1);
+        d.updateMatrix();
+        kit.solid.setMatrixAt(sCount, d.matrix);
+        solidSort(sCount, SOLID_NEON, k % 4 === 0 ? neonA : neonB);
+        sCount++;
+        nCount++;
+      }
+    }
+  }
+  kit.anchors.tunTo = sCount;
+
+  // Ramps.
+  let rCount = 0;
+  for (const z of c.zones) {
+    if (z.k !== 'ramp' || rCount >= RACE_MAX_RAMP) continue;
+    const i = pointAt(z.s + z.len / 2);
+    const p = c.pts[i]!;
+    kit.anchors.ramps.push({ x: p.x, z: p.z });
+    d.position.set(p.x, 0, p.z);
+    d.quaternion.setFromAxisAngle(up, headingAt(i));
+    d.scale.set(z.w, z.h, z.len);
+    d.updateMatrix();
+    kit.ramps.setMatrixAt(rCount, d.matrix);
+    rCount++;
+  }
+  kit.ramps.count = rCount;
