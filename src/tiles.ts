@@ -14,7 +14,7 @@ export const TILE_SIZE = 300;
 interface TileCfg {
   range: number; // drawn when the car is this close to the tile (metres)
   mirror: number; // mirror pass reach (kept for tuning; the mirror sees the same near tiles)
-  low: boolean; // kept in the LOW quality mirror detail set
+  low: boolean; // drawn on LOW quality. Every set that carries collision (or hangs on something that does) must stay true, or LOW shows invisible walls.
 }
 
 const DEFAULT_CFG: TileCfg = { range: 320, mirror: 180, low: true };
@@ -25,24 +25,24 @@ const CFG: Record<string, Partial<TileCfg>> = {
   'vertical-sign-bodies': { range: 190, mirror: 0, low: false },
   'shopfront-signs': { range: 270, mirror: 160, low: true },
   'shopfront-sign-bodies': { range: 175, mirror: 0, low: false },
-  'lamp-poles': { range: 300, mirror: 180, low: false },
-  'lamp-arms': { range: 300, mirror: 0, low: false },
-  'lamp-heads': { range: 340, mirror: 200, low: false },
+  'lamp-poles': { range: 300, mirror: 180, low: true }, // collides
+  'lamp-arms': { range: 300, mirror: 0, low: true },
+  'lamp-heads': { range: 340, mirror: 200, low: true },
   'lamp-cones-warm': { range: 150, mirror: 0, low: false },
   'lamp-cones-cool': { range: 150, mirror: 0, low: false },
-  'signal-poles': { range: 220, mirror: 0, low: false },
-  'signal-arms': { range: 220, mirror: 0, low: false },
-  'signal-housings': { range: 220, mirror: 0, low: false },
-  'signal-reds': { range: 300, mirror: 200, low: false },
-  'signal-ped-lights': { range: 250, mirror: 0, low: false },
-  'overpass-deck': { range: 280, mirror: 0, low: false },
-  'overpass-neon': { range: 280, mirror: 190, low: false },
-  'overpass-neon-c': { range: 300, mirror: 180, low: false },
+  'signal-poles': { range: 220, mirror: 0, low: true }, // collides
+  'signal-arms': { range: 220, mirror: 0, low: true },
+  'signal-housings': { range: 220, mirror: 0, low: true },
+  'signal-reds': { range: 300, mirror: 200, low: true },
+  'signal-ped-lights': { range: 250, mirror: 0, low: true },
+  'overpass-deck': { range: 280, mirror: 0, low: true }, // pillars collide
+  'overpass-neon': { range: 280, mirror: 190, low: true },
+  'overpass-neon-c': { range: 300, mirror: 180, low: true },
   'ad-boards': { range: 270, mirror: 170, low: false },
   'holo-boards': { range: 285, mirror: 0, low: false },
   'steam-vents': { range: 150, mirror: 0, low: false },
   'vent-grates': { range: 150, mirror: 0, low: false },
-  'clutter-solids': { range: 170, mirror: 0, low: false },
+  'clutter-solids': { range: 170, mirror: 0, low: true }, // collides (baked boxes, barrels, cones, bags)
   'wayfind': { range: 240, mirror: 0, low: true },
   'clutter-boxes': { range: 200, mirror: 0, low: false },
   'clutter-barrels': { range: 180, mirror: 0, low: false },
@@ -55,9 +55,9 @@ const CFG: Record<string, Partial<TileCfg>> = {
   'clutter-paper': { range: 110, mirror: 0, low: false },
   'clutter-weeds': { range: 115, mirror: 0, low: false },
   'district-buildings': { range: 235, mirror: 135, low: true },
-  'district-solid': { range: 205, mirror: 0, low: false },
+  'district-solid': { range: 205, mirror: 0, low: true }, // collides (trees, stalls, bins, containers, buses, quay walls...)
   'district-emit': { range: 230, mirror: 135, low: true },
-  'district-decals': { range: 165, mirror: 0, low: false },
+  'district-decals': { range: 165, mirror: 0, low: true }, // water basins, gravel paths, lawns, car-park bays
   'district-pools': { range: 135, mirror: 0, low: false },
 };
 
