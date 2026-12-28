@@ -17,6 +17,7 @@ interface BotState {
   slowT: number; // seconds left of the post-crash slowdown
   avoid: number; // -1 left / +1 right: dodge offset around a car ahead
   avoidT: number;
+  stuckT: number; // seconds spent too slow on the route: nudge back onto the line
   top: number;
   accel: number;
   brake: number;
@@ -38,6 +39,7 @@ function advanceBot(b: BotState, c: RaceCourse, vlim: number[], dt: number, race
   const L = c.len;
   if (held) {
     b.speed = 0;
+    b.stuckT = 0;
     return;
   }
   const sMod = c.loop ? ((b.s % L) + L) % L : Math.max(0, Math.min(L, b.s));
@@ -61,7 +63,7 @@ function advanceBot(b: BotState, c: RaceCourse, vlim: number[], dt: number, race
   if (Math.abs(diff) > 0.3) target *= Math.max(0.3, 1 - (Math.abs(diff) - 0.3) * 0.9);
 
   // Brake early for corners: work back from each corner limit.
-  for (let k = 1; k <= 26; k++) {
+  for (let k = 1; k <= 30; k++) {
     let j = cur + k;
     if (c.loop) j %= N;
     else if (j >= N) break;
@@ -79,6 +81,17 @@ function advanceBot(b: BotState, c: RaceCourse, vlim: number[], dt: number, race
   }
   if (b.speed < target) b.speed = Math.min(target, b.speed + b.accel * dt);
   else b.speed = Math.max(target, b.speed - (b.brake + (b.slowT > 0 ? 9 : 0)) * dt);
+
+  // Safety net: a bot that is wedged or stalled on a tight corner is put back on the line.
+  if (!b.finished && b.slowT <= 0 && target > 3 && b.speed < 1.2) b.stuckT += dt;
+  else b.stuckT = 0;
+  if (b.stuckT > 1.6) {
+    b.stuckT = 0;
+    b.heading = Math.atan2(-td.x, -td.z);
+    b.speed = Math.max(b.speed, 9);
+    b.avoid = 0;
+    b.avoidT = 0;
+  }
 
   b.x += -Math.sin(b.heading) * b.speed * dt;
   b.z += -Math.cos(b.heading) * b.speed * dt;
@@ -109,39 +122,44 @@ function advanceBot(b: BotState, c: RaceCourse, vlim: number[], dt: number, race
   }
 }
 
-/** Where the player is on the course: nearest route point plus the along-line offset. */
-function playerAlong(p: { x: number; z: number }, c: RaceCourse): number {
+/** Nearest route point, distance along the course and sideways offset (positive = right of the route). */
+function alongInfo(p: { x: number; z: number }, c: RaceCourse, prevS?: number, rawMode = false): { idx: number; s: number; lat: number } {
   const N = c.pts.length;
   let bi = 0;
   let bd = Infinity;
-  for (let i = 0; i < N; i++) {
-    const dx = p.x - c.pts[i]!.x;
-    const dz = p.z - c.pts[i]!.z;
-    const d2 = dx * dx + dz * dz;
-    if (d2 < bd) {
-      bd = d2;
-      bi = i;
+  let full = true;
+  // With a known previous distance, look only around it: fast, and a crossing route keeps its own branch.
+  if (prevS != null && N > 40) {
+    const center = Math.round(prevS / c.step);
+    let wb = Infinity;
+    let wi = 0;
+    for (let o = -14; o <= 16; o++) {
+      let i = center + o;
+      if (c.loop) i = ((i % N) + N) % N;
+      else if (i < 0 || i >= N) continue;
+      const dx = p.x - c.pts[i]!.x;
+      const dz = p.z - c.pts[i]!.z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < wb) {
+        wb = d2;
+        wi = i;
+      }
+    }
+    if (wb < 900) {
+      bi = wi;
+      bd = wb;
+      full = false;
     }
   }
-  const pt = c.pts[bi]!;
-  const d = c.dirs[bi]!;
-  let s = c.cum[bi]! + (p.x - pt.x) * d.x + (p.z - pt.z) * d.z;
-  if (!c.loop && bi === N - 1) s = Math.min(c.len, Math.max(s, -60));
-  return s;
-}
-
-/** Nearest route point, distance along the course and sideways offset (positive = right of the route). */
-function alongInfo(p: { x: number; z: number }, c: RaceCourse): { idx: number; s: number; lat: number } {
-  const N = c.pts.length;
-  let bi = 0;
-  let bd = Infinity;
-  for (let i = 0; i < N; i++) {
-    const dx = p.x - c.pts[i]!.x;
-    const dz = p.z - c.pts[i]!.z;
-    const d2 = dx * dx + dz * dz;
-    if (d2 < bd) {
-      bd = d2;
-      bi = i;
+  if (full) {
+    for (let i = 0; i < N; i++) {
+      const dx = p.x - c.pts[i]!.x;
+      const dz = p.z - c.pts[i]!.z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < bd) {
+        bd = d2;
+        bi = i;
+      }
     }
   }
   const pt = c.pts[bi]!;
@@ -149,9 +167,73 @@ function alongInfo(p: { x: number; z: number }, c: RaceCourse): { idx: number; s
   const dx = p.x - pt.x;
   const dz = p.z - pt.z;
   const raw = c.cum[bi]! + dx * d.x + dz * d.z;
-  const s = c.loop ? ((raw % c.len) + c.len) % c.len : Math.max(0, Math.min(c.len, raw));
+  let s: number;
+  if (c.loop) s = ((raw % c.len) + c.len) % c.len;
+  else if (rawMode) s = bi === N - 1 ? Math.min(c.len, Math.max(raw, -60)) : raw;
+  else s = Math.max(0, Math.min(c.len, raw));
   const lat = -dx * d.z + dz * d.x;
   return { idx: bi, s, lat };
+}
+
+/** Distance from (x, z) to the nearest shortcut line (999 when the course has no shortcut). */
+function altDistance(p: { x: number; z: number }, c: RaceCourse): number {
+  let best = 999;
+  for (const a of c.alts) {
+    for (let i = 0; i < a.c.pts.length; i += 2) {
+      const d = Math.hypot(p.x - a.c.pts[i]!.x, p.z - a.c.pts[i]!.z);
+      if (d < best) best = d;
+    }
+  }
+  return best;
+}
+
+/**
+ * Distance along the course for a car at p. On a shortcut the shortcut's own progress counts,
+ * mapped onto the skipped stretch of the main line, so a clean cut really gains ground.
+ */
+function courseAt(p: { x: number; z: number }, c: RaceCourse, prevS?: number, rawMode = false): { idx: number; s: number; lat: number; alt: boolean } {
+  const b = alongInfo(p, c, prevS, rawMode);
+  let s = b.s;
+  let alt = false;
+  for (const a of c.alts) {
+    const ac = a.c;
+    if (!ac.pts.length) continue;
+    let bi = 0;
+    let bd = Infinity;
+    for (let i = 0; i < ac.pts.length; i++) {
+      const dx = p.x - ac.pts[i]!.x;
+      const dz = p.z - ac.pts[i]!.z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < bd) {
+        bd = d2;
+        bi = i;
+      }
+    }
+    if (bd > 100) continue; // 10 m either side of the shortcut line only
+    const pt = ac.pts[bi]!;
+    const d = ac.dirs[bi]!;
+    const prog = Math.max(0, Math.min(ac.len, ac.cum[bi]! + (p.x - pt.x) * d.x + (p.z - pt.z) * d.z));
+    const span = a.toS - a.fromS;
+    let near: boolean;
+    if (c.loop) {
+      const rel = (((b.s - (a.fromS - 50)) % c.len) + c.len) % c.len;
+      near = rel <= span + 150;
+    } else near = b.s >= a.fromS - 50 && b.s <= a.toS + 150;
+    if (!near) continue;
+    const cand = a.fromS + (prog / ac.len) * span;
+    // Only trust the shortcut when it follows on from where the car already was:
+    // passing near the shortcut line from another road never counts as progress.
+    if (cand > s && (prevS == null || cand <= prevS + 45)) {
+      s = cand;
+      alt = true;
+    }
+  }
+  return { idx: b.idx, s, lat: b.lat, alt };
+}
+
+/** Where the player is on the course: nearest route point plus the along-line offset. */
+function playerAlong(p: { x: number; z: number }, c: RaceCourse, prevS?: number): number {
+  return courseAt(p, c, prevS, true).s;
 }
 
 /** Circle against a bot car box: nearest overlap, normal pointing from the bot to the circle. */
