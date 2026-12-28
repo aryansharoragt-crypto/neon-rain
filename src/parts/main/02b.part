@@ -185,6 +185,11 @@
       if (Math.abs(C.x - b.x) > b.rad + R || Math.abs(C.z - b.z) > b.rad + R) continue;
       hitBox(b);
     }
+    // New-district buildings and solid street props (districts.ts), same collision as the old core.
+    if (!onDeck) for (const b of DISTRICT_BOXES) {
+      if (Math.abs(C.x - b.x) > b.rad + R || Math.abs(C.z - b.z) > b.rad + R) continue;
+      hitBox(b);
+    }
     // Street clutter: barrels, cones, signs, barricades, crates, vending boxes and wrecks.
     if (!onDeck) for (const b of CLUTTER_BOXES) {
       if (Math.abs(C.x - b.x) > b.rad + R || Math.abs(C.z - b.z) > b.rad + R) continue;
