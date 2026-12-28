@@ -78,6 +78,10 @@
       kind: 'lamp',
     });
   });
+  poles.name = 'lamp-poles';
+  arms.name = 'lamp-arms';
+  headsWarm.name = 'lamp-heads-warm';
+  headsCool.name = 'lamp-heads-cool';
   poles.userData.cine = poleCineMat;
   poles.userData.basic = poleBasicMat;
   arms.userData.cine = poleCineMat;
@@ -182,6 +186,12 @@
         hi++;
       }
     });
+    sPoles.name = 'signal-poles';
+    sArms.name = 'signal-arms';
+    sHouse.name = 'signal-housings';
+    sRed.name = 'signal-reds';
+    sPedBox.name = 'signal-ped-boxes';
+    sPed.name = 'signal-ped-lights';
     for (const m of [sPoles, sArms, sHouse, sRed, sPedBox, sPed]) {
       m.count = m === sHouse || m === sRed ? hi : nG;
       m.instanceMatrix.needsUpdate = true;

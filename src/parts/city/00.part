@@ -17,6 +17,7 @@ import { GANTRIES, LAMPS, OVERPASSES, RAILS } from './street';
 import { DISTRICT_BUILDINGS } from './districts';
 import { DECALS, EMIT_BOX, POOLS, SOLID_BOX, SOLID_CONE, SOLID_CYL } from './districtprops';
 import './districtprops2';
+import { buildTiles, type Tiling } from './tiles';
 
 export interface VolLight {
   pos: THREE.Vector3;
@@ -33,6 +34,7 @@ export interface Gate {
   lane: number;
   color: number;
   r: number; // collection radius
+  hidden: boolean; // collected / not drawn
 }
 
 export interface City {
@@ -49,7 +51,12 @@ export interface City {
   setCinematic(on: boolean): void;
   setGatesVisible(on: boolean): void;
   applyEnvMap(env: THREE.Texture): void;
-  update(dt: number, time: number, camera: THREE.Camera, nextGate: number): void;
+  /** carX / carZ drive the 300 m tile culling (default: camera position). */
+  update(dt: number, time: number, camera: THREE.Camera, nextGate: number, carX?: number, carZ?: number): void;
+  setMirrorRules(maxDist: number, low: boolean): void;
+  beginMirror(): void;
+  endMirror(): void;
+  tiles: Tiling;
   dispose(): void;
 }
 
@@ -329,4 +336,6 @@ export function buildCity(scene: THREE.Scene, tex: GameTextures): City {
   const hSigns = makeSignInstanced(signGeoH, hSpecs, signMatH, hBodies, signBodyMat);
   vSigns.planes.name = 'vertical-neon-signs';
   hSigns.planes.name = 'shopfront-signs';
+  vSigns.bodyMesh.name = 'vertical-sign-bodies';
+  hSigns.bodyMesh.name = 'shopfront-sign-bodies';
   group.add(vSigns.planes, vSigns.bodyMesh, hSigns.planes, hSigns.bodyMesh);
