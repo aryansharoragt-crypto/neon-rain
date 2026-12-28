@@ -1,0 +1,84 @@
+import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+
+export interface CarWheel {
+  pivot: THREE.Group;
+  spinner: THREE.Group;
+}
+
+export interface CarVisual {
+  root: THREE.Group;
+  body: THREE.Group;
+  /** Place the four wheels: steer (radians, front pair) and spin (radians, all). */
+  syncWheels(steer: number, spin: number): void;
+  /** Pixel scale for the glow point sprites: canvasHeight/2 * projection[1][1]. */
+  setGlowScale(px: number): void;
+  /** Show or hide the neon glow clouds and underglow (off in Alpine daylight). */
+  setGlow(on: boolean): void;
+  setCinematic(on: boolean): void;
+  applyEnvMap(env: THREE.Texture): void;
+  setBrake(on: boolean): void;
+  setBoost(on: boolean): void;
+}
+
+interface Swappable {
+  mesh: THREE.Mesh | THREE.InstancedMesh;
+  cine: THREE.Material;
+  basic: THREE.Material;
+}
+
+function rb(w: number, h: number, d: number, r = 0.06, seg = 3): RoundedBoxGeometry {
+  return new RoundedBoxGeometry(w, h, d, seg, Math.min(r, w * 0.45, h * 0.45, d * 0.45));
+}
+
+/**
+ * Low, wide yellow wide-body coupe. Black hood and roof centre, swan-neck wing,
+ * black arches and wheels, segmented red LED tail bar and blue-white underglow.
+ * Forward is -Z; rear fascia sits at about z = +2.3.
+ */
+export function createCar(tex: { glow: THREE.Texture; shadow: THREE.Texture; tailLed: THREE.Texture; number07: THREE.Texture }): CarVisual {
+  const root = new THREE.Group();
+  root.name = 'yellow-coupe';
+  const body = new THREE.Group();
+  body.name = 'car-body';
+  root.add(body);
+
+  /* ---------------- Materials ---------------- */
+  const paintCine = new THREE.MeshPhysicalMaterial({
+    color: 0xff9c00,
+    metalness: 0.25,
+    roughness: 0.3,
+    clearcoat: 0.9,
+    clearcoatRoughness: 0.1,
+    envMapIntensity: 0.55,
+    name: 'YellowClearcoat',
+  });
+  const paintBasic = new THREE.MeshStandardMaterial({ color: 0xe8ae24, metalness: 0.1, roughness: 0.62, name: 'YellowBasic' });
+
+  const darkCine = new THREE.MeshPhysicalMaterial({
+    color: 0x050608,
+    metalness: 0.3,
+    roughness: 0.36,
+    clearcoat: 0.85,
+    clearcoatRoughness: 0.12,
+    envMapIntensity: 0.55,
+    name: 'BlackClearcoat',
+  });
+  const darkBasic = new THREE.MeshStandardMaterial({ color: 0x16171a, metalness: 0.1, roughness: 0.7 });
+
+  const trimCine = new THREE.MeshStandardMaterial({ color: 0x0b0c10, metalness: 0.35, roughness: 0.58, envMapIntensity: 0.8 });
+  const trimBasic = darkBasic;
+
+  const glassCine = new THREE.MeshPhysicalMaterial({
+    color: 0x050a12,
+    metalness: 0.7,
+    roughness: 7.0e-2,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.04,
+    envMapIntensity: 1.5,
+  });
+
+  const alloyCine = new THREE.MeshStandardMaterial({ color: 0x25272e, metalness: 0.95, roughness: 0.32, envMapIntensity: 1.0 });
+  const alloyBasic = new THREE.MeshStandardMaterial({ color: 0x4a4c52, metalness: 0.2, roughness: 0.6 });
+

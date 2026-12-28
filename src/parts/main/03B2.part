@@ -1,0 +1,86 @@
+        tctx.arc(mx, my, 5, 0, Math.PI * 2);
+        tctx.fill();
+        tctx.stroke();
+      } else {
+        // Off the map: an outlined diamond pinned to the map edge points the way.
+        tctx.beginPath();
+        tctx.moveTo(mx, my - 6);
+        tctx.lineTo(mx + 6, my);
+        tctx.lineTo(mx, my + 6);
+        tctx.lineTo(mx - 6, my);
+        tctx.closePath();
+        tctx.fill();
+        tctx.stroke();
+      }
+      mapTargetInfo = { x: mx, y: my, worldX: tgt.x, worldZ: tgt.z, kind: tgt.kind, onMap };
+    }
+
+    // Player arrow, rotated to the heading (forward = up on the map).
+    tctx.save();
+    tctx.translate(px, py);
+    tctx.rotate(-C.heading);
+    tctx.fillStyle = snow ? '#ffffff' : '#ffe27a';
+    tctx.strokeStyle = snow ? '#12304f' : '#1a1206';
+    tctx.lineWidth = snow ? 2.2 : 1.6;
+    tctx.beginPath();
+    tctx.moveTo(0, -7);
+    tctx.lineTo(5, 5);
+    tctx.lineTo(0, 2.4);
+    tctx.lineTo(-5, 5);
+    tctx.closePath();
+    tctx.fill();
+    tctx.stroke();
+    tctx.restore();
+  }
+
+  function cueInfoNow(): Record<string, unknown> {
+    const el = document.getElementById('turnCue');
+    const cue = cueNow ?? computeCueNow();
+    const arrow = document.getElementById('turnArrow');
+    return {
+      mode,
+      kind: cue.kind,
+      turn: cue.turn,
+      street: cue.street,
+      distM: cue.distM,
+      arrowDeg: cue.arrowDeg,
+      bearingDeg: +cue.bearingDeg.toFixed(1),
+      current: cue.current,
+      target: cue.target ? { x: +cue.target.x.toFixed(1), z: +cue.target.z.toFixed(1) } : null,
+      visible: !!el && !el.classList.contains('hidden'),
+      shownStreet: cueStreetShown,
+      shownDist: cueDistShown,
+      shownArrow: arrow ? arrow.style.transform : '',
+    };
+  }
+
+  function signsInfoNow(): Record<string, unknown> {
+    const list = wayfindInstances();
+    const mesh = scene.getObjectByName('wayfind') as THREE.InstancedMesh | undefined;
+    const inst = list;
+    return {
+      instances: inst.length,
+      arrows: inst.filter((i) => i.flat).length,
+      plates: inst.filter((i) => !i.flat && i.cell.startsWith('plate:')).length,
+      districts: inst.filter((i) => !i.flat && i.cell.startsWith('dist:')).length,
+      boards: inst.filter((i) => !i.flat && i.cell.startsWith('board:')).length,
+      junctions: JUNCTIONS.length,
+      paintedJunctions: junctionWays().filter((j) => j.painted).length,
+      drawName: mesh ? mesh.name : null,
+      inScene: !!mesh,
+      meshVisible: !!mesh && mesh.visible,
+      drawCount: mesh ? mesh.count : 0,
+      layerMain: !!mesh && (mesh.layers.mask & 1) !== 0,
+    };
+  }
+
+  function mapInfoNow(): Record<string, unknown> {
+    const m = document.getElementById('miniMap');
+    const tx = Math.floor(C.x / 300);
+    const tz = Math.floor(C.z / 300);
+    return {
+      on: mapOn,
+      minFpsHint: '2D canvas; no WebGL draws',
+      shown: !!m && !m.classList.contains('hidden'),
+      tile: `${tx},${tz}`,
+      tileKey: mapTileKey,
