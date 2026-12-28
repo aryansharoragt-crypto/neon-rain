@@ -3,6 +3,56 @@
 /* Built here at load time, so the page markup stays untouched.        */
 /* ------------------------------------------------------------------ */
 
+/* Line drawing of a track route for the setup cards (cheap: one small SVG per track). */
+function raceTrackMap(id: RaceTrackId): string {
+  const c = courseFor(id);
+  const step = Math.max(1, Math.round(c.pts.length / 140));
+  const pts: { x: number; z: number }[] = [];
+  for (let i = 0; i < c.pts.length; i += step) pts.push(c.pts[i]!);
+  const first = pts[0];
+  if (!first) return '';
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  for (const p of pts) {
+    if (p.x < minX) minX = p.x;
+    if (p.x > maxX) maxX = p.x;
+    if (p.z < minZ) minZ = p.z;
+    if (p.z > maxZ) maxZ = p.z;
+  }
+  const W = 96;
+  const H = 58;
+  const pad = 9;
+  const sc = Math.min((W - pad * 2) / Math.max(1, maxX - minX), (H - pad * 2) / Math.max(1, maxZ - minZ));
+  const ox = (W - (maxX - minX) * sc) / 2 - minX * sc;
+  const oy = (H - (maxZ - minZ) * sc) / 2 - minZ * sc;
+  // Small z (north) sits at the top of the card.
+  const xy = (p: { x: number; z: number }) => `${(p.x * sc + ox).toFixed(1)} ${(H - (p.z * sc + oy)).toFixed(1)}`;
+  let d = `M${xy(first)}`;
+  for (let i = 1; i < pts.length; i++) d += `L${xy(pts[i]!)}`;
+  if (c.loop) d += 'Z';
+  const [sx, sy] = xy(first).split(' ');
+  return `<svg class="track-map" viewBox="0 0 ${W} ${H}" aria-hidden="true"><path class="tm-halo" d="${d}"/><path class="tm-line" d="${d}"/><circle class="tm-dot" cx="${sx}" cy="${sy}" r="2.7"/></svg>`;
+}
+
+function raceTrackBtn(t: RaceTrackInfo): string {
+  const snow = t.id === 'alpine';
+  const c = courseFor(t.id);
+  const km = (Math.max(c.finishS || c.len, 100) / 1000).toFixed(1);
+  const kind = t.loop ? `${t.laps} LAPS` : 'SPRINT';
+  return [
+    `<button class="race-opt race-track" type="button" data-track="${t.id}" data-theme="${snow ? 'snow' : 'city'}">`,
+    '<span class="track-copy">',
+    `<b><span>${t.name}</span></b>`,
+    `<small>${t.blurb}</small>`,
+    `<span class="track-meta"><em class="race-tag ${t.tag.toLowerCase()}">${t.tag}</em><i>${kind} · ${km} KM</i></span>`,
+    '</span>',
+    `<span class="track-thumb">${raceTrackMap(t.id)}<i class="track-thumb-tag">${snow ? 'SNOW' : 'CITY'}</i></span>`,
+    '</button>',
+  ].join('');
+}
+
 function buildRaceDom(): void {
   if (typeof document === 'undefined' || document.getElementById('raceHud')) return;
 
@@ -47,10 +97,7 @@ function buildRaceDom(): void {
   count.setAttribute('aria-live', 'off');
   hud?.appendChild(count);
 
-  const trackBtns = RACE_TRACKS.map(
-    (t) =>
-      `<button class="race-opt race-track" type="button" data-track="${t.id}"><b><span>${t.name}</span><em class="race-tag ${t.tag.toLowerCase()}">${t.tag}</em></b><small>${t.blurb}</small></button>`,
-  ).join('');
+  const trackBtns = RACE_TRACKS.map(raceTrackBtn).join('');
 
   // Setup sheet shown over the title when RACE is selected and START is pressed.
   const setup = document.createElement('div');
