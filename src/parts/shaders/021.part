@@ -1,0 +1,76 @@
+        float glow = pow(1.0 - clamp(abs(d.y) + 0.09, 0.0, 1.0), 7.0);
+        col += mix(vec3(0.075, 0.055, 0.065), vec3(0.15, 0.085, 0.045), smoothstep(0.12, 0.65, h)) * glow * 0.5;
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
+    side: THREE.BackSide,
+    depthWrite: false,
+    depthTest: false,
+    fog: false,
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* 5. Light cones (volumetric-looking shafts under the lamps)          */
+/* ------------------------------------------------------------------ */
+
+export function createConeMaterial(color: THREE.ColorRepresentation, opacity: number): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uColor: { value: new THREE.Color(color) },
+      uCamPos: { value: new THREE.Vector3() },
+      uOpacity: { value: opacity },
+      uTime: { value: 0 },
+    },
+    vertexShader: /* glsl */ `
+      varying vec3 vWorldPos;
+      varying vec3 vNormalW;
+      varying vec2 vUv2;
+      void main() {
+        mat4 im = instanceMatrix;
+        vec4 wp = modelMatrix * im * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        vNormalW = normalize(mat3(modelMatrix) * mat3(im) * normal);
+        vUv2 = uv;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      precision highp float;
+      uniform vec3 uColor, uCamPos;
+      uniform float uOpacity, uTime;
+      varying vec3 vWorldPos;
+      varying vec3 vNormalW;
+      varying vec2 vUv2;
+      void main() {
+        vec3 V = normalize(uCamPos - vWorldPos);
+        float facing = abs(dot(normalize(vNormalW), V));
+        float soft = pow(facing, 2.2);
+        // ConeGeometry UV: 1 at the apex, 0 at the wide base.
+        float along = smoothstep(0.0, 0.35, vUv2.y) * (0.18 + 0.82 * vUv2.y);
+        float dist = length(vWorldPos - uCamPos);
+        // Fade out well before the camera reaches the lamp: a cone that fills the
+        // lens (title shot, driving under a lamp) turns into one big washed-out blob.
+        float fade = smoothstep(5.0, 14.0, dist) * (1.0 - smoothstep(105.0, 150.0, dist));
+        float strength = uOpacity * soft * along * fade * (0.94 + 0.06 * sin(uTime * 1.7 + vWorldPos.z * 0.3));
+        gl_FragColor = vec4(uColor * strength, 1.0);
+      }
+    `,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    toneMapped: false,
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* 6. Post: volumetric in-scatter + bloom + colour grade               */
+/* ------------------------------------------------------------------ */
+
+export const VolumetricShader = {
+  name: 'VolumetricFogShader',
+  uniforms: {
+    tDiffuse: { value: null as THREE.Texture | null },
+    tDepth: { value: null as THREE.Texture | null },
+    uProjInv: { value: new THREE.Matrix4() },
