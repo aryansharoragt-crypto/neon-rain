@@ -1,0 +1,27 @@
+        (vol.uniforms.uCamPos!.value as THREE.Vector3).copy(cam.position);
+        // No radial speed blur in the Alpine daylight stage.
+        grade.uniforms.uSpeed!.value = alpineDay ? 0 : speed01;
+        composer.render(dt);
+      } else {
+        renderer.setRenderTarget(null);
+        renderer.render(scene, cam);
+      }
+    },
+    dispose() {
+      composer.dispose();
+      mirror.rt.dispose();
+      rain.geometry.dispose();
+      (rain.material as THREE.Material).dispose();
+    },
+  };
+
+  pipeline.setSize(size.x, size.y, dpr0);
+  return pipeline;
+}
+
+export function setRainSpeed(pipeline: RenderPipeline, speed01: number, camera: THREE.PerspectiveCamera, time: number) {
+  const m = pipeline.rain.material as THREE.ShaderMaterial;
+  m.uniforms.uTime!.value = time;
+  (m.uniforms.uCamPos!.value as THREE.Vector3).copy(camera.position);
+  m.uniforms.uSpeed!.value = speed01;
+}
