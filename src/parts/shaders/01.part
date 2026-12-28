@@ -63,7 +63,12 @@ const ROAD_PAINT = /* glsl */ `
     float dHw = max(abs(p.x - hwX(p.y)) - HW_HALF, max(HW_Z0 - p.y, p.y - HW_Z1));
     r.acrossHw = p.x - hwX(p.y);
     r.inHw = step(HW_Z0, p.y) * step(p.y, HW_Z1) * step(abs(r.acrossHw), HW_HALF);
-    r.sd = min(min(dV, dH), dHw);
+    float dP = 1e5;
+    for (int k = 0; k < NP; k++) {
+      float dp = max(abs(p.x - PX[k]), abs(p.y - PZ[k])) - PH[k];
+      dP = min(dP, dp);
+    }
+    r.sd = min(min(min(dV, dH), dHw), dP);
     r.inside = smoothstep(aa, -aa, r.sd);
     return r;
   }
