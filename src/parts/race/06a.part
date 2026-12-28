@@ -122,8 +122,9 @@
     h.x += h.vx * dt;
     h.z += h.vz * dt;
     // Keep the guest car on the roadway: the edge of the corridor around the racing line acts as a wall.
-    const ai = alongInfo({ x: h.x, z: h.z }, c);
-    if (Math.abs(ai.lat) > 9.0) {
+    // A car on a shortcut line is already on real asphalt, so the wall does not apply there.
+    const ai = alongInfo({ x: h.x, z: h.z }, c, h.s);
+    if (Math.abs(ai.lat) > 9.0 && altDistance({ x: h.x, z: h.z }, c) > 10) {
       const d = c.dirs[ai.idx]!;
       const sgn = Math.sign(ai.lat);
       const nx = -d.z * sgn;
@@ -142,9 +143,9 @@
     if (speedF > 0) h.topKmh = Math.max(h.topKmh, speedF * 3.6);
 
     // Progress along the course: same lap and finish rules as the local racer.
-    let s = playerAlong(h, c);
-    if (c.loop) s = ((s % L) + L) % L;
     const prevS = h.s;
+    let s = courseAt(h, c, prevS, true).s;
+    if (c.loop) s = ((s % L) + L) % L;
     h.s = s;
     if (h.finished) return;
     if (c.loop) {

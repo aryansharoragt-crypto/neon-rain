@@ -44,6 +44,42 @@
     }
   }
 
+  /** Reset helper: the racing-line point at the car's current distance, facing down the course. */
+  function respawn(): RaceGridPose | null {
+    const c = course;
+    if (!c || mirror || phase === 'idle') return null;
+    const N = c.pts.length;
+    const s = c.loop ? ((playerS % c.len) + c.len) % c.len : Math.max(0, Math.min(c.len - 0.01, playerS));
+    let i = Math.round(s / c.step);
+    i = c.loop ? ((i % N) + N) % N : Math.max(0, Math.min(N - 1, i));
+    const p = c.pts[i]!;
+    const d = c.dirs[i]!;
+    return { x: p.x, z: p.z, heading: Math.atan2(-d.x, -d.z) };
+  }
+
+  /** Short reset penalty: the car is held on the track for a moment (the race clock keeps running). */
+  function penalizeReset(): void {
+    resetHold = 1.2;
+    playerAirTop = 0;
+    playerAirLen = 0;
+  }
+
+  /** Height of the local car while it is on a ramp or in its jump. */
+  function playerLift(): number {
+    const c = course;
+    if (!c || mirror || phase !== 'racing') return 0;
+    for (const z of c.zones) {
+      if (z.k !== 'ramp') continue;
+      const top = z.s + z.len;
+      if (playerS >= z.s && playerS < top) return z.h * ((playerS - z.s) / z.len);
+      if (playerAirLen > 0 && playerAirTop === top && playerS >= top && playerS < top + playerAirLen) {
+        const u = (playerS - top) / playerAirLen;
+        return z.h * (1 + u - 2 * u * u);
+      }
+    }
+    return 0;
+  }
+
   function hud(): RaceHudState {
     if (mirror && mirrorState) return mirrorHud();
     const c = course;
@@ -61,6 +97,14 @@
       const tp = c.pts[ti]!;
       arrow = raceWrap(Math.atan2(-(tp.x - lastP.x), -(tp.z - lastP.z)) - lastP.heading);
       if (Math.abs(arrow) > 0.18) hint = arrow > 0 ? 'TURN LEFT' : 'TURN RIGHT';
+      if (hint === 'STRAIGHT' && phase === 'racing') {
+        for (const z of c.zones) {
+          if (z.k !== 'ramp') continue;
+          let ds = z.s - playerS;
+          if (c.loop) ds = ((ds % c.len) + c.len) % c.len;
+          if (ds > 0 && ds < 70) hint = 'JUMP AHEAD';
+        }
+      }
     }
     const count = phase === 'countdown' ? String(Math.max(1, Math.ceil(countdown))) : phase === 'racing' && goT > 0 ? 'GO!' : '';
     const lapNow = c && c.loop ? Math.max(1, Math.min(c.laps, playerLap === 0 ? 1 : playerLap)) : 0;
@@ -79,6 +123,8 @@
       hint,
       count,
       go: count === 'GO!',
+      rush: c && lastP && phase === 'racing' ? rushAt(c, playerS, Math.abs(lastP.speed)) : 0,
+      reset: resetHold > 0,
     };
   }
 
