@@ -100,6 +100,119 @@
     }
   }
 
+  /* ---------------- Raised highway loop: deck, ramps, pillars and neon over the outer ring ---------------- */
+  {
+    const H = LOOP.h;
+    const T = LOOP.thick;
+    const deckMat = new THREE.MeshStandardMaterial({ color: 0x151821, roughness: 0.58, metalness: 0.25, envMapIntensity: 0.55 });
+    const wallMat = new THREE.MeshStandardMaterial({ color: 0x262c3a, roughness: 0.55, metalness: 0.3, envMapIntensity: 0.4 });
+    const pillarMat = new THREE.MeshStandardMaterial({ color: 0x2b303d, roughness: 0.85, metalness: 0.1, envMapIntensity: 0.25 });
+    envMaterials.push(deckMat, wallMat, pillarMat);
+    const loopAmber = new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(2.9, 1.45, 0.3), toneMapped: false, fog: false });
+    const loopLine = new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(0.95, 0.82, 0.5), toneMapped: false });
+    type LBox = { x: number; y: number; z: number; sx: number; sy: number; sz: number; rz: number };
+    const decks: LBox[] = [];
+    const walls: LBox[] = [];
+    const neons: LBox[] = [];
+    const lines: LBox[] = [];
+    const addL = (arr: LBox[], x: number, y: number, z: number, sx: number, sy: number, sz: number, rz = 0) => arr.push({ x, y, z, sx, sy, sz, rz });
+    // Level leg along z (west and east legs).
+    const legZ = (cx: number, z0: number, z1: number, half: number) => {
+      const len = z1 - z0;
+      const zc = (z0 + z1) / 2;
+      addL(decks, cx, H - T / 2, zc, half * 2, T, len);
+      for (const s of [-1, 1]) {
+        addL(walls, cx + s * (half - 0.55), H + 0.42, zc, 0.4, 0.84, len);
+        addL(neons, cx + s * (half - 0.55), H + 0.9, zc, 0.18, 0.12, len);
+      }
+      addL(lines, cx, H + 0.02, zc, 0.16, 0.04, len - 2);
+    };
+    // Level leg along x (south leg and the level pieces of the north leg).
+    const legX = (cz: number, x0: number, x1: number, half: number) => {
+      const len = x1 - x0;
+      const xc = (x0 + x1) / 2;
+      addL(decks, xc, H - T / 2, cz, len, T, half * 2);
+      for (const s of [-1, 1]) {
+        addL(walls, xc, H + 0.42, cz + s * (half - 0.55), len, 0.84, 0.4);
+        addL(neons, xc, H + 0.9, cz + s * (half - 0.55), len, 0.12, 0.18);
+      }
+      addL(lines, xc, H + 0.02, cz, len - 2, 0.04, 0.16);
+    };
+    // Sloped ramp along x on the north leg, from (x0, h0) to (x1, h1).
+    const rampX = (x0: number, x1: number, h0: number, h1: number) => {
+      const ang = Math.atan2(h1 - h0, x1 - x0);
+      const len = Math.hypot(x1 - x0, h1 - h0);
+      const xm = (x0 + x1) / 2;
+      const hm = (h0 + h1) / 2;
+      const ca = Math.cos(ang);
+      const sa = Math.sin(ang);
+      const place = (arr: LBox[], across: number, up: number, sx: number, sy: number, sz: number) => {
+        addL(arr, xm - sa * up, hm + ca * up, LOOP.zN + across, sx, sy, sz, ang);
+      };
+      place(decks, 0, -T / 2, len, T, LOOP.half * 2);
+      for (const s of [-1, 1]) {
+        place(walls, s * (LOOP.half - 0.55), 0.42, len, 0.84, 0.4);
+        place(neons, s * (LOOP.half - 0.55), 0.9, len, 0.12, 0.18);
+      }
+      place(lines, 0, 0.02, len - 1, 0.04, 0.16);
+    };
+    // West and east legs run between the south and north legs (the corners belong to those legs).
+    legZ(LOOP.xW, LOOP.zS + LOOP.halfS, LOOP.zN - LOOP.half, LOOP.half);
+    legZ(LOOP.xE, LOOP.zS + LOOP.halfS, LOOP.zN - LOOP.half, LOOP.half);
+    // South leg over ringS: wider deck, full width including both corners.
+    legX(LOOP.zS, LOOP.xW - LOOP.half, LOOP.xE + LOOP.half, LOOP.halfS);
+    // North leg: level deck on both corners, then the two ramps down to the ground road.
+    legX(LOOP.zN, LOOP.xW - LOOP.half, -LOOP.rampHi, LOOP.half);
+    legX(LOOP.zN, LOOP.rampHi, LOOP.xE + LOOP.half, LOOP.half);
+    rampX(-LOOP.rampHi, -LOOP.rampLo, H, 0);
+    rampX(LOOP.rampHi, LOOP.rampLo, H, 0);
+    const putLoop = (arr: LBox[], mat: THREE.Material, name: string, reflect: boolean) => {
+      const m = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), mat, Math.max(1, arr.length));
+      arr.forEach((b, i) => {
+        dummy.position.set(b.x, b.y, b.z);
+        dummy.rotation.set(0, 0, b.rz);
+        dummy.scale.set(b.sx, b.sy, b.sz);
+        dummy.updateMatrix();
+        m.setMatrixAt(i, dummy.matrix);
+      });
+      m.count = arr.length;
+      m.name = name;
+      m.instanceMatrix.needsUpdate = true;
+      m.frustumCulled = false;
+      m.matrixAutoUpdate = false;
+      if (reflect) m.layers.enable(REFLECT_LAYER);
+      group.add(m);
+    };
+    putLoop(decks, deckMat, 'loop-deck', true);
+    putLoop(walls, wallMat, 'loop-walls', true);
+    putLoop(neons, loopAmber, 'loop-neon', true);
+    putLoop(lines, loopLine, 'loop-lines', false);
+    // Pillars stand on the outer ring kerbs (POLES collides with the same spots).
+    const pil = loopPillars();
+    const pillars = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), pillarMat, Math.max(1, pil.length * 2));
+    let pi = 0;
+    for (const p of pil) {
+      const top = loopHeightAt(p.x, p.z) - T;
+      if (top < 3) continue;
+      dummy.rotation.set(0, 0, 0);
+      dummy.position.set(p.x, top / 2, p.z);
+      dummy.scale.set(1.1, top, 1.1);
+      dummy.updateMatrix();
+      pillars.setMatrixAt(pi++, dummy.matrix);
+      dummy.position.set(p.x, top - 0.35, p.z);
+      dummy.scale.set(1.7, 0.7, 1.7);
+      dummy.updateMatrix();
+      pillars.setMatrixAt(pi++, dummy.matrix);
+    }
+    pillars.count = pi;
+    pillars.name = 'loop-pillars';
+    pillars.instanceMatrix.needsUpdate = true;
+    pillars.frustumCulled = false;
+    pillars.matrixAutoUpdate = false;
+    pillars.layers.enable(REFLECT_LAYER);
+    group.add(pillars);
+  }
+
   /* ---------------- Overhead cables along the neon avenue ---------------- */
   let cableLines: THREE.LineSegments | null = null;
   {
