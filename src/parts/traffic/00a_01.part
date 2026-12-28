@@ -1,0 +1,41 @@
+  pushGeo(detail, rb(W - 0.34, 0.05, rwLen, 0.025), GLASS, 0, wsY, rwZ, rwAng);
+  for (const sx of [-1, 1]) {
+    pushGeo(paint, rb(0.085, 0.075, wsLen, 0.025), BODY, sx * (W / 2 - 0.2), wsY, wsZ, wsAng);
+    pushGeo(paint, rb(0.09, 0.075, rwLen, 0.025), BODY, sx * (W / 2 - 0.21), wsY, rwZ, rwAng);
+    // B and C pillars, plus the mirror on the front door corner.
+    pushGeo(detail, rb(0.04, rise - 0.06, 0.13, 0.02), TRIM, sx * (W / 2 - 0.13), belt + 0.06 + rise / 2, zc + 0.1);
+    if (sp.rear !== 'van') pushGeo(detail, rb(0.04, rise - 0.08, 0.12, 0.02), TRIM, sx * (W / 2 - 0.14), belt + 0.06 + rise / 2, zCab1 - 0.34);
+    pushGeo(paint, rb(0.2, 0.1, 0.13, 0.04), BODY, sx * (W / 2 + 0.09), belt + 0.15, zCab0 + 0.42);
+    pushGeo(detail, rb(0.14, 0.075, 0.03, 0.012), GLASS, sx * (W / 2 + 0.09), belt + 0.15, zCab0 + 0.49);
+  }
+  // Rear deck, hatch lip or pickup bed.
+  if (sp.rear === 'trunk') {
+    const tl = zTail - 0.1 - zCab1;
+    pushGeo(paint, rb(W - 0.1, 0.13, tl + 0.1, 0.07), BODY, 0, belt + 0.02, zCab1 + tl / 2);
+  } else if (sp.rear === 'hatch') {
+    pushGeo(paint, rb(W - 0.3, 0.06, 0.3, 0.03), BODY, 0, roof - 0.03, zCab1 + 0.04);
+    pushGeo(paint, rb(W - 0.06, 0.16, 0.22, 0.06), BODY, 0, belt + 0.02, zTail - 0.18);
+  } else if (sp.rear === 'bed') {
+    const bl = zTail - 0.1 - zCab1;
+    const bz = zCab1 + bl / 2;
+    for (const sx of [-1, 1]) pushGeo(paint, rb(0.1, 0.34, bl, 0.04), BODY, sx * (W / 2 - 0.07), belt + 0.1, bz);
+    pushGeo(paint, rb(W - 0.1, 0.34, 0.1, 0.04), BODY, 0, belt + 0.1, zTail - 0.07);
+    pushGeo(paint, rb(W - 0.1, 0.34, 0.08, 0.04), BODY, 0, belt + 0.1, zCab1 + 0.05);
+    pushGeo(detail, rb(W - 0.24, 0.06, bl - 0.1, 0.02), TRIM, 0, belt - 0.02, bz);
+  }
+  // Wheels: tyre, alloy rim, dark hub and five spokes, plus a dark wheel arch.
+  for (const sx of [-1, 1]) {
+    for (const sz of [-sp.axleF, sp.axleR]) {
+      const r = sp.tireR;
+      const wx = sx * (half - sp.tireW / 2 + 0.02);
+      pushGeo(detail, new THREE.CylinderGeometry(r, r, sp.tireW, 10, 1), TYRE, wx, r, sz, 0, 0, Math.PI / 2);
+      const ox = wx + sx * (sp.tireW / 2 - 0.02);
+      pushGeo(detail, new THREE.CylinderGeometry(r * 0.64, r * 0.64, 0.03, 8, 1), RIM, ox, r, sz, 0, 0, Math.PI / 2);
+      pushGeo(detail, new THREE.CylinderGeometry(r * 0.2, r * 0.2, 0.045, 6, 1), RIM_D, ox + sx * 0.006, r, sz, 0, 0, Math.PI / 2);
+      pushGeo(detail, new THREE.TorusGeometry(r * 1.2, 0.05, 3, 6, Math.PI), TRIM, sx * (half + 0.005), r, sz, 0, Math.PI / 2, 0);
+    }
+  }
+  // Lamps: headlights with clear glass lenses, tail lights, amber indicators.
+  for (const sx of [-1, 1]) {
+    pushGeo(detail, rb(0.44, 0.15, 0.08, 0.04), DARK, sx * (half - 0.34), belt - 0.13, zNose + 0.01);
+    pushGeo(detail, rb(0.36, 0.105, 0.06, 0.035), LENS_F, sx * (half - 0.34), belt - 0.13, zNose - 0.022);

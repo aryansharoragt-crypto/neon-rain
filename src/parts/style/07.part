@@ -1,4 +1,3 @@
-
 /* ---------------- Quality selector (performance pass) ---------------- */
 .quality-row {
   display: flex;

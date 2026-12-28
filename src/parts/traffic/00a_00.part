@@ -1,0 +1,55 @@
+function buildCar(kind: CarShape): { paint: Acc; detail: Acc } {
+  const sp = SHAPE_SPEC[kind];
+  const paint = newAcc();
+  const detail = newAcc();
+  const BODY: RGB = [1, 1, 1];
+  const GLASS: RGB = [0.02, 0.032, 0.05];
+  const TYRE: RGB = [0.014, 0.014, 0.017];
+  const RIM: RGB = [0.56, 0.58, 0.62];
+  const RIM_D: RGB = [0.1, 0.105, 0.12];
+  const TRIM: RGB = [0.028, 0.03, 0.038];
+  const DARK: RGB = [0.014, 0.015, 0.019];
+  const LENS_F: RGB = [0.8, 0.82, 0.85];
+  const LENS_CORE: RGB = [1.0, 0.95, 0.82];
+  const LENS_R: RGB = [0.5, 0.03, 0.022];
+  const AMBER: RGB = [0.8, 0.36, 0.03];
+  const PLATE: RGB = [0.6, 0.62, 0.56];
+  const CHROME: RGB = [0.52, 0.54, 0.58];
+  const L = sp.len, W = sp.wid, belt = sp.belt, roof = sp.roof;
+  const half = W / 2;
+  const zNose = -L / 2, zTail = L / 2;
+
+  // Lower body and dark sill.
+  pushGeo(paint, rb(W, belt - 0.3, L - 0.06, 0.14), BODY, 0, (belt + 0.3) / 2, 0);
+  pushGeo(detail, rb(W + 0.02, 0.12, L * 0.6, 0.04), TRIM, 0, 0.33, 0);
+  // Bumpers, grille with chrome slats, lower air intake.
+  pushGeo(detail, rb(W - 0.04, 0.3, 0.32, 0.12), TRIM, 0, 0.5, zNose + 0.1);
+  pushGeo(detail, rb(W - 0.1, 0.26, 0.3, 0.1), TRIM, 0, 0.52, zTail - 0.1);
+  pushGeo(detail, rb(W * 0.44, 0.16, 0.06, 0.02), DARK, 0, belt - 0.26, zNose - 0.005);
+  pushGeo(detail, rb(W * 0.42, 0.026, 0.03, 0.01), CHROME, 0, belt - 0.215, zNose - 0.036);
+  pushGeo(detail, rb(W * 0.42, 0.026, 0.03, 0.01), CHROME, 0, belt - 0.305, zNose - 0.036);
+  pushGeo(detail, rb(W * 0.54, 0.09, 0.05, 0.02), DARK, 0, 0.4, zNose - 0.072);
+  // Number plates, front and rear.
+  pushGeo(detail, rb(0.38, 0.11, 0.03, 0.012), PLATE, 0, 0.5, zNose - 0.075);
+  pushGeo(detail, rb(0.38, 0.11, 0.03, 0.012), PLATE, 0, 0.56, zTail + 0.058);
+  // Hood.
+  const zCab0 = zNose + sp.hood;
+  const hoodLen = sp.hood - 0.14;
+  pushGeo(paint, rb(W - 0.14, 0.11, hoodLen, 0.07), BODY, 0, belt + 0.015, zNose + 0.14 + hoodLen / 2);
+  // Cabin: tinted glass house, roof, windscreen, rear window, pillars, mirrors.
+  const zCab1 = sp.rear === 'van' ? zTail - 0.16 : zCab0 + sp.cabin;
+  const cabLen = zCab1 - zCab0;
+  const zc = (zCab0 + zCab1) / 2;
+  const rise = roof - belt - 0.06;
+  pushGeo(detail, rb(W - 0.26, rise - 0.02, cabLen - 0.34, 0.1), GLASS, 0, belt + 0.06 + rise / 2, zc);
+  pushGeo(paint, rb(W - 0.32, 0.075, cabLen - 0.52, 0.04), BODY, 0, roof, zc);
+  const wsRun = Math.min(0.66, (roof - belt) * 1.15);
+  const wsAng = Math.atan2(wsRun, roof - belt - 0.04);
+  const wsLen = Math.hypot(wsRun, roof - belt - 0.04) + 0.1;
+  const wsY = belt + 0.04 + (roof - belt - 0.04) / 2;
+  const wsZ = zCab0 + 0.24 + wsRun / 2;
+  pushGeo(detail, rb(W - 0.34, 0.05, wsLen, 0.025), GLASS, 0, wsY, wsZ, wsAng);
+  const rwRun = sp.tailSlope;
+  const rwAng = -Math.atan2(rwRun, roof - belt - 0.04);
+  const rwLen = Math.hypot(rwRun, roof - belt - 0.04) + 0.08;
+  const rwZ = zCab1 - 0.16 - rwRun / 2;
