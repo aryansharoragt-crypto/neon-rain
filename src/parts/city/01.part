@@ -32,7 +32,7 @@
   const lampStripMat = new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(3.1, 2.3, 1.45), toneMapped: false, fog: false });
   const lampStripCoolMat = new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(2.1, 2.2, 2.25), toneMapped: false, fog: false });
 
-  const poleGeo = new THREE.CylinderGeometry(0.07, 0.1, 7.15, 7);
+  const poleGeo = new THREE.CylinderGeometry(0.07, 0.1, 7.15, 5);
   const armGeo = new THREE.BoxGeometry(3.3, 0.075, 0.075);
   const headGeo = new THREE.BoxGeometry(0.86, 0.14, 0.32);
   const nL = LAMPS.length;
@@ -44,7 +44,7 @@
   let coolCount = 0;
   const glowP: number[] = [];
   const glowC: number[] = [];
-  const coneGeo = new THREE.ConeGeometry(4.1, 6.86, 16, 1, true);
+  const coneGeo = new THREE.ConeGeometry(4.1, 6.86, 10, 1, true);
   const coneMatWarm = createConeMaterial(0xffc182, 0.15);
   const coneMatCool = createConeMaterial(0xc4dcff, 0.1);
   const conesWarm = new THREE.InstancedMesh(coneGeo, coneMatWarm, nL);
@@ -130,8 +130,8 @@
     envMaterials.push(sigHousingMat, sigPoleMat);
     const housingGeo = new THREE.BoxGeometry(0.58, 1.36, 0.34);
     const armGeo2 = new THREE.BoxGeometry(1, 0.09, 0.09);
-    const sigPoleGeo = new THREE.CylinderGeometry(0.08, 0.11, 7.0, 7);
-    const redGeo = new THREE.SphereGeometry(0.17, 10, 8);
+    const sigPoleGeo = new THREE.CylinderGeometry(0.08, 0.11, 7.0, 5);
+    const redGeo = new THREE.SphereGeometry(0.17, 6, 4);
     const pedBoxGeo = new THREE.BoxGeometry(0.3, 0.42, 0.14);
     const pedGeo = new THREE.PlaneGeometry(0.19, 0.26);
     const nG = GANTRIES.length;
