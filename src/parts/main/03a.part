@@ -25,6 +25,15 @@
       btn.blur();
     });
   });
+  els.qualityBtns.forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      audio.ensure();
+      const q = btn.dataset.q;
+      if (isQualityPref(q)) setQualityPref(q);
+      btn.blur();
+    });
+  });
   bindButton('tiltBtn', openTiltPanel);
   bindButton('titleTiltBtn', openTiltPanel);
   bindButton('tiltPauseBtn', openTiltPanel);
@@ -195,6 +204,8 @@
       dist: +run.dist.toFixed(1),
       bestFree,
       dpr,
+      quality: qualityPref,
+      qualityActive: quality,
       touchUi: isTouchUi,
       district: districtAt(C.x, C.z),
       startMode,
@@ -224,6 +235,11 @@
         steer: +tiltSteer.toFixed(4),
       },
     }),
+    quality: () => ({ pref: qualityPref, active: quality, dpr: +dpr.toFixed(3) }),
+    setQuality: (p: QualityPref) => {
+      if (isQualityPref(p)) setQualityPref(p, false);
+      return { pref: qualityPref, active: quality, dpr: +dpr.toFixed(3) };
+    },
     tilt: {
       state: () => ({
         supported: tiltSupported,
