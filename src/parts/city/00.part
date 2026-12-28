@@ -17,6 +17,7 @@ import { GANTRIES, LAMPS, OVERPASSES, RAILS } from './street';
 import { DISTRICT_BUILDINGS } from './districts';
 import { DECALS, EMIT_BOX, POOLS, SOLID_BOX, SOLID_CONE, SOLID_CYL } from './districtprops';
 import './districtprops2';
+import { makeWayfindMesh } from './wayfind';
 import { buildTiles, type Tiling } from './tiles';
 
 export interface VolLight {

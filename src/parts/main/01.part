@@ -211,6 +211,7 @@
     els.paused.classList.toggle('hidden', mode !== 'paused');
     els.result.classList.toggle('hidden', mode !== 'result');
     if (els.chaseHud) els.chaseHud.classList.toggle('hidden', mode !== 'chase');
+    syncMapUi();
     const raceHudEl = document.getElementById('raceHud');
     if (raceHudEl) raceHudEl.classList.toggle('hidden', mode !== 'race');
     const raceCountEl = document.getElementById('raceCount');

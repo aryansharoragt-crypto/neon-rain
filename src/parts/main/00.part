@@ -72,6 +72,7 @@ import { MAX_VOL_LIGHTS } from './shaders';
 import { districtName } from './districts';
 import { DISTRICT_BOXES } from './districtprops';
 import { QUALITY, QUALITY_LABEL, isQualityPref, loadQualityPref, qualityDpr, saveQualityPref, type QualityId, type QualityPref } from './quality';
+import { drawMinimapBase, junctionWays, nextCue, routeCue, wayfindInstances, type Cue } from './wayfind';
 
 type Mode = 'title' | 'playing' | 'paused' | 'result' | 'free' | 'chase' | 'race';
 type RunKind = 'gate' | 'free' | 'chase' | 'race';
