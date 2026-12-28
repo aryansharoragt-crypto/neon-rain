@@ -1,0 +1,77 @@
+    for (let k = 0; k < 4; k++) ways[key[k]!] = { turn: w[k]!.turn, onto: w[k]!.onto };
+    return { id: j.id, x: j.x, z: j.z, v: j.v.name, h: j.h.name, vKind: j.v.kind, hKind: j.h.kind, painted: j.v.kind !== 'alley' && j.h.kind !== 'alley', ways };
+  });
+}
+
+/* ================================================================== */
+/* 4. Minimap base: roads around one tile centre                      */
+/* ================================================================== */
+
+const MAP_COL: Record<string, string> = {
+  main: '#7c8aa5',
+  ring: '#6d7c96',
+  cross: '#4d5c74',
+  alley: '#35425a',
+  hw: '#87b7cf',
+};
+
+/** Draw the roads of the map window centred on (cx, cz) that spans 2*halfM metres across into a size x size canvas. */
+export function drawMinimapBase(ctx: CanvasRenderingContext2D, size: number, cx: number, cz: number, halfM: number, snow = false): void {
+  const s = size / (2 * halfM);
+  const X = (x: number) => (x - cx) * s + size / 2;
+  const Z = (z: number) => (z - cz) * s + size / 2;
+  ctx.save();
+  ctx.clearRect(0, 0, size, size);
+  if (!snow) {
+    ctx.fillStyle = '#0b1119';
+    ctx.fillRect(0, 0, size, size);
+  }
+  ctx.beginPath();
+  ctx.rect(0, 0, size, size);
+  ctx.clip();
+  if (!snow) {
+    // Plazas.
+    ctx.fillStyle = '#16202e';
+    for (const p of PLAZAS) ctx.fillRect(X(p.x - p.half), Z(p.z - p.half), 2 * p.half * s, 2 * p.half * s);
+  }
+  // City streets (in snow mode a thin white line only shows near the city edge).
+  for (const v of VROADS) {
+    ctx.fillStyle = snow ? 'rgba(255,255,255,0.8)' : (MAP_COL[v.kind] ?? '#4d5c74');
+    ctx.fillRect(X(v.pos - v.half), Z(v.z0), Math.max(1, 2 * v.half * s), (v.z1 - v.z0) * s);
+  }
+  for (const h of HROADS) {
+    ctx.fillStyle = snow ? 'rgba(255,255,255,0.8)' : (MAP_COL[h.kind] ?? '#4d5c74');
+    ctx.fillRect(X(h.x0), Z(h.pos - h.half), (h.x1 - h.x0) * s, Math.max(1, 2 * h.half * s));
+  }
+  // Neon Expressway.
+  ctx.strokeStyle = snow ? 'rgba(255,255,255,0.85)' : MAP_COL.hw!;
+  ctx.lineWidth = Math.max(1.5, 2 * HW.half * s);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  const z0 = Math.max(HW.z0, cz - halfM - 40);
+  const z1 = Math.min(HW.z1, cz + halfM + 40);
+  if (z1 > z0) {
+    ctx.beginPath();
+    for (let z = z0; z <= z1 + 0.01; z += 20) {
+      const x = hwX(Math.min(z, z1));
+      if (z === z0) ctx.moveTo(X(x), Z(z));
+      else ctx.lineTo(X(x), Z(z));
+    }
+    ctx.stroke();
+  }
+  // Alpine Pass road: in snow mode a clean white line with a dark blue halo.
+  if (cx < -560 && cz < 60) {
+    const path = () => {
+      ctx.beginPath();
+      let first = true;
+      for (let i = 0; i < ALPINE_PATH.length; i += 3) {
+        const p = ALPINE_PATH[i]!;
+        if (first) {
+          ctx.moveTo(X(p.x), Z(p.z));
+          first = false;
+        } else ctx.lineTo(X(p.x), Z(p.z));
+      }
+      ctx.lineTo(X(ALPINE_PATH[ALPINE_PATH.length - 1]!.x), Z(ALPINE_PATH[ALPINE_PATH.length - 1]!.z));
+      ctx.stroke();
+    };
+    if (snow) {
