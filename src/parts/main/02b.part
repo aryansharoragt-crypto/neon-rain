@@ -7,6 +7,8 @@
       lastForward.set(0, -1);
       return;
     }
+    // Online guest: the host drives this car; follow the interpolated pose from the snapshots.
+    if (raceGuestSync(dt)) return;
     const canDrive = mode === 'playing' || mode === 'free' || mode === 'chase' || mode === 'race';
     const gas = canDrive && (keys.has('KeyW') || keys.has('ArrowUp') || touchState.gas);
     const brake = canDrive && (keys.has('KeyS') || keys.has('ArrowDown') || touchState.brake);
