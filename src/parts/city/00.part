@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { FOG_COLOR, FOG_DENSITY, GATE_COUNT, REFLECT_LAYER, ROAD_HALF } from './config';
-import { GATE_ROUTE, GROUND, HW, hwHeading, hwX, type GateSpec } from './layout';
+import { GATE_ROUTE, GROUND, HW, LOOP, hwHeading, hwX, loopHeightAt, loopPillars, type GateSpec } from './layout';
 import type { GameTextures, SignAtlas } from './textures';
 import {
   createBuildingMaterial,
