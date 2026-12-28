@@ -1,0 +1,166 @@
+  /* ---------------- Online race rooms (Supabase Realtime, same as isoSoccer) ---------------- */
+  type RoomPhase = 'closed' | 'lobby' | 'race' | 'done';
+
+  const NET_NAMES_KEY = 'neonRainNetName';
+  const netHtml = (s: string) =>
+    s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string);
+
+  const room = {
+    phase: 'closed' as RoomPhase,
+    mode: 'solo' as 'solo' | 'online',
+    humans: [] as RaceHuman[], // host: host first then guests; guest: roster sent by the host
+    hostId: '',
+    hostRole: false, // this client is the host of the open room (kept until the session resets)
+    hostSeen: false,
+    botsAuto: true,
+    botsN: 4,
+    gTrack: 'circuit' as RaceTrackId,
+    gDiff: 'normal' as RaceDifficulty,
+    gBots: 0,
+    left: new Set<string>(),
+    endInfo: null as RaceFinishInfo | null,
+    clock: 0,
+    roomAcc: 0,
+    helloAcc: 0,
+    snapAcc: 0,
+    inpAcc: 0,
+    resAt: 0,
+    resUntil: 0,
+  };
+
+  const netEl = {
+    toggle: document.getElementById('raceNetToggle'),
+    panel: document.getElementById('raceOnline'),
+    entry: document.getElementById('netEntry'),
+    room: document.getElementById('netRoom'),
+    name: document.getElementById('netName') as HTMLInputElement | null,
+    code: document.getElementById('netCode') as HTMLInputElement | null,
+    create: document.getElementById('netCreateBtn'),
+    join: document.getElementById('netJoinBtn'),
+    entryMsg: document.getElementById('netEntryMsg'),
+    roomCode: document.getElementById('netRoomCode'),
+    copy: document.getElementById('netCopyBtn'),
+    status: document.getElementById('netRoomStatus'),
+    hostInfo: document.getElementById('netHostInfo'),
+    roster: document.getElementById('netRoster'),
+    roomMsg: document.getElementById('netRoomMsg'),
+    start: document.getElementById('netStartBtn'),
+    leave: document.getElementById('netLeaveBtn'),
+    notice: document.getElementById('netNotice'),
+    noticeTitle: document.getElementById('netNoticeTitle'),
+    noticeText: document.getElementById('netNoticeText'),
+    noticeBtn: document.getElementById('netNoticeBtn'),
+    hudNet: document.getElementById('raceNet'),
+    hudNetTxt: document.getElementById('raceNetTxt'),
+  };
+  try {
+    if (netEl.name) netEl.name.value = localStorage.getItem(NET_NAMES_KEY) || '';
+  } catch {
+    // Storage can be off; the name field starts empty.
+  }
+
+  function roomIsHost(): boolean {
+    return room.phase !== 'closed' && Net.role === 'host';
+  }
+  function roomIsGuest(): boolean {
+    return room.phase !== 'closed' && Net.role === 'guest';
+  }
+  function roomActive(): boolean {
+    return room.phase !== 'closed';
+  }
+
+  /** Short display name: letters, digits, space, dash, dot and underscore; uppercase; max 10. */
+  function roomName(raw: string): string {
+    const clean = String(raw || '')
+      .replace(/[^A-Za-z0-9 _.-]/g, '')
+      .trim()
+      .slice(0, 10)
+      .toUpperCase();
+    return clean || 'RACER';
+  }
+
+  function roomBotCount(): number {
+    const free = Math.max(0, 6 - room.humans.length);
+    if (room.botsAuto) return free;
+    return Math.max(0, Math.min(room.botsN, free));
+  }
+
+  /** Connection dot colour and ping text: green good, amber ok, red bad. */
+  function netPingWord(): { cls: string; txt: string } {
+    if (room.phase === 'closed') return { cls: '', txt: 'OFFLINE' };
+    if (Net.status !== 'joined') return { cls: 'warn', txt: room.phase === 'lobby' ? 'LINKING…' : 'LINK…' };
+    if (roomIsHost() && room.phase === 'lobby' && room.humans.length < 2) return { cls: 'warn', txt: 'WAITING FOR PLAYERS' };
+    const ms = Net.pingMs;
+    if (ms == null) return { cls: 'ok', txt: 'CONNECTED' };
+    if (ms < 150) return { cls: 'ok', txt: `${Math.round(ms)} MS` };
+    if (ms < 320) return { cls: 'warn', txt: `${Math.round(ms)} MS` };
+    return { cls: 'bad', txt: `${Math.round(ms)} MS` };
+  }
+
+  let netCellCache = '';
+  /** Connection dot and ping in the race HUD. */
+  function updateNetCell(): void {
+    const show = room.phase !== 'closed' && mode === 'race';
+    netEl.hudNet?.classList.toggle('hidden', !show);
+    if (!show) return;
+    const w = netPingWord();
+    const key = w.cls + '|' + w.txt;
+    if (key === netCellCache) return;
+    netCellCache = key;
+    if (netEl.hudNetTxt) netEl.hudNetTxt.textContent = w.txt;
+    const dot = netEl.hudNet?.querySelector('.net-dot');
+    if (dot) dot.className = `net-dot ${w.cls}`;
+  }
+
+  function netRefreshBots(): void {
+    document.querySelectorAll<HTMLElement>('#raceBotOpts .race-opt').forEach((b) => {
+      const isAuto = b.dataset.bots === 'auto';
+      const on =
+        room.mode === 'online'
+          ? room.botsAuto
+            ? isAuto
+            : !isAuto && Number(b.dataset.bots) === room.botsN
+          : !isAuto && Number(b.dataset.bots) === raceChoice.bots;
+      b.classList.toggle('active', on);
+    });
+  }
+
+  /** Redraw the room panel: code, player list, host info and connection dot. */
+  function netRefresh(): void {
+    netRefreshBots();
+    const inRoom = room.phase !== 'closed';
+    netEl.entry?.classList.toggle('hidden', inRoom);
+    netEl.room?.classList.toggle('hidden', !inRoom);
+    const w = netPingWord();
+    if (netEl.status) netEl.status.innerHTML = `<i class="net-dot ${w.cls}"></i><span>${w.txt}</span>`;
+    if (!inRoom) return;
+    if (netEl.roomCode) netEl.roomCode.textContent = Net.code || '-----';
+    const isHost = roomIsHost();
+    (netEl.start as HTMLElement | null)?.classList.toggle('hidden', !isHost || room.phase !== 'lobby');
+    if (netEl.roster) {
+      const rows = room.humans.map((h, i) => {
+        const tags: string[] = [];
+        if (h.id === Net.peerId) tags.push('YOU');
+        if (i === 0) tags.push('HOST');
+        if (room.left.has(h.id)) tags.push('LEFT');
+        return `<li class="net-player${room.left.has(h.id) ? ' left' : ''}"><b>${netHtml(h.name)}</b><span>${tags.join(' · ') || 'READY'}</span></li>`;
+      });
+      if (room.humans.length < 6) rows.push(`<li class="net-player empty"><b>OPEN SLOT</b><span>${6 - room.humans.length} FREE</span></li>`);
+      netEl.roster.innerHTML = rows.join('');
+    }
+    if (netEl.hostInfo) {
+      if (isHost) {
+        const bots = roomBotCount();
+        netEl.hostInfo.textContent = `You host this room. ${room.humans.length} ${room.humans.length === 1 ? 'player' : 'players'} + ${bots} ${bots === 1 ? 'bot' : 'bots'} on the grid. Share the code, then start when ready.`;
+      } else {
+        const track = room.gTrack === 'sprint' ? 'EXPRESSWAY SPRINT' : 'RING CIRCUIT';
+        netEl.hostInfo.textContent = `${track} · ${room.gDiff.toUpperCase()} · ${room.gBots} bots. ${Net.status === 'joined' ? 'Waiting for the host to start…' : 'Connecting to the host…'}`;
+      }
+    }
+    if (netEl.roomMsg) {
+      netEl.roomMsg.textContent = isHost
+        ? room.humans.length < 2
+          ? 'Waiting for players. You can start now and bots fill the free slots.'
+          : 'Everyone in the room sees this list. Start the race when ready.'
+        : '';
+    }
