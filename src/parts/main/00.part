@@ -30,6 +30,8 @@ import { CLUTTER_BOXES } from './clutter';
 import { loadGameTextures } from './textures';
 import { recolorSigns } from './recolor';
 import { buildCity, type City } from './city';
+import { alpineActive, alpineFrame, buildAlpine } from './alpine';
+import { alpineWall } from './layout';
 import { createCar, type CarVisual } from './car';
 import { attachCarLights } from './carlights';
 import { createTraffic, type TrafficSystem } from './traffic';
@@ -331,6 +333,7 @@ async function boot() {
   });
 
   const city: City = buildCity(scene, tex);
+  buildAlpine(scene);
   const car: CarVisual = createCar(tex);
   scene.add(car.root);
   const pipeline: RenderPipeline = createRenderPipeline(renderer, scene, camera, tex, { mobile: perfMobile });

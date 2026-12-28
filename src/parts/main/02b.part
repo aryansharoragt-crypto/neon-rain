@@ -212,6 +212,21 @@
         C.scrape = Math.max(C.scrape, 0.5);
       }
     }
+    // Alpine Pass: the snow banks keep the car inside the road corridor.
+    const aw = alpineWall(C.x, C.z);
+    if (aw) {
+      C.x += aw.nx * aw.pen;
+      C.z += aw.nz * aw.pen;
+      const vn = vx * aw.nx + vz * aw.nz;
+      if (vn < 0) {
+        wallImpact = Math.max(wallImpact, -vn * 0.8);
+        vx -= aw.nx * vn * 1.15;
+        vz -= aw.nz * vn * 1.15;
+        vx *= 0.86;
+        vz *= 0.86;
+        C.scrape = Math.max(C.scrape, 0.4);
+      }
+    }
 
     // ---- traffic and parked cars: speed loss, push out, penalties ----
     // (Traffic is hidden during a race, so it cannot be hit there.)
