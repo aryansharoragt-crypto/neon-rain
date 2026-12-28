@@ -38,6 +38,13 @@ const RACE_MAX_RAMP = 3;
 const RACE_MAX_RING = 3;
 const RACE_MAX_CORE = 2;
 
+/** Geometry parts of the flat-colour race-solid instanced draw (one draw for the whole kit). */
+const SOLID_GATE = 0;
+const SOLID_ARCH = 1;
+const SOLID_NEON = 2;
+const SOLID_RING = 3;
+const SOLID_CORE = 4;
+
 function raceCanvasTex(w: number, h: number, draw: (c: CanvasRenderingContext2D, w: number, h: number) => void): THREE.CanvasTexture {
   const cv = document.createElement('canvas');
   cv.width = w;
@@ -200,6 +207,195 @@ function raceNameTex(name: string, css: string): THREE.CanvasTexture {
   });
 }
 
+/** Combine small cell textures into one atlas (cols cells per row). */
+function atlasOf(cellW: number, cellH: number, cols: number, textures: THREE.Texture[]): THREE.CanvasTexture {
+  const rows = Math.max(1, Math.ceil(textures.length / cols));
+  const cv = document.createElement('canvas');
+  cv.width = cols * cellW;
+  cv.height = rows * cellH;
+  const c = cv.getContext('2d')!;
+  textures.forEach((t, i) => {
+    c.drawImage(t.image as HTMLCanvasElement, (i % cols) * cellW, Math.floor(i / cols) * cellH);
+    t.dispose();
+  });
+  const at = new THREE.CanvasTexture(cv);
+  at.colorSpace = THREE.SRGBColorSpace;
+  at.anisotropy = 4;
+  return at;
+}
+
+/** Bot roof numbers and name tags in one atlas: row 0 = numbers, row 1 = tags (5 cells each). */
+function botCardsAtlas(): THREE.CanvasTexture {
+  const cols = RACE_BOTS.length;
+  const cw = 320;
+  const ch = 80;
+  const cv = document.createElement('canvas');
+  cv.width = cols * cw;
+  cv.height = 2 * ch;
+  const c = cv.getContext('2d')!;
+  RACE_BOTS.forEach((s, i) => {
+    const nt = raceNumberTex(s.num, s.css);
+    c.drawImage(nt.image as HTMLCanvasElement, i * cw + 96, 0); // 128x80 centred in the cell
+    nt.dispose();
+    const tt = raceTagTex(s.name, s.num, s.css);
+    c.drawImage(tt.image as HTMLCanvasElement, i * cw, ch + 4); // 320x72 centred in the cell
+    tt.dispose();
+  });
+  const at = new THREE.CanvasTexture(cv);
+  at.colorSpace = THREE.SRGBColorSpace;
+  at.anisotropy = 4;
+  return at;
+}
+
+/**
+ * ONE instanced alpha-card draw for all bot roof numbers and name tags. Each instance
+ * has aCell (atlas cell), aSize (quad size in metres) and aBill:
+ *   0 = flat quad on the roof: local XY maps to XZ, the instance matrix carries car
+ *       heading + position + roof offset (same as the old roof plane);
+ *   1 = camera-facing quad centred on the instance position (name tag).
+ */
+function botCardsMat(atlas: THREE.Texture, cols: number, rows: number): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: { map: { value: atlas }, uInv: { value: new THREE.Vector2(1 / cols, 1 / rows) } },
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    vertexShader: /* glsl */ `
+      attribute vec2 aCell;
+      attribute vec2 aSize;
+      attribute float aBill;
+      uniform vec2 uInv;
+      varying vec2 vUv;
+      void main() {
+        vUv = uv * uInv + aCell;
+        vec4 mv;
+        if (aBill < 0.5) {
+          mv = modelViewMatrix * instanceMatrix * vec4(position.x * aSize.x, 0.0, -position.y * aSize.y, 1.0);
+        } else {
+          mv = modelViewMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+          mv.xy += position.xy * aSize;
+        }
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D map;
+      varying vec2 vUv;
+      void main() {
+        vec4 c = texture2D(map, vUv);
+        if (c.a < 0.02) discard;
+        gl_FragColor = c;
+      }
+    `,
+  });
+}
+
+/**
+ * Merge indexed geometry parts into one indexed buffer. aPart tags every vertex with
+ * its part number, so one instanced draw can hold several shapes: an instance draws
+ * only the part that equals its aKind (other parts are clipped in the vertex shader).
+ */
+function mergeParts(parts: { geo: THREE.BufferGeometry; part: number }[]): THREE.BufferGeometry {
+  let nv = 0;
+  let ni = 0;
+  for (const p of parts) {
+    const n = p.geo.getAttribute('position').count;
+    nv += n;
+    ni += p.geo.index ? p.geo.index.count : n;
+  }
+  const pos = new Float32Array(nv * 3);
+  const sel = new Float32Array(nv);
+  const idx = new Uint16Array(ni);
+  let vo = 0;
+  let io = 0;
+  for (const p of parts) {
+    const g = p.geo;
+    const pa = g.getAttribute('position') as THREE.BufferAttribute;
+    pos.set(pa.array as Float32Array, vo * 3);
+    for (let i = 0; i < pa.count; i++) sel[vo + i] = p.part;
+    const gi = g.index;
+    if (gi) {
+      for (let i = 0; i < gi.count; i++) idx[io + i] = gi.getX(i) + vo;
+      io += gi.count;
+    } else {
+      for (let i = 0; i < pa.count; i++) idx[io + i] = vo + i;
+      io += pa.count;
+    }
+    vo += pa.count;
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  out.setAttribute('aPart', new THREE.BufferAttribute(sel, 1));
+  out.setIndex(new THREE.BufferAttribute(idx, 1));
+  out.computeBoundingSphere();
+  return out;
+}
+
+/** Flat-colour instanced kit material: per-instance aKind (geometry part) and aColor. */
+function raceSolidMat(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    vertexShader: /* glsl */ `
+      attribute float aPart;
+      attribute float aKind;
+      attribute vec3 aColor;
+      varying vec3 vCol;
+      void main() {
+        vCol = aColor;
+        if (abs(aPart - aKind) > 0.5) {
+          gl_Position = vec4(3.0, 3.0, 3.0, 1.0);
+          return;
+        }
+        gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      varying vec3 vCol;
+      void main() {
+        gl_FragColor = vec4(vCol, 1.0);
+      }
+    `,
+  });
+}
+
+/** One bot body: paint (tinted to the bot colour) and detail merged into a single geometry. */
+function botBodyGeo(parts: { paint: THREE.BufferGeometry; detail: THREE.BufferGeometry }, hex: number): THREE.BufferGeometry {
+  const tint = new THREE.Color(hex);
+  const pa = parts.paint;
+  const de = parts.detail;
+  const pp = pa.getAttribute('position') as THREE.BufferAttribute;
+  const pn = pa.getAttribute('normal') as THREE.BufferAttribute;
+  const pc = pa.getAttribute('color') as THREE.BufferAttribute;
+  const dp = de.getAttribute('position') as THREE.BufferAttribute;
+  const dn = de.getAttribute('normal') as THREE.BufferAttribute;
+  const dc = de.getAttribute('color') as THREE.BufferAttribute;
+  const n = pp.count + dp.count;
+  const pos = new Float32Array(n * 3);
+  const nor = new Float32Array(n * 3);
+  const col = new Float32Array(n * 3);
+  pos.set(pp.array as Float32Array, 0);
+  nor.set(pn.array as Float32Array, 0);
+  for (let i = 0; i < pp.count; i++) {
+    col[i * 3] = pc.getX(i) * tint.r;
+    col[i * 3 + 1] = pc.getY(i) * tint.g;
+    col[i * 3 + 2] = pc.getZ(i) * tint.b;
+  }
+  pos.set(dp.array as Float32Array, pp.count * 3);
+  nor.set(dn.array as Float32Array, pp.count * 3);
+  col.set(dc.array as Float32Array, pp.count * 3);
+  const pi = pa.index!;
+  const di = de.index!;
+  const idx = new Uint32Array(pi.count + di.count);
+  idx.set(pi.array as Uint32Array, 0);
+  for (let i = 0; i < di.count; i++) idx[pi.count + i] = di.getX(i) + pp.count;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  g.setIndex(new THREE.BufferAttribute(idx, 1));
+  g.computeBoundingSphere();
+  return g;
+}
+
 function mergeBoxes(list: { w: number; h: number; d: number; x: number; y: number; z: number }[]): THREE.BufferGeometry {
   const pos: number[] = [];
   const nor: number[] = [];
@@ -221,8 +417,10 @@ function mergeBoxes(list: { w: number; h: number; d: number; x: number; y: numbe
 
 interface BotVisual {
   grp: THREE.Group;
-  paintMat: THREE.MeshStandardMaterial;
   spec: BotSpec;
+  numY: number; // roof number height (local, above the car origin)
+  numZ: number; // roof number z offset (local)
+  tagY: number; // name tag height (local)
 }
 
 interface HumanVisual {
@@ -234,19 +432,19 @@ interface HumanVisual {
 
 interface RaceKit {
   root: THREE.Group;
-  chev: THREE.InstancedMesh;
-  chevMat: THREE.MeshBasicMaterial;
-  chevAlt: THREE.InstancedMesh;
-  chevAltMat: THREE.MeshBasicMaterial;
-  gates: THREE.InstancedMesh;
-  gateMat: THREE.MeshBasicMaterial;
+  chev: THREE.InstancedMesh; // racing line + shortcut chevrons in one instanced atlas draw
+  chevMat: THREE.ShaderMaterial;
+  chevTint: { value: THREE.Color };
+  chevAltTint: { value: THREE.Color };
   startGrp: THREE.Group;
   finishGrp: THREE.Group;
-  tunnel: THREE.InstancedMesh;
-  tunnelNeon: THREE.InstancedMesh;
+  // Checkpoint gates, tunnel arches, tunnel neon, ring gates and reactor cores: ONE
+  // instanced draw (each instance picks its geometry part and colour).
+  solid: THREE.InstancedMesh;
+  solidBase: Float32Array; // instance matrices before distance culling
+  ringsPos: { i: number; x: number; z: number }[];
+  coresPos: { i: number; x: number; z: number }[];
   ramps: THREE.InstancedMesh;
-  rings: THREE.Mesh[];
-  cores: THREE.Mesh[];
   board: THREE.Mesh;
   boardCtx: CanvasRenderingContext2D;
   boardTex: THREE.CanvasTexture;
@@ -255,4 +453,17 @@ interface RaceKit {
   humans: HumanVisual[];
   detailMat: THREE.MeshStandardMaterial;
   dummy: THREE.Object3D;
+  // All bot roof numbers and name tags are ONE instanced draw (shared atlas).
+  cards: THREE.InstancedMesh;
+  gatePostVerts: number; // vertex count of the checker gate posts (tinted on snow)
+  // Track anchors for distance culling of the race kit, filled by dressCourse.
+  anchors: {
+    start: { x: number; z: number };
+    finish: { x: number; z: number } | null;
+    tunnel: { x: number; z: number }[];
+    ramps: { x: number; z: number }[];
+    tunFrom: number; // solid instance range of tunnel arches + tunnel neon
+    tunTo: number;
+  };
+  snow: boolean;
 }
