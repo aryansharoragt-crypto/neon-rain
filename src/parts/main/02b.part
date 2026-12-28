@@ -1,4 +1,59 @@
   /* ---------------- Physics ---------------- */
+  // ---- static collision grid ----
+  // Every static collision box (buildings, guardrails, district props, clutter) and every pole
+  // goes into flat typed arrays bucketed by 24 m cell. A physics step tests only the boxes in
+  // the car's cell instead of scanning every box in the city, and it allocates nothing.
+  const COL_CELL = 24;
+  const colCellKey = (cx: number, cz: number) => (cx + 4096) * 16384 + (cz + 4096);
+  const colTmp: number[] = [];
+  const colBuckets = new Map<number, number[]>();
+  const colAdd = (x: number, z: number, yaw: number, hx: number, hz: number, rad: number) => {
+    const idx = colTmp.length / 7;
+    colTmp.push(x, z, Math.cos(yaw), Math.sin(yaw), hx, hz, rad);
+    const x0 = Math.floor((x - rad) / COL_CELL);
+    const x1 = Math.floor((x + rad) / COL_CELL);
+    const z0 = Math.floor((z - rad) / COL_CELL);
+    const z1 = Math.floor((z + rad) / COL_CELL);
+    for (let cx = x0; cx <= x1; cx++) {
+      for (let cz = z0; cz <= z1; cz++) {
+        const k = colCellKey(cx, cz);
+        let b = colBuckets.get(k);
+        if (!b) {
+          b = [];
+          colBuckets.set(k, b);
+        }
+        b.push(idx);
+      }
+    }
+  };
+  for (const b of BUILDING_BOXES) colAdd(b.x, b.z, b.yaw, b.hx, b.hz, b.rad);
+  for (const b of RAIL_BOXES) colAdd(b.x, b.z, b.yaw, b.hx, b.hz, b.rad);
+  for (const b of DISTRICT_BOXES) colAdd(b.x, b.z, b.yaw, b.hx, b.hz, b.rad);
+  for (const b of CLUTTER_BOXES) colAdd(b.x, b.z, b.yaw, b.hx, b.hz, b.rad);
+  const COL_BOXES = new Float32Array(colTmp);
+  const poleTmp: number[] = [];
+  const poleBuckets = new Map<number, number[]>();
+  for (let i = 0; i < POLES.length; i++) {
+    const p = POLES[i]!;
+    poleTmp.push(p.x, p.z, p.r);
+    const reach = p.r + 1.3;
+    const x0 = Math.floor((p.x - reach) / COL_CELL);
+    const x1 = Math.floor((p.x + reach) / COL_CELL);
+    const z0 = Math.floor((p.z - reach) / COL_CELL);
+    const z1 = Math.floor((p.z + reach) / COL_CELL);
+    for (let cx = x0; cx <= x1; cx++) {
+      for (let cz = z0; cz <= z1; cz++) {
+        const k = colCellKey(cx, cz);
+        let b = poleBuckets.get(k);
+        if (!b) {
+          b = [];
+          poleBuckets.set(k, b);
+        }
+        b.push(i);
+      }
+    }
+  }
+  const COL_POLES = new Float32Array(poleTmp);
   function simulate(dt: number) {
     if (mode === 'title') {
       C.speedF = 0;
@@ -121,102 +176,100 @@
     C.x += vx * dt;
     C.z += vz * dt;
 
-    // ---- solid obstacles: buildings, guardrails and poles, from the same lists that draw them ----
+    // ---- solid obstacles: buildings, guardrails and poles, from the grid above ----
     let wallImpact = 0;
     const R = 1.12;
-    const hitBox = (b: { x: number; z: number; yaw: number; hx: number; hz: number }) => {
-      const c = Math.cos(b.yaw);
-      const s = Math.sin(b.yaw);
-      const dx = C.x - b.x;
-      const dz = C.z - b.z;
-      const lx = dx * c - dz * s;
-      const lz = dx * s + dz * c;
-      const qx = clamp(lx, -b.hx, b.hx);
-      const qz = clamp(lz, -b.hz, b.hz);
-      const ddx = lx - qx;
-      const ddz = lz - qz;
-      const d2 = ddx * ddx + ddz * ddz;
-      if (d2 >= R * R) return;
-      let nlx: number;
-      let nlz: number;
-      let pen: number;
-      if (d2 > 1e-8) {
-        const d = Math.sqrt(d2);
-        nlx = ddx / d;
-        nlz = ddz / d;
-        pen = R - d;
-      } else {
-        // Centre is inside the box: leave through the nearest face.
-        const px = b.hx - Math.abs(lx);
-        const pz = b.hz - Math.abs(lz);
-        if (px < pz) {
-          nlx = lx >= 0 ? 1 : -1;
-          nlz = 0;
-          pen = px + R;
-        } else {
-          nlx = 0;
-          nlz = lz >= 0 ? 1 : -1;
-          pen = pz + R;
-        }
-      }
-      const nx = nlx * c + nlz * s;
-      const nz = -nlx * s + nlz * c;
-      C.x += nx * pen;
-      C.z += nz * pen;
-      const vn = vx * nx + vz * nz;
-      if (vn < 0) {
-        wallImpact = Math.max(wallImpact, -vn);
-        vx -= nx * vn * 1.2;
-        vz -= nz * vn * 1.2;
-        vx *= 0.86;
-        vz *= 0.86;
-        C.scrape = Math.max(C.scrape, 0.6);
-      }
-    };
     // On the raised loop the deck walls are the only obstacle: everything below is beneath the car.
     const onDeck = C.y > 0.5;
-    // Every building is its own box (no invisible walls in the gaps between them).
-    if (!onDeck) for (const b of BUILDING_BOXES) {
-      if (Math.abs(C.x - b.x) > b.rad + R || Math.abs(C.z - b.z) > b.rad + R) continue;
-      hitBox(b);
-    }
-    // Guardrails: outer ring perimeter and the expressway end.
-    if (!onDeck) for (const b of RAIL_BOXES) {
-      if (Math.abs(C.x - b.x) > b.rad + R || Math.abs(C.z - b.z) > b.rad + R) continue;
-      hitBox(b);
-    }
-    // New-district buildings and solid street props (districts.ts), same collision as the old core.
-    if (!onDeck) for (const b of DISTRICT_BOXES) {
-      if (Math.abs(C.x - b.x) > b.rad + R || Math.abs(C.z - b.z) > b.rad + R) continue;
-      hitBox(b);
-    }
-    // Street clutter: barrels, cones, signs, barricades, crates, vending boxes and wrecks.
-    if (!onDeck) for (const b of CLUTTER_BOXES) {
-      if (Math.abs(C.x - b.x) > b.rad + R || Math.abs(C.z - b.z) > b.rad + R) continue;
-      hitBox(b);
-    }
-    // Poles: lamp posts, signal poles, overpass pillars and loop pillars. The car slides around them.
-    if (!onDeck) for (const p of POLES) {
-      const dx = C.x - p.x;
-      const dz = C.z - p.z;
-      const rr = R + p.r;
-      if (Math.abs(dx) > rr || Math.abs(dz) > rr) continue;
-      const d2 = dx * dx + dz * dz;
-      if (d2 >= rr * rr) continue;
-      const d = Math.sqrt(d2);
-      const nx = d > 1e-4 ? dx / d : 1;
-      const nz = d > 1e-4 ? dz / d : 0;
-      const pen = rr - d;
-      C.x += nx * pen;
-      C.z += nz * pen;
-      const vn = vx * nx + vz * nz;
-      if (vn < 0) {
-        wallImpact = Math.max(wallImpact, -vn * 0.8);
-        vx -= nx * vn * 1.15;
-        vz -= nz * vn * 1.15;
-        vx *= 0.8;
-        vz *= 0.8;
-        C.scrape = Math.max(C.scrape, 0.5);
+    if (!onDeck) {
+      const cellK = colCellKey(Math.floor(C.x / COL_CELL), Math.floor(C.z / COL_CELL));
+      // Every building is its own box (no invisible walls in the gaps between them).
+      const bucket = colBuckets.get(cellK);
+      if (bucket) {
+        for (let n = 0; n < bucket.length; n++) {
+          const o = bucket[n]! * 7;
+          const bx = COL_BOXES[o]!;
+          const bz = COL_BOXES[o + 1]!;
+          const brad = COL_BOXES[o + 6]!;
+          if (Math.abs(C.x - bx) > brad + R || Math.abs(C.z - bz) > brad + R) continue;
+          const c = COL_BOXES[o + 2]!;
+          const s = COL_BOXES[o + 3]!;
+          const hx = COL_BOXES[o + 4]!;
+          const hz = COL_BOXES[o + 5]!;
+          const dx = C.x - bx;
+          const dz = C.z - bz;
+          const lx = dx * c - dz * s;
+          const lz = dx * s + dz * c;
+          const qx = clamp(lx, -hx, hx);
+          const qz = clamp(lz, -hz, hz);
+          const ddx = lx - qx;
+          const ddz = lz - qz;
+          const d2 = ddx * ddx + ddz * ddz;
+          if (d2 >= R * R) continue;
+          let nlx: number;
+          let nlz: number;
+          let pen: number;
+          if (d2 > 1e-8) {
+            const d = Math.sqrt(d2);
+            nlx = ddx / d;
+            nlz = ddz / d;
+            pen = R - d;
+          } else {
+            // Centre is inside the box: leave through the nearest face.
+            const px = hx - Math.abs(lx);
+            const pz = hz - Math.abs(lz);
+            if (px < pz) {
+              nlx = lx >= 0 ? 1 : -1;
+              nlz = 0;
+              pen = px + R;
+            } else {
+              nlx = 0;
+              nlz = lz >= 0 ? 1 : -1;
+              pen = pz + R;
+            }
+          }
+          const nx = nlx * c + nlz * s;
+          const nz = -nlx * s + nlz * c;
+          C.x += nx * pen;
+          C.z += nz * pen;
+          const vn = vx * nx + vz * nz;
+          if (vn < 0) {
+            wallImpact = Math.max(wallImpact, -vn);
+            vx -= nx * vn * 1.2;
+            vz -= nz * vn * 1.2;
+            vx *= 0.86;
+            vz *= 0.86;
+            C.scrape = Math.max(C.scrape, 0.6);
+          }
+        }
+      }
+      // Poles: lamp posts, signal poles, overpass pillars and loop pillars. The car slides around them.
+      const pb = poleBuckets.get(cellK);
+      if (pb) {
+        for (let n = 0; n < pb.length; n++) {
+          const o = pb[n]! * 3;
+          const dx = C.x - COL_POLES[o]!;
+          const dz = C.z - COL_POLES[o + 1]!;
+          const rr = R + COL_POLES[o + 2]!;
+          if (Math.abs(dx) > rr || Math.abs(dz) > rr) continue;
+          const d2 = dx * dx + dz * dz;
+          if (d2 >= rr * rr) continue;
+          const d = Math.sqrt(d2);
+          const nx = d > 1e-4 ? dx / d : 1;
+          const nz = d > 1e-4 ? dz / d : 0;
+          const pen = rr - d;
+          C.x += nx * pen;
+          C.z += nz * pen;
+          const vn = vx * nx + vz * nz;
+          if (vn < 0) {
+            wallImpact = Math.max(wallImpact, -vn * 0.8);
+            vx -= nx * vn * 1.15;
+            vz -= nz * vn * 1.15;
+            vx *= 0.8;
+            vz *= 0.8;
+            C.scrape = Math.max(C.scrape, 0.5);
+          }
+        }
       }
     }
     // Alpine Pass: the snow banks keep the car inside the road corridor.
