@@ -14,6 +14,7 @@
   /* ---------------- Local state ---------------- */
   const C: CarState = {
     x: SPAWN.x,
+    y: 0,
     z: SPAWN.z,
     heading: 0,
     vx: 0,
