@@ -1,8 +1,8 @@
-/* ---------------- Alpine Pass: daylight rally film look ---------------- */
+/* ---------------- Alpine Pass: daylight rally look ---------------- */
 
-/* The daylight look (sky, sun, snow, haze and the clean film grade) lives in
-   the alpine module and in the post shader's day branch (uDay). Only active
-   while the camera is inside the alpine district (body class set by alpineFrame).
+/* The daylight look (sky, sun, snow, peaks, clean grade) lives in the alpine
+   module and in the post shader's day branch (uDay). Only active while the
+   camera is inside the alpine district (body class set by alpineFrame).
    The old night overlay and blue filter are gone; the div stays for the body
    class toggle and costs nothing. */
 
@@ -12,4 +12,115 @@ body.alpine-grade #game {
 
 #alpineGrade {
   display: none;
+}
+
+/* Tidy rally HUD in the Alpine daylight stage: no speed streaks, no glow,
+   a clean high-contrast timer plate top-left and a white-line minimap. */
+body.alpine-grade #speedLines {
+  display: none !important;
+}
+
+body.alpine-grade.race-rush::after {
+  display: none;
+}
+
+body.alpine-grade .minimap {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  border-radius: 0;
+}
+
+body.alpine-grade.racing .hud-top .run-info,
+body.alpine-grade.racing .hud-top .brand-mini,
+body.alpine-grade.racing #fxBtn,
+body.alpine-grade.racing #viewBtn {
+  display: none;
+}
+
+@media (max-width: 720px) {
+  body.alpine-grade.racing .race-hud {
+    top: calc(10px + var(--safe-t));
+    left: calc(12px + env(safe-area-inset-left, 0px));
+    padding: 6px 10px;
+    gap: 8px;
+  }
+  body.alpine-grade.racing .race-cell:nth-child(1),
+  body.alpine-grade.racing .race-cell:nth-child(4) {
+    display: none;
+  }
+  body.alpine-grade.racing .race-cell:nth-child(3) b {
+    font-size: 1.7rem;
+  }
+}
+
+body.alpine-grade.racing .race-hud {
+  top: calc(14px + var(--safe-t));
+  left: calc(20px + env(safe-area-inset-left, 0px));
+  transform: none;
+  gap: 10px;
+  padding: 8px 14px 8px 13px;
+  border: none;
+  border-left: 4px solid #ff9b2e;
+  border-radius: 6px;
+  background: rgba(10, 18, 30, 0.84);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: 0 4px 14px rgba(8, 20, 40, 0.28);
+}
+
+body.alpine-grade.racing .race-cell {
+  background: transparent;
+  padding: 2px 6px;
+  min-width: 0;
+  gap: 2px;
+}
+
+body.alpine-grade.racing .race-cell span {
+  color: rgba(226, 236, 248, 0.8);
+  font-size: 0.56rem;
+  letter-spacing: 0.14em;
+}
+
+body.alpine-grade.racing .race-cell b {
+  font-size: 0.92rem;
+  font-weight: 800;
+}
+
+body.alpine-grade.racing #racePos {
+  color: #ffffff;
+}
+
+body.alpine-grade.racing .race-cell:nth-child(3) {
+  order: -2;
+}
+
+body.alpine-grade.racing .race-cell:nth-child(3) b {
+  font-size: 2.05rem;
+  line-height: 1;
+  letter-spacing: 0;
+}
+
+body.alpine-grade.racing .race-cell:nth-child(2) {
+  order: -1;
+}
+
+body.alpine-grade.racing .race-arrow {
+  border-color: rgba(255, 255, 255, 0.35);
+  background: rgba(255, 255, 255, 0.08);
+  width: 36px;
+  height: 36px;
+}
+
+body.alpine-grade.racing .race-arrow i {
+  border-bottom-color: #ffb02e;
+  filter: none;
+}
+
+body.alpine-grade #raceCount {
+  text-shadow: 0 6px 20px rgba(10, 24, 44, 0.55);
+}
+
+body.alpine-grade #raceCount.go {
+  text-shadow: 0 6px 20px rgba(10, 44, 24, 0.55);
 }
