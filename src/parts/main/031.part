@@ -41,10 +41,12 @@
     camera.lookAt(camLook);
 
     const baseFov = isTouchUi && window.innerHeight > window.innerWidth ? 56 : 49;
-    camera.fov = damp(camera.fov, baseFov + s01 * 8 + (C.boosting ? 3 : 0) + raceRush * 6, 4, dt) + shiftKick * 5;
+    const nextFov = damp(camera.fov, baseFov + s01 * 8 + (C.boosting ? 3 : 0) + raceRush * 6, 4, dt) + shiftKick * 5;
+    // A non-finite fov, shake or kick would poison the camera every frame until a refresh.
+    camera.fov = Number.isFinite(nextFov) ? Math.min(120, Math.max(5, nextFov)) : baseFov;
     camera.updateProjectionMatrix();
-    shake = Math.max(0, shake - dt * 2.4);
-    shiftKick = Math.max(0, shiftKick - dt * 3.2);
+    shake = Number.isFinite(shake) ? Math.max(0, shake - dt * 2.4) : 0;
+    shiftKick = Number.isFinite(shiftKick) ? Math.max(0, shiftKick - dt * 3.2) : 0;
   }
 
   /* ---------------- Volumetric lights ---------------- */
