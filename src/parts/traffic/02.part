@@ -203,8 +203,8 @@ export function createTraffic(
     for (const m of [pm, dm]) {
       m.count = shapeCount[k]!;
       m.frustumCulled = false;
-      // Only the painted body mirrors on the wet road; the small detail parts skip the mirror pass.
-      if (m === pm) m.layers.enable(REFLECT_LAYER);
+      // Traffic bodies stay out of the mirror pass: their light points carry the wet-road smear,
+      // and drops 5 reflected draws per frame.
       m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       scene.add(m);
     }

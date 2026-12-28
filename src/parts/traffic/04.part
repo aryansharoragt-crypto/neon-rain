@@ -170,6 +170,10 @@
       tmpColor.setRGB(tw, 0.09 * tw, 0.05 * tw);
       poolMesh.setColorAt(ka + 1, tmpColor);
     }
+    // Small detail (wheels, trim, lamps) draws only for shapes with a car near the player.
+    for (const m of detailMeshes) m.visible = false;
+    for (const c of cars) if (Math.abs(c.x - player.x) < 60 && Math.abs(c.z - player.z) < 60 && Math.hypot(c.x - player.x, c.z - player.z) < 60) detailMeshes[c.shape]!.visible = true;
+    for (const q of parked) if (Math.abs(q.x - player.x) < 60 && Math.abs(q.z - player.z) < 60 && Math.hypot(q.x - player.x, q.z - player.z) < 60) detailMeshes[q.shape]!.visible = true;
     for (const m of shapeMeshes) m.instanceMatrix.needsUpdate = true;
     for (const m of detailMeshes) m.instanceMatrix.needsUpdate = true;
     hp.needsUpdate = true;
