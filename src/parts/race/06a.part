@@ -1,0 +1,190 @@
+  /* ---------------- Online host: guest cars and snapshots ---------------- */
+
+  let snapSeq = 0;
+  const clampNum = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+  const REMOTE_MAXF = 48; // top speed of a guest car, m/s (same car as the player)
+
+  interface RemoteCar {
+    i: number;
+    id: string;
+    name: string;
+    x: number;
+    z: number;
+    heading: number;
+    speed: number; // forward speed
+    vx: number;
+    vz: number;
+    steer: number;
+    s: number;
+    lap: number;
+    finished: boolean;
+    finishTime: number;
+    lapStart: number;
+    bestLap: number;
+    slowT: number;
+    left: boolean;
+    topKmh: number;
+    inp: RemoteInput;
+  }
+
+  function humanTotal(h: { s: number; lap: number }, c: RaceCourse): number {
+    if (!c.loop) return h.s;
+    return h.lap === 0 ? h.s - c.len : (h.lap - 1) * c.len + h.s;
+  }
+
+  function newRemoteCar(j: number, c: RaceCourse, _tune: RaceTune): RemoteCar {
+    const slot = bots.length + j;
+    const g = grid[slot]!;
+    return {
+      i: j,
+      id: humanIds[j] ?? '',
+      name: humanNames[j] ?? 'RACER',
+      x: g.x,
+      z: g.z,
+      heading: g.heading,
+      speed: 0,
+      vx: 0,
+      vz: 0,
+      steer: 0,
+      s: gridS(c, slot),
+      lap: 0,
+      finished: false,
+      finishTime: 0,
+      lapStart: 0,
+      bestLap: 0,
+      slowT: 0,
+      left: false,
+      topKmh: 0,
+      inp: { st: 0, th: 0, br: 0, dr: false },
+    };
+  }
+
+  /** One step of a guest car: the player's arcade model, fed by the guest's input. */
+  function stepRemote(h: RemoteCar, c: RaceCourse, dt: number, raceTime: number): void {
+    const L = c.len;
+    const N = c.pts.length;
+    let st = h.inp.st;
+    let th = h.inp.th;
+    let br = h.inp.br;
+    let dr = h.inp.dr;
+    if (h.left || h.finished) {
+      // No driver (left) or already finished: drive along the line on autopilot.
+      const sMod = c.loop ? ((h.s % L) + L) % L : Math.max(0, Math.min(L, h.s));
+      const cur = Math.floor(sMod / c.step);
+      const la = 3 + Math.round(h.speed * 0.15);
+      const ti = c.loop ? (cur + la) % N : Math.min(N - 1, cur + la);
+      const tp = c.pts[ti]!;
+      const diff = raceWrap(Math.atan2(-(tp.x - h.x), -(tp.z - h.z)) - h.heading);
+      st = clampNum(diff * 2.4, -1, 1);
+      const cap = h.finished ? 13 : 24;
+      th = h.speed < cap ? 1 : 0;
+      br = Math.abs(diff) > 0.5 && h.speed > 16 ? 1 : 0;
+      dr = false;
+    }
+    let fwdX = -Math.sin(h.heading);
+    let fwdZ = -Math.cos(h.heading);
+    let rightX = -fwdZ;
+    let rightZ = fwdX;
+    let speedF = h.vx * fwdX + h.vz * fwdZ;
+    let speedR = h.vx * rightX + h.vz * rightZ;
+    if (h.slowT > 0) {
+      h.slowT = Math.max(0, h.slowT - dt);
+      th = 0;
+      br = 0;
+    }
+    let accel = 0;
+    if (th > 0.05) accel += th * 22 * Math.pow(Math.max(0.04, 1 - speedF / REMOTE_MAXF), 0.7);
+    if (br > 0.05 && speedF > 0.6) accel -= br * 31;
+    accel -= speedF * 0.035 + speedF * Math.abs(speedF) * 0.0009;
+    if (th <= 0.05 && br <= 0.05) accel -= Math.sign(speedF) * 0.55;
+    if (dr) accel -= Math.sign(speedF) * 7.5;
+    if (h.slowT > 0) accel -= Math.sign(speedF) * 9;
+    speedF += accel * dt;
+    if (speedF > REMOTE_MAXF) speedF = Math.max(REMOTE_MAXF, speedF - 13 * dt);
+    if (speedF < -12) speedF = -12;
+    if (th <= 0.05 && br <= 0.05 && Math.abs(speedF) < 0.12) speedF = 0;
+    const grip = dr ? 1.65 : 6.4;
+    speedR *= Math.exp(-grip * dt);
+    if (th <= 0.05 && br <= 0.05) speedR *= Math.exp(-2.5 * dt);
+    h.steer += (clampNum(st, -1, 1) - h.steer) * (1 - Math.exp(-(Math.abs(st) < 0.05 ? 9 : 6.2) * dt));
+    const lowSpeed = clampNum(Math.abs(speedF) / 4.5, 0, 1);
+    const steerLock = 1 - 0.55 * clampNum(Math.abs(speedF) / 58, 0, 1);
+    let yaw = h.steer * 1.6 * lowSpeed * steerLock * Math.sign(speedF || 1);
+    if (dr) yaw *= 1.45;
+    if (Math.abs(speedF) < 0.25) yaw = 0;
+    h.heading += yaw * dt;
+    fwdX = -Math.sin(h.heading);
+    fwdZ = -Math.cos(h.heading);
+    rightX = -fwdZ;
+    rightZ = fwdX;
+    h.vx = fwdX * speedF + rightX * speedR;
+    h.vz = fwdZ * speedF + rightZ * speedR;
+    h.x += h.vx * dt;
+    h.z += h.vz * dt;
+    // Keep the guest car on the roadway: the edge of the corridor around the racing line acts as a wall.
+    const ai = alongInfo({ x: h.x, z: h.z }, c);
+    if (Math.abs(ai.lat) > 9.0) {
+      const d = c.dirs[ai.idx]!;
+      const sgn = Math.sign(ai.lat);
+      const nx = -d.z * sgn;
+      const nz = d.x * sgn;
+      const over = Math.abs(ai.lat) - 9.0;
+      h.x -= nx * over;
+      h.z -= nz * over;
+      const vn = h.vx * nx + h.vz * nz;
+      if (vn > 0) {
+        h.vx -= nx * vn * 1.15;
+        h.vz -= nz * vn * 1.15;
+      }
+      speedF = h.vx * fwdX + h.vz * fwdZ;
+    }
+    h.speed = speedF;
+    if (speedF > 0) h.topKmh = Math.max(h.topKmh, speedF * 3.6);
+
+    // Progress along the course: same lap and finish rules as the local racer.
+    let s = playerAlong(h, c);
+    if (c.loop) s = ((s % L) + L) % L;
+    const prevS = h.s;
+    h.s = s;
+    if (h.finished) return;
+    if (c.loop) {
+      if (prevS > L * 0.7 && s < L * 0.3) {
+        if (h.lap === 0) {
+          h.lap = 1;
+          h.lapStart = raceTime;
+        } else {
+          const lt = raceTime - h.lapStart;
+          if (!h.bestLap || lt < h.bestLap) h.bestLap = lt;
+          h.lap += 1;
+          h.lapStart = raceTime;
+          if (h.lap > c.laps) {
+            h.finished = true;
+            h.finishTime = raceTime;
+            if (!firstFinishAt) firstFinishAt = raceTime;
+          }
+        }
+      } else if (prevS < L * 0.3 && s > L * 0.7) {
+        if (h.lap > 0) h.lap -= 1;
+        h.lapStart = raceTime;
+      }
+    } else if (s >= c.finishS) {
+      h.finished = true;
+      h.finishTime = raceTime;
+      if (!firstFinishAt) firstFinishAt = raceTime;
+    }
+  }
+
+  /** Guest cars against the bots and against each other. */
+  function remoteContacts(): void {
+    for (const h of remotes) {
+      for (const b of bots) {
+        const ss = SHAPE_SPEC[RACE_BOTS[b.i]!.shape];
+        const hit = botCircleHit(b, ss.wid / 2 + 0.02, ss.len / 2 + 0.02, h.x, h.z, 1.05, h.vx, h.vz);
+        if (!hit) continue;
+        h.x += hit.nx * hit.pen;
+        h.z += hit.nz * hit.pen;
+        const vn = h.vx * hit.nx + h.vz * hit.nz;
+        if (vn < 0) {
+          h.vx -= hit.nx * vn * 1.25;
+          h.vz -= hit.nz * vn * 1.25;
+        }
