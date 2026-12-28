@@ -138,8 +138,9 @@
       const nz = c.z + fz * c.speed * dt;
       const test = { x: nx, z: nz };
       const hit = resolveBlocks(test, COP_R);
-      test.x = Math.max(-199, Math.min(199, test.x));
-      test.z = Math.max(-419, Math.min(51, test.z));
+      // Keep units inside the outer ring (the south side stops at the expressway approach).
+      test.x = Math.max(WORLD.minX + 2, Math.min(WORLD.maxX - 2, test.x));
+      test.z = Math.max(-419, Math.min(WORLD.maxZ - 2, test.z));
       if (hit) {
         c.stuck += dt;
         c.speed *= Math.max(0, 1 - 2.8 * dt);
