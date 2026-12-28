@@ -4,7 +4,7 @@
 /* and guests mirror its snapshots.                                    */
 /* ------------------------------------------------------------------ */
 
-export function createRace(scene: THREE.Scene, onEvent?: (ev: 'count' | 'go' | 'lap') => void): RaceSystem {
+export function createRace(scene: THREE.Scene, onEvent?: (ev: RaceEvent, msg?: string) => void): RaceSystem {
   const kit = buildRaceKit(scene);
   let course: RaceCourse | null = null;
   let setup: RaceSetup = { track: 'circuit', bots: 4, difficulty: 'normal' };
@@ -27,6 +27,12 @@ export function createRace(scene: THREE.Scene, onEvent?: (ev: 'count' | 'go' | '
   let place = 1;
   let order: RaceOrderEntry[] = [];
   let finishInfo: RaceFinishInfo | null = null;
+  // Sectors, jump and reset state for the local racer.
+  let sectorNext = 0;
+  let sectorPrev = 0;
+  let playerAirTop = 0;
+  let playerAirLen = 0;
+  let resetHold = 0;
 
   // Online room state
   let online = false;
@@ -38,6 +44,13 @@ export function createRace(scene: THREE.Scene, onEvent?: (ev: 'count' | 'go' | '
   let playerFinishAt = 0; // the local racer's own finish time (the race may go on for others)
   let mirrorState: MirrorState | null = null;
   let pendingResult: RaceFinishInfo | null = null;
+
+  const raceClock = (t: number): string => {
+    const s = Math.max(0, t);
+    const m = Math.floor(s / 60);
+    const r = s - m * 60;
+    return `${m}:${r < 10 ? '0' : ''}${r.toFixed(1)}`;
+  };
 
   function playerTotal(): number {
     const c = course!;
@@ -155,32 +168,67 @@ export function createRace(scene: THREE.Scene, onEvent?: (ev: 'count' | 'go' | '
   function updatePlayer(p: RacePlayerState, dt: number): void {
     const c = course!;
     const L = c.len;
-    let s = playerAlong(p, c);
+    let s = courseAt(p, c, playerPrevS, true).s;
     if (c.loop) s = ((s % L) + L) % L;
+    const prev = playerPrevS;
     playerS = s;
     void dt;
     if (p.speed > 0) playerTop = Math.max(playerTop, p.speed * 3.6);
-    if (playerFinished) return;
+    // Ramp jump: crossing the top of a ramp starts a short air arc (longer with more speed).
+    for (const z of c.zones) {
+      if (z.k !== 'ramp') continue;
+      const top = z.s + z.len;
+      const hit = (top > prev && top <= s) || (top + L > prev && top + L <= s) || (c.loop && top - L > prev && top - L <= s);
+      if (hit) {
+        playerAirTop = top;
+        playerAirLen = Math.max(6, Math.min(52, 8 + p.speed * 0.95));
+      }
+    }
+    if (playerFinished) {
+      playerPrevS = s;
+      return;
+    }
+    // Sector splits: a small flash at each sector boundary of the lap / run.
+    // Only forward travel counts, so small backwards jitter never fires a split.
+    if (sectorNext < c.sectors.length) {
+      let ds = s - prev;
+      if (c.loop) {
+        if (ds < -L / 2) ds += L;
+        else if (ds > L / 2) ds -= L;
+      }
+      const bd = c.sectors[sectorNext]!;
+      if (ds > 0 && prev < bd && prev + ds >= bd) {
+        const split = raceTime - sectorPrev;
+        sectorPrev = raceTime;
+        sectorNext += 1;
+        onEvent?.('sector', `SECTOR ${sectorNext + 1} · ${raceClock(split)}`);
+      }
+    }
     if (c.loop) {
-      if (playerPrevS > L * 0.7 && s < L * 0.3) {
+      if (prev > L * 0.7 && s < L * 0.3) {
         if (playerLap === 0) {
           playerLap = 1;
           playerLapStart = raceTime;
+          sectorNext = 0;
+          sectorPrev = raceTime;
         } else {
           const lt = raceTime - playerLapStart;
-          if (!playerBest || lt < playerBest) playerBest = lt;
+          const isBest = lt > 0 && (!playerBest || lt < playerBest);
+          if (isBest) playerBest = lt;
           playerLap += 1;
           playerLapStart = raceTime;
+          sectorNext = 0;
+          sectorPrev = raceTime;
           if (playerLap > c.laps) {
             playerPrevS = s;
             localDone();
             return;
           }
-          onEvent?.('lap');
+          onEvent?.(isBest ? 'best' : 'lap', isBest ? `BEST LAP · ${raceClock(lt)}` : `LAP ${Math.min(playerLap, c.laps)}/${c.laps} · ${raceClock(lt)}`);
         }
-      } else if (playerPrevS < L * 0.3 && s > L * 0.7) {
+      } else if (prev < L * 0.3 && s > L * 0.7) {
+        // Reversing back over the line takes a lap back but keeps the clock running.
         if (playerLap > 0) playerLap -= 1;
-        playerLapStart = raceTime;
       }
     } else if (s >= c.finishS) {
       playerPrevS = s;
@@ -213,3 +261,7 @@ export function createRace(scene: THREE.Scene, onEvent?: (ev: 'count' | 'go' | '
           A.slowT = Math.max(A.slowT, 0.3);
           B.slowT = Math.max(B.slowT, 0.3);
         }
+      }
+    }
+  }
+
