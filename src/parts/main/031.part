@@ -1,0 +1,71 @@
+      if (run.timeLeft <= 0) {
+        run.timeLeft = 0;
+        finishRun(false);
+      }
+    }
+
+    lastForward.set(fwdX, fwdZ);
+  }
+
+  /* ---------------- Camera ---------------- */
+  function updateCamera(dt: number) {
+    if (mode === 'title') {
+      camera.position.set(
+        -4.6 + Math.sin(time * 0.11) * 0.5,
+        2.15 + Math.sin(time * 0.17) * 0.12,
+        13.5 + Math.cos(time * 0.09) * 0.4,
+      );
+      camera.lookAt(-1.4, 1.0, -20);
+      camera.fov = 49;
+      camera.updateProjectionMatrix();
+      return;
+    }
+    chaseTargets();
+    const rate = mode === 'result' ? 2.2 : 4.8;
+    camera.position.x = damp(camera.position.x, camPos.x, rate, dt);
+    camera.position.z = damp(camera.position.z, camPos.z, rate, dt);
+    camera.position.y = damp(camera.position.y, camPos.y, 3.4, dt);
+    const fx = lastForward.x;
+    const fz = lastForward.y;
+    const speedAbs = Math.abs(C.speedF);
+    const s01 = clamp(speedAbs / 58, 0, 1);
+    camLook.x = damp(camLook.x, C.x + fx * (10 + s01 * 12), 7, dt);
+    camLook.y = damp(camLook.y, C.y + 0.95, 4, dt);
+    camLook.z = damp(camLook.z, C.z + fz * (10 + s01 * 12), 7, dt);
+
+    camera.position.x += Math.sin(time * 43) * 0.012 * s01 * s01 + Math.sin(time * 57) * shake * 0.09;
+    camera.position.y += Math.cos(time * 51) * 0.01 * s01 * s01 + Math.sin(time * 63) * shake * 0.055;
+    // Gear change: a short shove back and up, kept small for phone comfort.
+    camera.position.x -= fx * shiftKick * 0.2;
+    camera.position.y += shiftKick * 0.06;
+    camera.lookAt(camLook);
+
+    const baseFov = isTouchUi && window.innerHeight > window.innerWidth ? 56 : 49;
+    camera.fov = damp(camera.fov, baseFov + s01 * 8 + (C.boosting ? 3 : 0) + raceRush * 6, 4, dt) + shiftKick * 5;
+    camera.updateProjectionMatrix();
+    shake = Math.max(0, shake - dt * 2.4);
+    shiftKick = Math.max(0, shiftKick - dt * 3.2);
+  }
+
+  /* ---------------- Volumetric lights ---------------- */
+  const lampPool = city.volLights.filter((l) => l.kind === 'lamp');
+  const signPool = city.volLights.filter((l) => l.kind === 'sign');
+  const volPos = Array.from({ length: MAX_VOL_LIGHTS }, () => new THREE.Vector3());
+  const volCol = Array.from({ length: MAX_VOL_LIGHTS }, () => new THREE.Vector3());
+  let volTimer = 0;
+
+  // Fixed scratch lists: picking the nearest lights must not allocate every tick.
+  const volLampIdx = [0, 0, 0, 0, 0];
+  const volLampScore = [0, 0, 0, 0, 0];
+  const volSignIdx = [0, 0, 0, 0];
+  const volSignScore = [0, 0, 0, 0];
+  function pickNearest(pool: typeof lampPool, idx: number[], score: number[], n: number, cx: number, cz: number) {
+    for (let i = 0; i < n; i++) score[i] = Infinity;
+    for (let i = 0; i < pool.length; i++) {
+      const p = pool[i]!.pos;
+      const dx = p.x - cx;
+      const dz = p.z - cz;
+      let d2 = dx * dx + dz * dz;
+      if (p.z > cz + 10 || p.z < cz - 150) d2 += 50000;
+      if (d2 >= score[n - 1]!) continue;
+      let j = n - 1;

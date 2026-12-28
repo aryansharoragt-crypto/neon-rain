@@ -1,0 +1,86 @@
+      while (j > 0 && score[j - 1]! > d2) {
+        score[j] = score[j - 1]!;
+        idx[j] = idx[j - 1]!;
+        j--;
+      }
+      score[j] = d2;
+      idx[j] = i;
+    }
+  }
+
+  function updateVolumetricLights(dt: number) {
+    if (!cinematic || !QUALITY[quality].vol) return;
+    volTimer -= dt;
+    if (volTimer > 0) return;
+    volTimer = 0.1;
+    const cx = camera.position.x;
+    const cz = camera.position.z;
+    pickNearest(lampPool, volLampIdx, volLampScore, 5, cx, cz);
+    pickNearest(signPool, volSignIdx, volSignScore, 4, cx, cz);
+    let n = 0;
+    for (let i = 0; i < 5; i++) {
+      const l = lampPool[volLampIdx[i]!];
+      if (!l) continue;
+      volPos[n]!.copy(l.pos);
+      volCol[n]!.copy(l.color);
+      n++;
+    }
+    for (let i = 0; i < 4; i++) {
+      const l = signPool[volSignIdx[i]!];
+      if (!l) continue;
+      volPos[n]!.copy(l.pos);
+      volCol[n]!.copy(l.color);
+      n++;
+    }
+    // Headlights, at the leading edge of the pool the road shader draws.
+    volPos[n]!.set(C.x + lastForward.x * 9.5, 0.95, C.z + lastForward.y * 9.5);
+    volCol[n]!.set(1.0, 0.78, 0.5).multiplyScalar(2.4);
+    n++;
+    // The next gate throws its colour into the fog.
+    if (mode === 'playing') {
+      const g = city.gates[run.nextGate];
+      if (g) {
+        volPos[n]!.set(g.x, 2.4, g.z);
+        if (g.color === 0) volCol[n]!.set(0.2, 0.8, 1.0).multiplyScalar(2.3);
+        else volCol[n]!.set(1.0, 0.25, 0.7).multiplyScalar(2.3);
+        n++;
+      }
+    }
+    pipeline.setVolLights(volPos, volCol, Math.min(n, MAX_VOL_LIGHTS));
+  }
+
+  /* ---------------- Main loop ---------------- */
+  const carLights = attachCarLights(car, tex);
+  function updatePointLights() {
+    const fx = -Math.sin(C.heading);
+    const fz = -Math.cos(C.heading);
+    const rx = -fz;
+    const rz = fx;
+    pointLights[0]!.position.set(C.x - rx * 10.5 + fx * 3, C.y + 5.6, C.z - rz * 10.5 + fz * 3);
+    pointLights[1]!.position.set(C.x + rx * 10.5 + fx * 7, C.y + 5.6, C.z + rz * 10.5 + fz * 7);
+    pointLights[2]!.position.set(C.x + fx * 2, C.y + 6.8, C.z + fz * 2);
+  }
+
+  // AUTO quality: start LOW, step up only after several full windows well over 55 FPS,
+  // step down at once under 30 FPS (phones check sooner). A manual LOW / MEDIUM / HIGH never moves.
+  const AUTO_WARM = isTouchUi ? 0.8 : 1.2;
+  const AUTO_WINDOW = isTouchUi ? 1.0 : 1.5;
+  const AUTO_UP_WINDOWS = isTouchUi ? 3 : 2;
+  function autoQuality(rawDt: number) {
+    if (fixedQuality || qualityPref !== 'auto') return;
+    if (!cinematic || mode === 'title' || mode === 'paused' || document.hidden) {
+      perfWarm = 0;
+      perfAccum = 0;
+      perfFrames = 0;
+      return;
+    }
+    perfWarm += rawDt;
+    if (perfWarm < AUTO_WARM) return;
+    perfAccum += rawDt;
+    perfFrames++;
+    if (perfAccum < AUTO_WINDOW) return;
+    const fps = perfFrames / perfAccum;
+    perfAccum = 0;
+    perfFrames = 0;
+    if (fps > 55) {
+      autoGood++;
