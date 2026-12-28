@@ -177,7 +177,8 @@
   canvas.addEventListener('webglcontextrestored', () => window.location.reload());
 
   window.addEventListener('resize', () => {
-    syncViewport();
+    // Resize inside the next frame (same task as its render), so the cleared canvas is never shown.
+    viewportDirty = true;
     updateViewUi();
   });
 
