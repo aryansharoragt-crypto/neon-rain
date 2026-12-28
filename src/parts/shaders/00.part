@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { PBRSet, SignAtlas } from './textures';
 import { FOG_COLOR, FOG_DENSITY, REFLECT_LAYER } from './config';
-import { HROADS, HW, KIND_CODE, VROADS } from './layout';
+import { HROADS, HW, KIND_CODE, PLAZAS, VROADS } from './layout';
 
 /* ------------------------------------------------------------------ */
 /* Shared helpers                                                      */
@@ -347,3 +347,7 @@ function roadLayoutGLSL(): string {
   const float VHALF[NV] = float[NV](${VROADS.map((r) => fmtNum(r.half)).join(', ')});
   const float VZ0[NV] = float[NV](${VROADS.map((r) => fmtNum(r.z0)).join(', ')});
   const float VZ1[NV] = float[NV](${VROADS.map((r) => fmtNum(r.z1)).join(', ')});
+  const int NP = ${PLAZAS.length};
+  const float PX[NP] = float[NP](${PLAZAS.map((p) => fmtNum(p.x)).join(', ')});
+  const float PZ[NP] = float[NP](${PLAZAS.map((p) => fmtNum(p.z)).join(', ')});
+  const float PH[NP] = float[NP](${PLAZAS.map((p) => fmtNum(p.half)).join(', ')});
