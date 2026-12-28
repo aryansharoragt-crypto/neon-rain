@@ -1,0 +1,185 @@
+import * as THREE from 'three';
+import { hwX } from './layout';
+import { SHAPE_SPEC, makeCarParts, type CarShape } from './traffic';
+
+/* ------------------------------------------------------------------ */
+/* Race mode: two tracks on the real streets, up to five bot racers.   */
+/* Track lines sit on the centre lanes of real roads, so bots and the  */
+/* markers never cut through blocks. Forward is -Z, like the car.      */
+/* ------------------------------------------------------------------ */
+
+export type RaceTrackId = 'circuit' | 'sprint';
+export type RaceDifficulty = 'easy' | 'normal' | 'hard';
+export type RacePhase = 'idle' | 'countdown' | 'racing' | 'done';
+
+export interface RaceSetup {
+  track: RaceTrackId;
+  bots: number;
+  difficulty: RaceDifficulty;
+  online?: boolean;
+  humans?: RaceHuman[]; // >1 entry only for online rooms; default is one local player
+}
+
+export interface RaceHuman {
+  id: string;
+  name: string;
+}
+
+export interface RacePlayerState {
+  x: number;
+  z: number;
+  heading: number;
+  speed: number; // forward speed, m/s
+}
+
+export interface RaceOrderEntry {
+  name: string;
+  isPlayer: boolean;
+  time: number;
+  finished: boolean;
+  left?: boolean;
+  base?: string; // plain name without the (YOU) / (LEFT) tags
+  id?: string; // human racer id (humans only)
+  bot?: boolean;
+  best?: number;
+  top?: number;
+}
+
+export interface RaceFinishInfo {
+  track: RaceTrackId;
+  difficulty: RaceDifficulty;
+  bots: number;
+  place: number;
+  total: number;
+  bestLap: number;
+  totalTime: number;
+  topKmh: number;
+  order: RaceOrderEntry[];
+  online?: boolean;
+  people?: number; // human racers in an online race
+}
+
+/** Guest input sent to the host: steer -1..1, throttle, brake, drift, gear. */
+export interface RemoteInput {
+  st: number;
+  th: number;
+  br: number;
+  dr: boolean;
+  g?: number;
+}
+
+/** Host snapshot of the whole race for the guests. Cars are bots first, then humans. */
+export interface RaceSnapshot {
+  t: 'st';
+  q: number;
+  ph: 'cd' | 'r' | 'd';
+  cd: number; // countdown seconds left
+  go: number; // GO! flash seconds left
+  tm: number; // race time
+  tr: RaceTrackId;
+  n: number; // number of bots (the first n cars)
+  x: number[];
+  z: number[];
+  h: number[];
+  p: number[]; // place of each car
+  l: number[]; // laps completed (loop tracks)
+  f: number[]; // finish time in 0.1 s steps, -1 = not finished
+  bl: number[]; // best lap in 0.1 s steps, -1 = none
+  lf: number[]; // 1 = racer left the room
+}
+
+export interface RaceHit {
+  index: number;
+  nx: number;
+  nz: number;
+  pen: number;
+  closing: number;
+}
+
+export interface RaceHudState {
+  phase: RacePhase;
+  track: RaceTrackId;
+  laps: number;
+  lap: number; // shown lap, 1-based
+  distKm: number;
+  distLenKm: number;
+  place: number;
+  total: number;
+  time: number;
+  bestLap: number;
+  arrow: number; // angle to the next turn relative to the car, positive = left
+  hint: string;
+  count: string; // '3' | '2' | '1' | 'GO!' | ''
+  go: boolean;
+}
+
+export interface RaceGridPose {
+  x: number;
+  z: number;
+  heading: number;
+}
+
+export interface RaceSystem {
+  /** Set up the chosen track and grid, show the bots, start the 3-2-1 countdown. Returns the player's grid box. */
+  start(setup: RaceSetup): RaceGridPose;
+  clear(): void;
+  setVisible(on: boolean): void;
+  applyEnvMap(env: THREE.Texture): void;
+  holding(): boolean;
+  /** Advance the race by dt. Returns finish info on the frame the player finishes. */
+  update(dt: number, time: number, player: RacePlayerState): RaceFinishInfo | null;
+  hitBot(x: number, z: number, r: number, vx: number, vz: number): RaceHit | null;
+  bumpBot(index: number, nx: number, nz: number, closing: number): void;
+  hud(): RaceHudState;
+  finishPlayerNow(): void;
+  /** Online host: apply a guest's input. */
+  setRemoteInput(id: string, inp: RemoteInput): void;
+  /** Online host: a guest left the room; the car carries on without them. */
+  setHumanLeft(id: string): void;
+  /** Online host: state of the whole race for the guests. */
+  snapshot(): RaceSnapshot | null;
+  /** Online guest: true when this race is a mirror of the host's race. */
+  isMirror(): boolean;
+  /** Online guest: join a race the host runs. */
+  startMirror(setup: { track: RaceTrackId; bots: number; difficulty: RaceDifficulty; humans: RaceHuman[]; youId: string }): RaceGridPose;
+  /** Online guest: newest snapshot from the host. */
+  applySnapshot(s: RaceSnapshot): void;
+  /** Online guest: final order from the host. */
+  applyResult(info: RaceFinishInfo): void;
+  /** Online guest: where the local car is now (interpolated). */
+  youPose(): { x: number; z: number; heading: number; speed: number } | null;
+  /** Route point a few steps ahead of (x, z): used by the debug autopilot. */
+  aim(x: number, z: number, k?: number): { x: number; z: number; idx: number } | null;
+  /** Route waypoints of the current course (for checks and tests). */
+  route(): { x: number; z: number }[];
+  debug(): unknown;
+}
+
+/** Tuning per difficulty: top speed m/s, accel m/s^2, brake m/s^2, corner grip m/s^2. */
+export interface RaceTune {
+  top: number;
+  accel: number;
+  brake: number;
+  latAccel: number;
+  spread: number; // per-bot speed spread, as a fraction of top
+}
+
+export const RACE_TUNE: Record<RaceDifficulty, RaceTune> = {
+  easy: { top: 32, accel: 9, brake: 12, latAccel: 8.0, spread: 0.05 },
+  normal: { top: 43, accel: 15, brake: 20, latAccel: 12.8, spread: 0.04 },
+  hard: { top: 46, accel: 18.5, brake: 23, latAccel: 16.5, spread: 0.03 },
+};
+
+interface V2 {
+  x: number;
+  z: number;
+}
+
+const RACE_DS = 4; // route point spacing (m)
+const RACE_OFF = 3.6; // racing line offset from the road centre (m)
+
+const raceWrap = (a: number): number => {
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a < -Math.PI) a += Math.PI * 2;
+  return a;
+};

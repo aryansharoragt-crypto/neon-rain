@@ -1,0 +1,176 @@
+function netApplyPresence(payload: Record<string, unknown>, initial: boolean): void {
+  const add = (key: string, metas: Record<string, unknown>[] | undefined) => {
+    if (!metas || !metas.length) return;
+    const cur = Net.pres[key]?.metas ?? [];
+    for (const m of metas) {
+      if (!m || typeof m !== 'object') continue;
+      const ref = m.phx_ref;
+      if (ref != null && cur.some((x) => x.phx_ref === ref)) continue;
+      cur.push(m);
+    }
+    Net.pres[key] = { metas: cur };
+  };
+  const remove = (key: string, metas: Record<string, unknown>[] | undefined) => {
+    const cur = Net.pres[key]?.metas;
+    if (!cur) return;
+    for (const m of metas ?? []) {
+      const i = cur.findIndex((x) => x.phx_ref === m.phx_ref);
+      if (i >= 0) cur.splice(i, 1);
+    }
+    if (cur.length) Net.pres[key] = { metas: cur };
+    else delete Net.pres[key];
+  };
+  if (initial) {
+    Net.pres = {};
+    for (const key of Object.keys(payload)) {
+      const entry = payload[key] as PresenceKey;
+      add(key, entry && Array.isArray(entry.metas) ? entry.metas : undefined);
+    }
+  } else {
+    const joins = (payload.joins ?? {}) as Record<string, PresenceKey>;
+    const leaves = (payload.leaves ?? {}) as Record<string, PresenceKey>;
+    for (const key of Object.keys(joins)) add(key, joins[key]!.metas);
+    for (const key of Object.keys(leaves)) remove(key, leaves[key]!.metas);
+  }
+  const seen = new Map<string, NetPeer>();
+  for (const key of Object.keys(Net.pres)) {
+    for (const m of Net.pres[key]!.metas ?? []) {
+      const id = String(m.peerId ?? '');
+      const role = m.role === 'host' ? 'host' : m.role === 'guest' ? 'guest' : null;
+      if (!id || !role || id === Net.peerId) continue;
+      seen.set(id, { id, role, name: String(m.name ?? '') });
+    }
+  }
+  Net.peers = [...seen.values()];
+  try {
+    Net.handlers?.onPeers(Net.peers);
+  } catch (e) {
+    console.error(e);
+  }
+}
+
+function netOnFrame(frame: { topic?: string; event?: string; payload?: Record<string, unknown>; ref?: string }): void {
+  const event = frame.event || '';
+  const payload = frame.payload || {};
+  if (event === 'phx_reply') {
+    if (frame.ref && frame.ref === Net.joinRef) {
+      if (payload.status === 'ok') {
+        if (Net.joined) return;
+        Net.joined = true;
+        netClearTimer();
+        netSendRaw(Net.topic, 'presence', {
+          type: 'presence',
+          event: 'track',
+          payload: { peerId: Net.peerId, role: Net.role, name: Net.name },
+        });
+        Net.hbAcc = 0;
+        netEmitStatus('joined');
+      } else {
+        netFail('The online service refused the connection. Try again.');
+      }
+    }
+    return;
+  }
+  if (event === 'presence_state') {
+    if (Net.joined) netApplyPresence(payload, true);
+    return;
+  }
+  if (event === 'presence_diff') {
+    if (Net.joined) netApplyPresence(payload, false);
+    return;
+  }
+  if (event === 'broadcast') {
+    if (!Net.joined || payload.event !== NET_EVENT) return;
+    const wire = payload.payload as NetWire | undefined;
+    if (!wire || typeof wire !== 'object') return;
+    if (wire.from && wire.from === Net.peerId) return;
+    netOnWire(wire);
+    return;
+  }
+  if (event === 'phx_error' || event === 'phx_close') {
+    if (Net.joined) netLost('Connection lost.');
+  }
+}
+
+function netOnWire(wire: NetWire): void {
+  if (wire.t === 'p') {
+    netSend({ t: 'q', t0: Number(wire.t0) || 0 });
+    return;
+  }
+  if (wire.t === 'q') {
+    const rtt = Math.max(0, Date.now() - (Number(wire.t0) || Date.now()));
+    Net.lastPong = Date.now();
+    Net.pongAge = 0;
+    Net.pingMs = Net.pingMs == null ? rtt : Math.round(Net.pingMs * 0.6 + rtt * 0.4);
+    return;
+  }
+  try {
+    Net.handlers?.onMessage(wire);
+  } catch (e) {
+    console.error(e);
+  }
+}
+
+function netLost(message: string): void {
+  if (!Net.ws && !Net.joined) return;
+  netClose();
+  netEmitStatus('closed', message);
+}
+
+/** Heartbeat and ping. Call once per frame (or per step). */
+export function netTick(dt: number): void {
+  if (!Net.joined || !Net.ws) return;
+  const d = Math.max(0, Math.min(0.5, Number(dt) || 0));
+  Net.hbAcc += d;
+  if (Net.hbAcc >= 25) {
+    Net.hbAcc = 0;
+    netSendRaw('phoenix', 'heartbeat', {});
+  }
+  Net.pingAcc += d;
+  if (Net.pingAcc >= 1) {
+    Net.pingAcc = 0;
+    netSend({ t: 'p', t0: Date.now() });
+  }
+  // Nobody answered a ping for 6 s of game time while others are in the room: the link is bad or gone.
+  // Game time (not wall clock): a paused or backgrounded tab does not lose the room on resume.
+  if (Net.peers.length > 0 && Net.lastPong > 0) {
+    Net.pongAge += d;
+    if (Net.pongAge > 6) netLost('Connection lost.');
+  } else {
+    Net.pongAge = 0;
+  }
+}
+
+/** Leave the room and tell the others. */
+export function netLeave(reason?: string): void {
+  if (Net.joined) netSend({ t: 'leave', reason: reason || '' });
+  netClose();
+}
+
+export function netSetHandlers(h: NetHandlers): void {
+  Net.handlers = h;
+}
+
+export function netState(): {
+  role: NetRole | null;
+  code: string;
+  peerId: string;
+  name: string;
+  status: NetStatus;
+  error: string;
+  joined: boolean;
+  pingMs: number | null;
+  peers: NetPeer[];
+} {
+  return {
+    role: Net.role,
+    code: Net.code,
+    peerId: Net.peerId,
+    name: Net.name,
+    status: Net.status,
+    error: Net.error,
+    joined: Net.joined,
+    pingMs: Net.pingMs,
+    peers: Net.peers.map((p) => ({ ...p })),
+  };
+}
