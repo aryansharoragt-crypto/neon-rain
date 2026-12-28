@@ -1,0 +1,81 @@
+        scatter += uLightColor[i] * integral * falloff;
+      }
+      scatter *= uDensity;
+
+      // A low, cool haze layer on top of the scene fog. Sky pixels (depth 1)
+      // receive the fog tint as well, so the horizon melts into the city glow.
+      float haze = 1.0 - exp(-sceneDist * sceneDist * uFogDensity * uFogDensity * 0.16);
+      vec3 col = mix(base, uFogColor, haze * 0.3) + scatter;
+      gl_FragColor = vec4(col, 1.0);
+    }
+  `,
+};
+
+export const ColorGradeShader = {
+  name: 'TealOrangeGradeShader',
+  uniforms: {
+    tDiffuse: { value: null as THREE.Texture | null },
+    uTime: { value: 0 },
+    uResolution: { value: new THREE.Vector2(1, 1) },
+    uExposure: { value: 1.12 },
+    uVignette: { value: 0.55 },
+    uSpeed: { value: 0 },
+    // Day branch, used only inside the Alpine Pass district (0 = night city, unchanged).
+    uDay: { value: 0 },
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = vec4(position.xy, 0.0, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    precision highp float;
+    uniform sampler2D tDiffuse;
+    uniform float uTime, uExposure, uVignette, uSpeed, uDay;
+    uniform vec2 uResolution;
+    varying vec2 vUv;
+
+    vec3 aces(vec3 x) {
+      const float a = 2.51, b = 0.03, c = 2.43, d = 0.59, e = 0.14;
+      return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+    }
+    vec3 linearToSRGB(vec3 c) {
+      return mix(c * 12.92, 1.055 * pow(max(c, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));
+    }
+    float hash(vec2 p) {
+      return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
+    }
+
+    void main() {
+      vec2 dir = vUv - 0.5;
+      float r2 = dot(dir, dir);
+      float ca = (0.0004 + r2 * 0.0022) * (1.0 + uSpeed * 1.4);
+      vec2 uvR = vUv + dir * ca;
+      vec2 uvB = vUv - dir * ca;
+
+      vec3 col;
+      if (uSpeed > 0.02 && r2 > 0.015) {
+        // Strength-dependent radial speed blur, kept to five taps.
+        vec3 sum = vec3(0.0);
+        float wsum = 0.0;
+        for (int i = 0; i < 5; i++) {
+          float t = (float(i) / 4.0 - 0.5);
+          float w = 1.0 - abs(t) * 0.75;
+          vec2 suv = vUv + dir * t * uSpeed * 0.032 * (0.4 + r2 * 2.4);
+          sum.r += texture2D(tDiffuse, suv + dir * ca).r * w;
+          sum.g += texture2D(tDiffuse, suv).g * w;
+          sum.b += texture2D(tDiffuse, suv - dir * ca).b * w;
+          wsum += w;
+        }
+        col = sum / wsum;
+      } else {
+        col = vec3(texture2D(tDiffuse, uvR).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, uvB).b);
+      }
+
+      // Soft filmic lens: mix in a small four-tap blur.
+      vec2 px = 1.0 / uResolution;
+      vec3 soft = texture2D(tDiffuse, vUv + px * vec2(1.1, 0.9)).rgb
+                + texture2D(tDiffuse, vUv + px * vec2(-1.1, 0.9)).rgb
+                + texture2D(tDiffuse, vUv + px * vec2(1.1, -0.9)).rgb
