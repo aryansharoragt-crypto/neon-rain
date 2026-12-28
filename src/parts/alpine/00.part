@@ -2,9 +2,13 @@ import * as THREE from 'three';
 import { ALPINE, ALPINE_PATH, alpineNearest } from './layout';
 
 /* ------------------------------------------------------------------ */
-/* Alpine Pass: a snowy mountain district west of the city.            */
-/* Everything here is unlit (MeshBasicMaterial) with canvas textures   */
-/* and instanced meshes, so the whole district adds few draw calls.    */
+/* Alpine Pass: a bright snowy mountain rally stage west of the city.  */
+/* Daylight, not neon: blue sky, low sun, white snow with blue dips,   */
+/* dark pines with snow, grey rocks, snow-capped peaks in the haze,    */
+/* and plain rally props (poles with tape, barrier boards, wooden      */
+/* signs, flags). Everything here is unlit (MeshBasicMaterial) with    */
+/* canvas textures and instanced meshes, so the whole district adds    */
+/* few draw calls. City fog is off on every material here.             */
 /* It is only visible while the camera is inside the alpine area.      */
 /* ------------------------------------------------------------------ */
 
@@ -47,8 +51,13 @@ function glowTex(size: number, r: number, g: number, b: number, a: number): THRE
   });
 }
 
-const GLOW_COLORS = [0x3fd8ff, 0xff5cb4, 0xffb45c, 0x66f0d4];
 const FLAKE_N = 220;
+
+/** Low sun: direction from the ground toward the sun. */
+const SUN_DIR = new THREE.Vector3(-0.45, 0.34, -0.83).normalize();
+/** Ground direction of a cast shadow (opposite the sun, flat). */
+const SHX = 0.45 / Math.hypot(0.45, 0.83);
+const SHZ = 0.83 / Math.hypot(0.45, 0.83);
 
 /** Path sample helpers: index by metres along the centre line. */
 const PATH_PTS = ALPINE_PATH;
@@ -98,13 +107,13 @@ function sNear(x: number, z: number): number {
 
 interface AlpineState {
   group: THREE.Group;
-  lamps: { x: number; z: number; c: number }[];
   corners: { s: number; sign: number }[];
   spray: { pos: Float32Array; vel: Float32Array; life: Float32Array; bi: number; acc: number; side: number; geo: THREE.BufferGeometry };
   flakes: { pos: Float32Array; geo: THREE.BufferGeometry };
-  pool: THREE.Mesh;
   inAlpine: boolean;
   grade: HTMLDivElement;
+  sky: THREE.Mesh;
+  sun: THREE.Sprite;
 }
 
 let sys: AlpineState | null = null;
@@ -132,19 +141,8 @@ export function buildAlpine(scene: THREE.Scene): void {
   const dummy = new THREE.Object3D();
   const col = new THREE.Color();
 
-  /* ---------- Lamps, signs, corners ---------- */
-  const lamps: { x: number; z: number; c: number }[] = [];
   const TUN0 = sNear(-1670, -958);
   const TUN1 = sNear(-1670, -1032);
-  for (let s = 26, k = 0; s < PATH_LEN - 14; s += 40, k++) {
-    if (s > TUN0 - 10 && s < TUN1 + 10) continue;
-    const p = pathAt(s);
-    const side = k % 2 === 0 ? 1 : -1;
-    const rx = -p.tz;
-    const rz = p.tx;
-    const off = HALF + 1.9;
-    lamps.push({ x: p.x + rx * side * off, z: p.z + rz * side * off, c: GLOW_COLORS[k % 4]! });
-  }
 
   // Corners: any stretch where the road heading keeps turning one way by 20 degrees or more.
   const corners: { s: number; len: number; sign: number }[] = [];
@@ -192,29 +190,75 @@ export function buildAlpine(scene: THREE.Scene): void {
     }
   }
 
-  /* ---------- Snow ground with baked light pools ---------- */
-  const groundTex = canvasTex(1024, 1024, (ctx, w, h) => {
-    ctx.fillStyle = '#1b2a44';
-    ctx.fillRect(0, 0, w, h);
-    for (let i = 0; i < 420; i++) {
-      const x = rnd() * w;
-      const y = rnd() * h;
-      const r = 8 + rnd() * 46;
-      const lite = rnd() > 0.45;
-      ctx.fillStyle = lite ? `rgba(70,96,134,${0.10 + rnd() * 0.16})` : `rgba(8,14,28,${0.10 + rnd() * 0.2})`;
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.fill();
+  /* ---------- Forest and rocks (positions first: their shadows bake into the snow) ---------- */
+  interface Tree { x: number; z: number; s: number; h: number; rot: number }
+  const trees: Tree[] = [];
+  for (let s = 2; s < PATH_LEN && trees.length < 620; s += 8.5) {
+    const p = pathAt(s);
+    for (const side of [-1, 1]) {
+      const r = rnd();
+      let off = 0;
+      if (r < 0.84) off = 13 + Math.pow(rnd(), 1.5) * 30;
+      else if (r < 0.97) off = 44 + rnd() * 52;
+      else continue;
+      const along = (rnd() - 0.5) * 7;
+      const x = p.x + p.tx * along - p.tz * side * off;
+      const z = p.z + p.tz * along + p.tx * side * off;
+      if (x < GX0 + 16 || x > GX1 - 16 || z < GZ0 + 16 || z > GZ1 - 16) continue;
+      const nn = alpineNearest(x, z);
+      if (!nn || nn.dist < 12.3) continue;
+      trees.push({ x, z, s: 0.85 + rnd() * 0.6, h: 0.85 + rnd() * 0.75, rot: rnd() * 6.28 });
     }
+  }
+
+  interface Rock { x: number; z: number; s: number; ys: number; xs: number; zs: number; rot: number; rx: number; rz: number }
+  const rocks: Rock[] = [];
+  for (let i = 0; i < 320 && rocks.length < 110; i++) {
+    const p = pathAt(rnd() * PATH_LEN);
+    const side = rnd() > 0.5 ? 1 : -1;
+    const off = HALF + 2.6 + rnd() * 30;
+    const x = p.x - p.tz * side * off;
+    const z = p.z + p.tx * side * off;
+    const nn = alpineNearest(x, z);
+    if (!nn || nn.dist < HALF + 2.4) continue;
+    if (x < GX0 + 20 || x > GX1 - 20 || z < GZ0 + 20 || z > GZ1 - 20) continue;
+    rocks.push({
+      x,
+      z,
+      s: 0.7 + rnd() * 1.9,
+      ys: 0.55 + rnd() * 0.35,
+      xs: 1,
+      zs: 0.8 + rnd() * 0.4,
+      rot: rnd() * 6.28,
+      rx: rnd() * 0.5,
+      rz: rnd() * 0.5,
+    });
+  }
+
+  /* ---------- Snow ground: white with blue dips and soft cast shadows ---------- */
+  const groundTex = canvasTex(1024, 1024, (ctx, w, h) => {
     const tx = (x: number) => ((x - GX0) / GW) * w;
     const ty = (z: number) => ((z - GZ0) / GD) * h;
     const sx = w / GW;
     const sy = h / GD;
-    // Trodden glow just beside the road.
+    ctx.fillStyle = '#eef3f8';
+    ctx.fillRect(0, 0, w, h);
+    // Soft sunlit drifts and cool dips in the snow.
+    for (let i = 0; i < 460; i++) {
+      const x = rnd() * w;
+      const y = rnd() * h;
+      const r = 10 + rnd() * 64;
+      const lite = rnd() > 0.42;
+      ctx.fillStyle = lite ? `rgba(255,255,255,${0.16 + rnd() * 0.24})` : `rgba(146,172,206,${0.08 + rnd() * 0.12})`;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Trodden rim just beside the road.
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    ctx.strokeStyle = 'rgba(108,146,204,0.20)';
-    ctx.lineWidth = 34 * (sx + sy) * 0.5;
+    ctx.strokeStyle = 'rgba(186,201,222,0.5)';
+    ctx.lineWidth = 24 * (sx + sy) * 0.5;
     ctx.beginPath();
     for (let i = 0; i < PATH_PTS.length; i += 6) {
       const p = PATH_PTS[i]!;
@@ -222,56 +266,152 @@ export function buildAlpine(scene: THREE.Scene): void {
       else ctx.lineTo(tx(p.x), ty(p.z));
     }
     ctx.stroke();
-    // Soft glow pools in the snow under every lamp.
-    for (const l of lamps) {
-      const hex = l.c.toString(16).padStart(6, '0');
-      const cr = parseInt(hex.slice(0, 2), 16);
-      const cg = parseInt(hex.slice(2, 4), 16);
-      const cb = parseInt(hex.slice(4, 6), 16);
-      const r = 22;
-      const gx = tx(l.x);
-      const gy = ty(l.z);
-      const gr = ctx.createRadialGradient(gx, gy, 0, gx, gy, r);
-      gr.addColorStop(0, `rgba(${cr},${cg},${cb},0.6)`);
-      gr.addColorStop(0.45, `rgba(${cr},${cg},${cb},0.2)`);
-      gr.addColorStop(1, 'rgba(0,0,0,0)');
+    // Long soft shadows on the snow: pines and rocks, cast away from the low sun.
+    const dx = SHX * sx;
+    const dz = SHZ * sy;
+    const dl = Math.hypot(dx, dz) || 1;
+    const ux = dx / dl;
+    const uz = dz / dl;
+    const shadow = (x: number, z: number, len: number, wid: number, alpha: number) => {
+      const lpx = Math.max(4, len * dl);
+      const wpx = Math.max(2, wid * (sx + sy) * 0.5);
+      const cx = tx(x) + ux * (lpx * 0.5 + 1.5);
+      const cy = ty(z) + uz * (lpx * 0.5 + 1.5);
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(Math.atan2(uz, ux));
+      ctx.scale(1, Math.max(0.18, wpx / lpx));
+      const gr = ctx.createRadialGradient(0, 0, 0, 0, 0, lpx * 0.5);
+      gr.addColorStop(0, `rgba(96,122,160,${alpha})`);
+      gr.addColorStop(0.55, `rgba(96,122,160,${alpha * 0.68})`);
+      gr.addColorStop(1, 'rgba(96,122,160,0)');
       ctx.fillStyle = gr;
-      ctx.fillRect(gx - r, gy - r, r * 2, r * 2);
+      ctx.beginPath();
+      ctx.arc(0, 0, lpx * 0.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    };
+    for (const r of rocks) shadow(r.x, r.z, r.s * 3.4, r.s * 1.7, 0.42);
+    for (const t of trees) {
+      const th = 9.4 * t.h * t.s;
+      shadow(t.x, t.z, th * 2.15, 2.2 * t.s + 1.8, 0.5);
     }
   });
   const ground = new THREE.Mesh(
     new THREE.PlaneGeometry(GW, GD).rotateX(-Math.PI / 2),
-    new THREE.MeshBasicMaterial({ map: groundTex }),
+    new THREE.MeshBasicMaterial({ map: groundTex, fog: false }),
   );
   ground.position.set((GX0 + GX1) / 2, -0.04, (GZ0 + GZ1) / 2);
   group.add(ground);
 
-  /* ---------- Road ribbon with two pressed tire tracks ---------- */
+  /* ---------- Sky dome: blue day sky, soft clouds, pale horizon ---------- */
+  const skyTex = canvasTex(1024, 512, (ctx, w, h) => {
+    const hz = h * 0.5;
+    const g = ctx.createLinearGradient(0, 0, 0, hz);
+    g.addColorStop(0, '#15449c');
+    g.addColorStop(0.42, '#2a68c0');
+    g.addColorStop(0.76, '#4f8dd4');
+    g.addColorStop(0.93, '#93bfe4');
+    g.addColorStop(1, '#cfe1f1');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, hz);
+    const g2 = ctx.createLinearGradient(0, hz, 0, h);
+    g2.addColorStop(0, '#cfe1f1');
+    g2.addColorStop(1, '#c2d2e2');
+    ctx.fillStyle = g2;
+    ctx.fillRect(0, hz, w, h - hz);
+    // A few soft clouds, wider than tall, wrapped around the dome.
+    const cloud = (cx: number, cy: number, cw: number, ch: number, a: number, tint: string) => {
+      for (let k = 0; k < 16; k++) {
+        const px = cx + (rnd() - 0.5) * cw;
+        const py = cy + (rnd() - 0.5) * ch;
+        const r = (0.24 + rnd() * 0.4) * cw * 0.42;
+        const gr = ctx.createRadialGradient(px, py, 0, px, py, r);
+        gr.addColorStop(0, `rgba(${tint},${a})`);
+        gr.addColorStop(0.55, `rgba(${tint},${a * 0.5})`);
+        gr.addColorStop(1, `rgba(${tint},0)`);
+        ctx.fillStyle = gr;
+        for (const ox of [-w, 0, w]) ctx.fillRect(px - r + ox, py - r, r * 2, r * 2);
+      }
+    };
+    const clouds: [number, number, number, number, number, string][] = [
+      [110, 118, 240, 46, 0.2, '255,252,248'],
+      [360, 86, 190, 34, 0.16, '255,252,248'],
+      [560, 150, 280, 52, 0.22, '255,248,244'],
+      [830, 100, 210, 40, 0.18, '255,252,248'],
+      [980, 176, 230, 44, 0.2, '255,236,228'],
+      [220, 188, 260, 40, 0.16, '255,230,222'],
+      [700, 64, 170, 30, 0.13, '255,252,248'],
+      [470, 214, 300, 34, 0.2, '255,240,234'],
+    ];
+    for (const c of clouds) cloud(c[0], c[1], c[2], c[3], c[4], c[5]);
+  });
+  const sky = new THREE.Mesh(
+    new THREE.SphereGeometry(520, 24, 12),
+    new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, depthTest: false, depthWrite: false, fog: false, toneMapped: false }),
+  );
+  sky.name = 'alpine-sky';
+  sky.renderOrder = -100;
+  sky.frustumCulled = false;
+  group.add(sky);
+
+  // Low sun: a warm soft glow disc placed in the sky along SUN_DIR.
+  const sunTex = canvasTex(256, 256, (ctx, w, h) => {
+    const gr = ctx.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+    gr.addColorStop(0, 'rgba(255,250,235,1)');
+    gr.addColorStop(0.09, 'rgba(255,246,220,0.95)');
+    gr.addColorStop(0.24, 'rgba(255,230,190,0.5)');
+    gr.addColorStop(0.55, 'rgba(255,214,170,0.16)');
+    gr.addColorStop(1, 'rgba(255,210,160,0)');
+    ctx.fillStyle = gr;
+    ctx.fillRect(0, 0, w, h);
+  });
+  const sun = new THREE.Sprite(new THREE.SpriteMaterial({ map: sunTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, fog: false }));
+  sun.name = 'alpine-sun';
+  sun.scale.set(150, 150, 1);
+  sun.frustumCulled = false;
+  group.add(sun);
+
+  /* ---------- Road ribbon: loose white snow with two pressed tire tracks ---------- */
   const roadTex = canvasTex(128, 512, (ctx, w, h) => {
     const g = ctx.createLinearGradient(0, 0, w, 0);
-    g.addColorStop(0, '#8ba4c6');
-    g.addColorStop(0.14, '#7d96b9');
-    g.addColorStop(0.5, '#748db0');
-    g.addColorStop(0.86, '#7d96b9');
-    g.addColorStop(1, '#8ba4c6');
+    g.addColorStop(0, '#f4f6f9');
+    g.addColorStop(0.14, '#eef1f6');
+    g.addColorStop(0.5, '#e9edf3');
+    g.addColorStop(0.86, '#eef1f6');
+    g.addColorStop(1, '#f4f6f9');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, w, h);
     // Snow grain.
     for (let i = 0; i < 900; i++) {
       const x = rnd() * w;
       const y = rnd() * h;
-      ctx.fillStyle = rnd() > 0.5 ? 'rgba(210,228,250,0.22)' : 'rgba(70,92,128,0.20)';
+      ctx.fillStyle = rnd() > 0.5 ? 'rgba(255,255,255,0.5)' : 'rgba(158,176,202,0.22)';
       ctx.fillRect(x, y, 2, 2);
     }
-    // Two pressed tracks, slightly darker than the loose snow.
+    // Soft dappled shadows from the pines, crossing the road.
+    const band = (y0: number, rot: number, wide: number, alpha: number) => {
+      ctx.save();
+      ctx.translate(w * 0.5, y0);
+      ctx.rotate(rot);
+      ctx.fillStyle = `rgba(110,132,166,${alpha})`;
+      ctx.fillRect(-160, -wide * 0.5, 320, wide);
+      ctx.restore();
+    };
+    band(96, -0.42, 44, 0.11);
+    band(300, -0.55, 30, 0.09);
+    band(420, -0.36, 52, 0.1);
+    // Two pressed tracks: blue-grey grooves with white ploughed edges.
     for (const cx of [w * 0.5 - w * 0.115, w * 0.5 + w * 0.115]) {
-      ctx.fillStyle = 'rgba(49,70,102,0.55)';
-      ctx.fillRect(cx - 6, 0, 12, h);
-      ctx.fillStyle = 'rgba(30,46,74,0.62)';
-      ctx.fillRect(cx - 2.5, 0, 5, h);
-      ctx.fillStyle = 'rgba(196,218,246,0.30)';
-      ctx.fillRect(cx - 8, 0, 2, h);
-      ctx.fillRect(cx + 6.5, 0, 2, h);
+      ctx.fillStyle = 'rgba(146,160,184,0.5)';
+      ctx.fillRect(cx - 7, 0, 14, h);
+      ctx.fillStyle = 'rgba(116,130,154,0.55)';
+      ctx.fillRect(cx - 3.5, 0, 7, h);
+      ctx.fillStyle = 'rgba(96,108,130,0.5)';
+      ctx.fillRect(cx - 1.4, 0, 2.8, h);
+      ctx.fillStyle = 'rgba(255,255,255,0.7)';
+      ctx.fillRect(cx - 9.5, 0, 2.5, h);
+      ctx.fillRect(cx + 7, 0, 2.5, h);
     }
   });
   roadTex.wrapT = THREE.RepeatWrapping;
@@ -300,13 +440,13 @@ export function buildAlpine(scene: THREE.Scene): void {
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     geo.setIndex(idx);
-    const road = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: roadTex }));
+    const road = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: roadTex, fog: false, side: THREE.DoubleSide }));
     road.frustumCulled = false;
     road.name = 'alpine-road';
     group.add(road);
   }
 
-  /* ---------- Snow banks along both edges ---------- */
+  /* ---------- Snow banks along both edges (ploughed white drifts) ---------- */
   {
     const geo = new THREE.SphereGeometry(1, 6, 3, 0, Math.PI * 2, 0, Math.PI / 2);
     const list: { x: number; z: number; sx: number; sy: number; sz: number; rot: number }[] = [];
@@ -325,8 +465,9 @@ export function buildAlpine(scene: THREE.Scene): void {
         });
       }
     }
-    const im = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ color: 0xffffff }), list.length);
+    const im = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false }), list.length);
     im.frustumCulled = false;
+    im.name = 'alpine-banks';
     for (let i = 0; i < list.length; i++) {
       const b = list[i]!;
       dummy.position.set(b.x, -0.05, b.z);
@@ -334,43 +475,54 @@ export function buildAlpine(scene: THREE.Scene): void {
       dummy.scale.set(b.sx, b.sy, b.sz);
       dummy.updateMatrix();
       im.setMatrixAt(i, dummy.matrix);
-      const t = 0.62 + rnd() * 0.3;
-      im.setColorAt(i, col.setRGB(t * 0.82, t * 0.93, t * 1.08));
+      const t = 0.86 + rnd() * 0.1;
+      // Slightly cooler than the ground so the packed drifts read against flat snow.
+      im.setColorAt(i, col.setRGB(t * 0.9, t * 0.93, t * 0.975));
     }
     if (im.instanceColor) im.instanceColor.needsUpdate = true;
     group.add(im);
   }
 
-  /* ---------- Turn arrows painted on the snow at every corner ---------- */
+  /* ---------- Turn arrows painted on the snow at every corner (rally red paint) ---------- */
   {
     const arrowTex = canvasTex(128, 128, (ctx) => {
       ctx.clearRect(0, 0, 128, 128);
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
-      ctx.shadowColor = 'rgba(60,214,255,0.95)';
-      ctx.shadowBlur = 16;
-      ctx.strokeStyle = 'rgba(223,248,255,0.95)';
-      ctx.lineWidth = 13;
+      // Soft dark edge, like paint soaked into snow.
+      ctx.shadowColor = 'rgba(92,16,10,0.55)';
+      ctx.shadowBlur = 12;
+      ctx.strokeStyle = '#c0271a';
+      ctx.lineWidth = 14;
       ctx.beginPath();
       ctx.moveTo(58, 112);
       ctx.lineTo(58, 72);
       ctx.arc(90, 72, 32, Math.PI, Math.PI * 1.5);
       ctx.stroke();
       ctx.beginPath();
-      ctx.moveTo(116, 40);
-      ctx.lineTo(88, 22);
-      ctx.lineTo(88, 58);
+      ctx.moveTo(117, 40);
+      ctx.lineTo(86, 20);
+      ctx.lineTo(86, 60);
       ctx.closePath();
-      ctx.fillStyle = 'rgba(223,248,255,0.98)';
+      ctx.fillStyle = '#c0271a';
       ctx.fill();
+      // Lighter worn core so the arrow reads as paint, not a glow.
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = 'rgba(232,86,58,0.6)';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(58, 110);
+      ctx.lineTo(58, 72);
+      ctx.arc(90, 72, 32, Math.PI, Math.PI * 1.5);
+      ctx.stroke();
     });
     const geo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
     const mat = new THREE.MeshBasicMaterial({
       map: arrowTex,
       transparent: true,
-      blending: THREE.AdditiveBlending,
       depthWrite: false,
       toneMapped: false,
+      fog: false,
       side: THREE.DoubleSide,
     });
     const spots: { x: number; z: number; yaw: number; sx: number }[] = [];
@@ -392,7 +544,7 @@ export function buildAlpine(scene: THREE.Scene): void {
       const a = spots[i]!;
       dummy.position.set(a.x, 0.07, a.z);
       dummy.rotation.set(0, a.yaw, 0);
-      dummy.scale.set(8.4 * a.sx, 1, 8.4);
+      dummy.scale.set(8.8 * a.sx, 1, 8.8);
       dummy.updateMatrix();
       im.setMatrixAt(i, dummy.matrix);
     }
@@ -400,66 +552,44 @@ export function buildAlpine(scene: THREE.Scene): void {
     group.add(im);
   }
 
-  /* ---------- Rocks ---------- */
+  /* ---------- Rocks: grey boulders with snow caps ---------- */
   {
     const geo = new THREE.DodecahedronGeometry(1, 0);
-    const list: { x: number; z: number; s: number; y: number; rot: number }[] = [];
-    for (let i = 0; i < 320 && list.length < 110; i++) {
-      const p = pathAt(rnd() * PATH_LEN);
-      const side = rnd() > 0.5 ? 1 : -1;
-      const off = HALF + 2.6 + rnd() * 30;
-      const x = p.x - p.tz * side * off;
-      const z = p.z + p.tx * side * off;
-      const n = alpineNearest(x, z);
-      if (!n || n.dist < HALF + 2.4) continue;
-      if (x < GX0 + 20 || x > GX1 - 20 || z < GZ0 + 20 || z > GZ1 - 20) continue;
-      list.push({ x, z, s: 0.7 + rnd() * 1.9, y: 0, rot: rnd() * 6.28 });
-    }
-    const im = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ color: 0xffffff }), list.length);
+    const im = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false }), rocks.length);
     im.frustumCulled = false;
-    for (let i = 0; i < list.length; i++) {
-      const r = list[i]!;
+    const caps = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ color: 0xf3f7fb, fog: false }), rocks.length);
+    caps.frustumCulled = false;
+    caps.name = 'alpine-rockcaps';
+    for (let i = 0; i < rocks.length; i++) {
+      const r = rocks[i]!;
       dummy.position.set(r.x, r.s * 0.28, r.z);
-      dummy.rotation.set(rnd() * 0.5, r.rot, rnd() * 0.5);
-      dummy.scale.set(r.s, r.s * (0.55 + rnd() * 0.35), r.s * (0.8 + rnd() * 0.4));
+      dummy.rotation.set(r.rx, r.rot, r.rz);
+      dummy.scale.set(r.s, r.s * r.ys, r.s * r.zs);
       dummy.updateMatrix();
       im.setMatrixAt(i, dummy.matrix);
-      const t = 0.75 + rnd() * 0.5;
-      im.setColorAt(i, col.setRGB(0.3 * t, 0.36 * t, 0.48 * t));
+      const t = 0.8 + rnd() * 0.35;
+      im.setColorAt(i, col.setRGB(0.5 * t, 0.525 * t, 0.56 * t));
+      dummy.position.set(r.x, r.s * (0.28 + r.ys * 0.58), r.z);
+      dummy.rotation.set(r.rx, r.rot + 0.5, r.rz);
+      dummy.scale.set(r.s * 0.74, r.s * r.ys * 0.34, r.s * r.zs * 0.74);
+      dummy.updateMatrix();
+      caps.setMatrixAt(i, dummy.matrix);
     }
     if (im.instanceColor) im.instanceColor.needsUpdate = true;
-    group.add(im);
+    group.add(im, caps);
   }
 
-  /* ---------- Pine forest (four instanced meshes: trunk and three cones) ---------- */
+  /* ---------- Pine forest: dark green-grey tiers with snow loading ---------- */
   {
-    interface Tree { x: number; z: number; s: number; h: number; rot: number }
-    const trees: Tree[] = [];
-    for (let s = 2; s < PATH_LEN && trees.length < 620; s += 8.5) {
-      const p = pathAt(s);
-      for (const side of [-1, 1]) {
-        const r = rnd();
-        let off = 0;
-        if (r < 0.84) off = 13 + Math.pow(rnd(), 1.5) * 30;
-        else if (r < 0.97) off = 44 + rnd() * 52;
-        else continue;
-        const along = (rnd() - 0.5) * 7;
-        const x = p.x + p.tx * along - p.tz * side * off;
-        const z = p.z + p.tz * along + p.tx * side * off;
-        if (x < GX0 + 16 || x > GX1 - 16 || z < GZ0 + 16 || z > GZ1 - 16) continue;
-        const n = alpineNearest(x, z);
-        if (!n || n.dist < 12.3) continue;
-        trees.push({ x, z, s: 0.85 + rnd() * 0.6, h: 0.85 + rnd() * 0.75, rot: rnd() * 6.28 });
-      }
-    }
-    const tiers: { geo: THREE.BufferGeometry; mat: THREE.MeshBasicMaterial; y: number; r: number; h: number }[] = [
-      { geo: new THREE.CylinderGeometry(0.24, 0.34, 1, 5).translate(0, 0.5, 0), mat: new THREE.MeshBasicMaterial({ color: 0x3a3632 }), y: 0, r: 1, h: 2.2 },
-      { geo: new THREE.ConeGeometry(1, 1, 6).translate(0, 0.5, 0), mat: new THREE.MeshBasicMaterial({ color: 0x173b3d }), y: 1.5, r: 2.5, h: 4.2 },
-      { geo: new THREE.ConeGeometry(1, 1, 6).translate(0, 0.5, 0), mat: new THREE.MeshBasicMaterial({ color: 0x1d484c }), y: 4.1, r: 1.95, h: 3.6 },
-      { geo: new THREE.ConeGeometry(1, 1, 6).translate(0, 0.5, 0), mat: new THREE.MeshBasicMaterial({ color: 0x5e7f9c }), y: 6.3, r: 1.25, h: 3.2 },
+    const tiers: { geo: THREE.BufferGeometry; color: number; y: number; r: number; h: number }[] = [
+      { geo: new THREE.CylinderGeometry(0.24, 0.34, 1, 5).translate(0, 0.5, 0), color: 0x3d3833, y: 0, r: 1, h: 2.2 },
+      { geo: new THREE.ConeGeometry(1, 1, 6).translate(0, 0.5, 0), color: 0x1e2c25, y: 1.5, r: 2.5, h: 4.2 },
+      { geo: new THREE.ConeGeometry(1, 1, 6).translate(0, 0.5, 0), color: 0xdde7f1, y: 3.85, r: 2.18, h: 1.5 },
+      { geo: new THREE.ConeGeometry(1, 1, 6).translate(0, 0.5, 0), color: 0x25362e, y: 4.55, r: 1.9, h: 3.3 },
+      { geo: new THREE.ConeGeometry(1, 1, 6).translate(0, 0.5, 0), color: 0xe8eff7, y: 6.4, r: 1.3, h: 3.1 },
     ];
     for (const t of tiers) {
-      const im = new THREE.InstancedMesh(t.geo, t.mat, Math.max(1, trees.length));
+      const im = new THREE.InstancedMesh(t.geo, new THREE.MeshBasicMaterial({ color: t.color, fog: false }), Math.max(1, trees.length));
       im.frustumCulled = false;
       for (let i = 0; i < trees.length; i++) {
         const tr = trees[i]!;
@@ -474,7 +604,7 @@ export function buildAlpine(scene: THREE.Scene): void {
     }
   }
 
-  /* ---------- Tall snowy peaks ---------- */
+  /* ---------- Big snow-capped peaks in the distance ---------- */
   {
     const peaks: [number, number, number, number][] = [
       [-1380, -700, 92, 168], [-1510, -715, 74, 124], [-1240, -685, 62, 100],
@@ -484,8 +614,8 @@ export function buildAlpine(scene: THREE.Scene): void {
     ];
     const base = new THREE.ConeGeometry(1, 1, 7).translate(0, 0.5, 0);
     const cap = new THREE.ConeGeometry(1, 1, 7).translate(0, 0.5, 0);
-    const imB = new THREE.InstancedMesh(base, new THREE.MeshBasicMaterial({ color: 0x2b3f5e }), peaks.length);
-    const imC = new THREE.InstancedMesh(cap, new THREE.MeshBasicMaterial({ color: 0xbdd6f2 }), peaks.length);
+    const imB = new THREE.InstancedMesh(base, new THREE.MeshBasicMaterial({ color: 0x7d94b0, fog: false }), peaks.length);
+    const imC = new THREE.InstancedMesh(cap, new THREE.MeshBasicMaterial({ color: 0xf1f5fa, fog: false }), peaks.length);
     imB.frustumCulled = false;
     imC.frustumCulled = false;
     for (let i = 0; i < peaks.length; i++) {
@@ -497,117 +627,212 @@ export function buildAlpine(scene: THREE.Scene): void {
       dummy.updateMatrix();
       imB.setMatrixAt(i, dummy.matrix);
       dummy.position.set(p[0], -4 + hb - 2, p[1]);
-      dummy.scale.set(p[2] * 0.56, p[3] * 0.5 + 2, p[2] * 0.56);
+      dummy.scale.set(p[2] * 0.66, p[3] * 0.5 + 2, p[2] * 0.66);
       dummy.updateMatrix();
       imC.setMatrixAt(i, dummy.matrix);
     }
     group.add(imB, imC);
   }
 
-  /* ---------- Neon lamp posts and their glow ---------- */
+  /* ---------- Rally props: marker poles with tape, barrier boards, flags ---------- */
+  // Thin marker poles with tape ribbons, both sides of the road.
   {
-    const poleGeo = new THREE.BoxGeometry(0.2, 6.2, 0.2).translate(0, 3.1, 0);
-    const headGeo = new THREE.BoxGeometry(0.95, 0.2, 0.42);
-    const poles = new THREE.InstancedMesh(poleGeo, new THREE.MeshBasicMaterial({ color: 0x142033 }), lamps.length);
-    const heads = new THREE.InstancedMesh(headGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), lamps.length);
-    poles.frustumCulled = false;
-    heads.frustumCulled = false;
-    const gpos = new Float32Array(lamps.length * 3);
-    const gcol = new Float32Array(lamps.length * 3);
-    for (let i = 0; i < lamps.length; i++) {
-      const l = lamps[i]!;
-      dummy.position.set(l.x, 0, l.z);
-      dummy.rotation.set(0, 0, 0);
+    const tex = canvasTex(64, 256, (ctx) => {
+      ctx.clearRect(0, 0, 64, 256);
+      ctx.fillStyle = '#d8572a';
+      ctx.fillRect(29, 8, 6, 248);
+      ctx.fillStyle = 'rgba(70,24,10,0.4)';
+      ctx.fillRect(33, 8, 2, 248);
+      const tape = (y: number, color: string, len: number) => {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 9;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(32, y);
+        ctx.quadraticCurveTo(32 + len * 0.55, y + 4, 32 + len, y + 12);
+        ctx.stroke();
+      };
+      tape(26, '#ffb52e', 26);
+      tape(46, '#f4f1ea', 22);
+      tape(70, '#ffb52e', 24);
+      tape(96, '#e8572b', 20);
+    });
+    const spots: { x: number; z: number; yaw: number }[] = [];
+    for (let s = 10, k = 0; s < PATH_LEN - 10; s += 15, k++) {
+      if (s > TUN0 - 6 && s < TUN1 + 6) continue;
+      const p = pathAt(s);
+      const side = k % 2 === 0 ? 1 : -1;
+      const off = HALF + 1.25;
+      spots.push({ x: p.x - p.tz * side * off, z: p.z + p.tx * side * off, yaw: Math.atan2(-p.tx, -p.tz) });
+    }
+    const geo = new THREE.PlaneGeometry(0.8, 2.8).translate(0, 1.4, 0);
+    const mat = new THREE.MeshBasicMaterial({ map: tex, alphaTest: 0.3, side: THREE.DoubleSide, toneMapped: false, fog: false });
+    const im = new THREE.InstancedMesh(geo, mat, spots.length);
+    im.frustumCulled = false;
+    im.name = 'alpine-poles';
+    for (let i = 0; i < spots.length; i++) {
+      const a = spots[i]!;
+      dummy.position.set(a.x, 0, a.z);
+      dummy.rotation.set(0, a.yaw, 0);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
-      poles.setMatrixAt(i, dummy.matrix);
-      dummy.position.set(l.x, 6.15, l.z);
-      dummy.updateMatrix();
-      heads.setMatrixAt(i, dummy.matrix);
-      col.set(l.c);
-      heads.setColorAt(i, col);
-      gpos[i * 3] = l.x;
-      gpos[i * 3 + 1] = 6.15;
-      gpos[i * 3 + 2] = l.z;
-      gcol[i * 3] = col.r;
-      gcol[i * 3 + 1] = col.g;
-      gcol[i * 3 + 2] = col.b;
+      im.setMatrixAt(i, dummy.matrix);
     }
-    if (heads.instanceColor) heads.instanceColor.needsUpdate = true;
-    const ggeo = new THREE.BufferGeometry();
-    ggeo.setAttribute('position', new THREE.BufferAttribute(gpos, 3));
-    ggeo.setAttribute('color', new THREE.BufferAttribute(gcol, 3));
-    const gmat = new THREE.PointsMaterial({
-      map: glowTex(64, 255, 255, 255, 0.9),
-      vertexColors: true,
-      size: 5.2,
-      sizeAttenuation: true,
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      toneMapped: false,
-    });
-    const glows = new THREE.Points(ggeo, gmat);
-    glows.frustumCulled = false;
-    group.add(poles, heads, glows);
+    group.add(im);
   }
-
-  /* ---------- Neon signs (the only colour out here) ---------- */
+  // Small red and white barrier boards on the outside of every corner.
   {
-    const sign = (text: string, color: string) =>
-      canvasTex(512, 128, (ctx, w, h) => {
+    const tex = canvasTex(256, 128, (ctx, w, h) => {
+      ctx.clearRect(0, 0, w, h);
+      ctx.fillStyle = '#5d4f42';
+      ctx.fillRect(34, 70, 12, 58);
+      ctx.fillRect(210, 70, 12, 58);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(6, 12, 244, 62);
+      ctx.clip();
+      ctx.fillStyle = '#f2efe8';
+      ctx.fillRect(6, 12, 244, 62);
+      ctx.fillStyle = '#d93a2b';
+      for (let x = -80; x < 300; x += 56) {
+        ctx.beginPath();
+        ctx.moveTo(x, 74);
+        ctx.lineTo(x + 28, 74);
+        ctx.lineTo(x + 62, 12);
+        ctx.lineTo(x + 34, 12);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+      ctx.strokeStyle = 'rgba(40,30,20,0.55)';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(6, 12, 244, 62);
+    });
+    const spots: { x: number; z: number; yaw: number; flip: number }[] = [];
+    for (const c of corners) {
+      const outside = -c.sign;
+      for (let s = Math.max(6, c.s - 10); s < Math.min(PATH_LEN - 6, c.s + c.len + 8); s += 8) {
+        if (s > TUN0 - 4 && s < TUN1 + 4) continue;
+        const p = pathAt(s);
+        const off = HALF + 1.65;
+        spots.push({ x: p.x - p.tz * outside * off, z: p.z + p.tx * outside * off, yaw: Math.atan2(-p.tx, -p.tz), flip: s % 16 < 8 ? 1 : -1 });
+      }
+    }
+    const geo = new THREE.PlaneGeometry(2.0, 1.0).translate(0, 0.5, 0);
+    const mat = new THREE.MeshBasicMaterial({ map: tex, alphaTest: 0.3, side: THREE.DoubleSide, toneMapped: false, fog: false });
+    const im = new THREE.InstancedMesh(geo, mat, Math.max(1, spots.length));
+    im.frustumCulled = false;
+    im.name = 'alpine-boards';
+    for (let i = 0; i < spots.length; i++) {
+      const a = spots[i]!;
+      dummy.position.set(a.x, 0, a.z);
+      dummy.rotation.set(0, a.yaw, 0);
+      dummy.scale.set(a.flip, 1, 1);
+      dummy.updateMatrix();
+      im.setMatrixAt(i, dummy.matrix);
+    }
+    im.count = spots.length;
+    group.add(im);
+  }
+  // Flags: start, tunnel mouth, hairpin and finish.
+  {
+    const tex = canvasTex(128, 256, (ctx, w, h) => {
+      ctx.clearRect(0, 0, w, h);
+      ctx.fillStyle = '#e8edf2';
+      ctx.fillRect(22, 6, 5, 250);
+      ctx.fillStyle = 'rgba(70,90,115,0.35)';
+      ctx.fillRect(25, 6, 2, 250);
+      ctx.fillStyle = '#e0492b';
+      ctx.beginPath();
+      ctx.moveTo(27, 12);
+      ctx.lineTo(112, 34);
+      ctx.lineTo(27, 74);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+      ctx.beginPath();
+      ctx.moveTo(27, 34);
+      ctx.lineTo(78, 39);
+      ctx.lineTo(27, 52);
+      ctx.closePath();
+      ctx.fill();
+    });
+    const hair = corners.reduce((a, b) => (b.len > a.len ? b : a), { s: 0, len: 0, sign: 1 });
+    const spots: { s: number; side: number }[] = [
+      { s: 5, side: 1 },
+      { s: 5, side: -1 },
+      { s: Math.max(8, TUN0 - 6), side: 1 },
+      { s: Math.max(8, TUN0 - 6), side: -1 },
+      { s: Math.max(8, Math.min(PATH_LEN - 10, hair.s + hair.len * 0.5)), side: -hair.sign },
+      { s: PATH_LEN - 12, side: 1 },
+      { s: PATH_LEN - 12, side: -1 },
+    ];
+    const geo = new THREE.PlaneGeometry(1.3, 2.6).translate(0, 1.3, 0);
+    const mat = new THREE.MeshBasicMaterial({ map: tex, alphaTest: 0.3, side: THREE.DoubleSide, toneMapped: false, fog: false });
+    const im = new THREE.InstancedMesh(geo, mat, spots.length);
+    im.frustumCulled = false;
+    im.name = 'alpine-flags';
+    for (let i = 0; i < spots.length; i++) {
+      const f = spots[i]!;
+      const p = pathAt(f.s);
+      const off = HALF + 1.5;
+      dummy.position.set(p.x - p.tz * f.side * off, 0, p.z + p.tx * f.side * off);
+      dummy.rotation.set(0, Math.atan2(-p.tx, -p.tz) + f.side * 0.5, 0);
+      dummy.scale.set(f.side, 1, 1);
+      dummy.updateMatrix();
+      im.setMatrixAt(i, dummy.matrix);
+    }
+    group.add(im);
+  }
+  // Wooden signboards: plain paint on wood, no glow.
+  {
+    const board = (text: string) =>
+      canvasTex(512, 256, (ctx, w, h) => {
         ctx.clearRect(0, 0, w, h);
+        ctx.fillStyle = '#6a5643';
+        ctx.fillRect(148, 128, 16, 128);
+        ctx.fillRect(348, 128, 16, 128);
+        ctx.fillStyle = '#c9a36b';
+        ctx.fillRect(18, 14, 476, 138);
+        ctx.strokeStyle = 'rgba(96,68,38,0.4)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(18, 62);
+        ctx.lineTo(494, 60);
+        ctx.moveTo(18, 106);
+        ctx.lineTo(494, 108);
+        ctx.stroke();
+        ctx.strokeStyle = '#7a5a36';
+        ctx.lineWidth = 8;
+        ctx.strokeRect(18, 14, 476, 138);
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.font = '700 64px "Arial Narrow", Arial, sans-serif';
-        ctx.shadowColor = color;
-        ctx.shadowBlur = 22;
-        ctx.fillStyle = color;
-        ctx.fillText(text, w / 2, h / 2 + 2);
-        ctx.shadowBlur = 8;
-        ctx.fillText(text, w / 2, h / 2 + 2);
-        ctx.shadowBlur = 0;
-        ctx.fillStyle = 'rgba(255,255,255,0.86)';
-        ctx.fillText(text, w / 2, h / 2 + 2);
+        ctx.font = '700 66px "Arial Narrow", Arial, sans-serif';
+        ctx.fillStyle = 'rgba(255,240,210,0.5)';
+        ctx.fillText(text, w / 2 + 2, 85);
+        ctx.fillStyle = '#3a2a17';
+        ctx.fillText(text, w / 2, 83);
       });
-    const defs: { x: number; z: number; text: string; color: string; w: number }[] = [
-      { x: -1080, z: -205, text: 'ALPINE PASS', color: '#3fd8ff', w: 15 },
-      { x: -1633, z: -648, text: 'SUMMIT', color: '#ff5cb4', w: 12 },
-      { x: -1662, z: -914, text: 'TUNNEL', color: '#ffb45c', w: 11 },
-      { x: -1040, z: -716, text: 'FINISH', color: '#3fd8ff', w: 12 },
+    const defs: { x: number; z: number; text: string; w: number }[] = [
+      { x: -1080, z: -205, text: 'ALPINE PASS', w: 6.4 },
+      { x: -1633, z: -648, text: 'SUMMIT', w: 5.4 },
+      { x: -1662, z: -914, text: 'TUNNEL', w: 5.0 },
+      { x: -1040, z: -716, text: 'FINISH', w: 5.4 },
     ];
     for (const d of defs) {
       const s = sNear(d.x, d.z);
       const p = pathAt(s);
       const side = -1;
-      const off = HALF + 4.2;
+      const off = HALF + 4.8;
       const mesh = new THREE.Mesh(
-        new THREE.PlaneGeometry(d.w, d.w * 0.25),
-        new THREE.MeshBasicMaterial({ map: sign(d.text, d.color), transparent: true, side: THREE.DoubleSide, toneMapped: false, depthWrite: false }),
+        new THREE.PlaneGeometry(d.w, d.w * 0.5).translate(0, d.w * 0.25, 0),
+        new THREE.MeshBasicMaterial({ map: board(d.text), alphaTest: 0.3, side: THREE.DoubleSide, toneMapped: false, fog: false }),
       );
-      mesh.position.set(p.x - p.tz * side * off, 5.6, p.z + p.tx * side * off);
+      mesh.position.set(p.x - p.tz * side * off, 1.6, p.z + p.tx * side * off);
       mesh.rotation.y = Math.atan2(-p.tx, -p.tz) - side * 0.35;
       group.add(mesh);
     }
   }
-
-  /* ---------- Headlight pool on the snow ---------- */
-  const poolTex = canvasTex(128, 128, (ctx, w, h) => {
-    ctx.clearRect(0, 0, w, h);
-    const g = ctx.createRadialGradient(w / 2, h * 0.45, 0, w / 2, h * 0.45, w * 0.5);
-    g.addColorStop(0, 'rgba(210,232,255,0.55)');
-    g.addColorStop(0.4, 'rgba(150,190,240,0.22)');
-    g.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, w, h);
-  });
-  const pool = new THREE.Mesh(
-    new THREE.PlaneGeometry(20, 34).rotateX(-Math.PI / 2),
-    new THREE.MeshBasicMaterial({ map: poolTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }),
-  );
-  pool.name = 'alpine-headlight-pool';
-  pool.frustumCulled = false;
-  group.add(pool);
 
   /* ---------- Snow spray off the wheels (one Points object) ---------- */
   const SPRAY_N = 300;
@@ -620,14 +845,15 @@ export function buildAlpine(scene: THREE.Scene): void {
   const spray = new THREE.Points(
     sGeo,
     new THREE.PointsMaterial({
-      map: glowTex(64, 232, 242, 255, 0.85),
-      color: 0xcfe0f4,
-      size: 1.35,
+      map: glowTex(64, 255, 255, 255, 0.9),
+      color: 0xffffff,
+      size: 1.5,
       sizeAttenuation: true,
       transparent: true,
-      opacity: 0.5,
+      opacity: 0.52,
       depthWrite: false,
       toneMapped: false,
+      fog: false,
     }),
   );
   spray.frustumCulled = false;
@@ -646,21 +872,22 @@ export function buildAlpine(scene: THREE.Scene): void {
   const flakes = new THREE.Points(
     fGeo,
     new THREE.PointsMaterial({
-      map: glowTex(32, 226, 240, 255, 0.95),
-      color: 0xd7e6fa,
-      size: 0.42,
+      map: glowTex(32, 255, 255, 255, 0.95),
+      color: 0xffffff,
+      size: 0.36,
       sizeAttenuation: true,
       transparent: true,
-      opacity: 0.85,
+      opacity: 0.7,
       depthWrite: false,
       toneMapped: false,
+      fog: false,
     }),
   );
   flakes.frustumCulled = false;
   flakes.name = 'alpine-flakes';
   group.add(flakes);
 
-  /* ---------- Film colour grade overlay ---------- */
+  /* ---------- Day screen hook (body class; the grade itself is in the post shader) ---------- */
   const grade = document.createElement('div');
   grade.id = 'alpineGrade';
   grade.setAttribute('aria-hidden', 'true');
@@ -668,13 +895,13 @@ export function buildAlpine(scene: THREE.Scene): void {
 
   sys = {
     group,
-    lamps,
     corners,
     spray: { pos: sPos, vel: sVel, life: sLife, bi: 0, acc: 0, side: 1, geo: sGeo },
     flakes: { pos: fPos, geo: fGeo },
-    pool,
     inAlpine: false,
     grade,
+    sky,
+    sun,
   };
 }
 
@@ -714,7 +941,7 @@ export function alpineSpray(x: number, z: number, heading: number, speed: number
   });
 }
 
-/** Per-frame update: snow spray, snowfall, headlight pool and the colour grade. */
+/** Per-frame update: snow spray, snowfall, sky and sun follow, day body class. */
 export function alpineFrame(dt: number, time: number, camera: THREE.Camera, carX: number, carZ: number, heading: number, speed: number): void {
   if (!sys) return;
   const cam = camera.position;
@@ -734,6 +961,10 @@ export function alpineFrame(dt: number, time: number, camera: THREE.Camera, carX
     }
   }
   if (!inA) return;
+
+  // Sky dome and sun travel with the camera, so the horizon and sun stay far away.
+  sys.sky.position.copy(cam);
+  sys.sun.position.copy(cam).addScaledVector(SUN_DIR, 470);
 
   const d = Math.min(dt, 0.05);
   const sp = sys.spray;
@@ -790,8 +1021,4 @@ export function alpineFrame(dt: number, time: number, camera: THREE.Camera, carX
     fp[i * 3 + 2] = z;
   }
   (sys.flakes.geo.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
-
-  // Headlight pool: a soft glow on the snow in front of the car.
-  sys.pool.position.set(carX - Math.sin(heading) * 15, 0.075, carZ - Math.cos(heading) * 15);
-  sys.pool.rotation.y = heading;
 }
