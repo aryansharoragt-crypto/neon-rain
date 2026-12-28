@@ -149,6 +149,10 @@ export const VolumetricShader = {
     uFogDensity: { value: FOG_DENSITY },
     uFogColor: { value: noisyUniformColor() },
     uMaxDist: { value: 180 },
+    // Day branch, used only inside the Alpine Pass district (0 = night city, unchanged).
+    uDay: { value: 0 },
+    uDayHaze: { value: 0.0021 },
+    uHazeColor: { value: new THREE.Vector3(0.70, 0.82, 0.95) },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -170,6 +174,8 @@ export const VolumetricShader = {
     uniform int uLightCount;
     uniform float uDensity, uFogDensity, uMaxDist;
     uniform vec3 uFogColor;
+    uniform float uDay, uDayHaze;
+    uniform vec3 uHazeColor;
     varying vec2 vUv;
 
     void main() {
@@ -186,6 +192,16 @@ export const VolumetricShader = {
       float sceneDist = length(ray);
       vec3 rd = ray / max(sceneDist, 0.001);
       float tEnd = min(sceneDist, uMaxDist);
+
+      if (uDay > 0.5) {
+        // Daylight mountain haze: far peaks melt into the pale sky colour.
+        // Sky pixels (depth 1, the sky dome writes no depth) stay as drawn.
+        float isSky = step(0.99999, depth);
+        float hz = 1.0 - exp(-sceneDist * uDayHaze);
+        vec3 dayCol = mix(base, uHazeColor, clamp(hz, 0.0, 1.0) * (1.0 - isSky));
+        gl_FragColor = vec4(dayCol, 1.0);
+        return;
+      }
 
       // Single-scattering airlight from a point light in a uniform medium.
       // The closed form of integral(dt / (h^2 + (t-tc)^2)) gives a soft halo
@@ -222,6 +238,8 @@ export const ColorGradeShader = {
     uExposure: { value: 1.12 },
     uVignette: { value: 0.55 },
     uSpeed: { value: 0 },
+    // Day branch, used only inside the Alpine Pass district (0 = night city, unchanged).
+    uDay: { value: 0 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -233,7 +251,7 @@ export const ColorGradeShader = {
   fragmentShader: /* glsl */ `
     precision highp float;
     uniform sampler2D tDiffuse;
-    uniform float uTime, uExposure, uVignette, uSpeed;
+    uniform float uTime, uExposure, uVignette, uSpeed, uDay;
     uniform vec2 uResolution;
     varying vec2 vUv;
 
@@ -284,6 +302,23 @@ export const ColorGradeShader = {
 
       col *= uExposure;
       col = aces(col);
+
+      if (uDay > 0.5) {
+        // Clean film grade for the daylight Alpine Pass: cool, high contrast,
+        // slightly desaturated, with a light vignette and light grain.
+        float dLum = dot(col, vec3(0.2126, 0.7152, 0.0722));
+        col = mix(vec3(dLum), col, 0.86);
+        col *= mix(vec3(0.93, 0.98, 1.07), vec3(1.05, 1.0, 0.94), smoothstep(0.1, 0.8, dLum));
+        col = clamp(col, 0.0, 1.0);
+        col = mix(col, col * col * (3.0 - 2.0 * col), 0.6);
+        float dVig = smoothstep(1.05, 0.32, sqrt(r2) * 1.3);
+        col *= mix(1.0, dVig, uVignette);
+        float dG = hash(vUv * uResolution + fract(uTime) * vec2(37.0, 17.0));
+        col += (dG - 0.5) * 0.014;
+        col = clamp(col, 0.0, 1.0);
+        gl_FragColor = vec4(linearToSRGB(col), 1.0);
+        return;
+      }
 
       // Teal and cyan shadows, warm amber highlights.
       float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
