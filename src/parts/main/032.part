@@ -67,6 +67,14 @@
   const AUTO_WINDOW = isTouchUi ? 1.0 : 1.5;
   const AUTO_UP_WINDOWS = isTouchUi ? 3 : 2;
   const Q_ORDER: QualityId[] = ['low', 'medium', 'high'];
+  // After a drop, AUTO waits before it climbs again, and the wait doubles when a climb
+  // fails soon after. This stops a tier that is too slow from flipping on and off.
+  const AUTO_HOLD = isTouchUi ? 6 : 8;
+  let autoHold = 0;
+  let autoHoldNext = AUTO_HOLD;
+  let autoLastClimb = -999;
+  let autoSkip = false; // the frame that carries a quality switch is not a perf sample
+  let autoClock = 0;
   function autoQuality(rawDt: number) {
     if (fixedQuality || qualityPref !== 'auto') return;
     if (!cinematic || mode === 'title' || mode === 'paused' || document.hidden) {
@@ -75,6 +83,23 @@
       perfFrames = 0;
       return;
     }
+    if (autoSkip) {
+      // The switch itself (target alloc, shader compile) must not count as a bad frame.
+      autoSkip = false;
+      perfWarm = 0;
+      perfAccum = 0;
+      perfFrames = 0;
+      return;
+    }
+    if (rawDt > 0.75) {
+      // Tab switch, long stall or district build: start the measurement again.
+      perfWarm = 0;
+      perfAccum = 0;
+      perfFrames = 0;
+      return;
+    }
+    autoClock += rawDt;
+    if (autoHold > 0) autoHold = Math.max(0, autoHold - rawDt);
     perfWarm += rawDt;
     if (perfWarm < AUTO_WARM) return;
     perfAccum += rawDt;

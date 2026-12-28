@@ -193,6 +193,13 @@
   updateTiltUi();
   updateHud(0, true);
   updateCamera(0);
+  // Warm the post passes too (hidden behind the loading screen): on LOW they are off, so
+  // without this their shaders would compile on the first AUTO climb or quality pick.
+  try {
+    pipeline.warmPost();
+  } catch {
+    // Warm-up is an optimisation only.
+  }
 
   setProgress(0.97, 'Ready');
   requestAnimationFrame((now) => {
