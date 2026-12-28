@@ -1,0 +1,158 @@
+  }
+
+  function netShowNotice(title: string, text: string): void {
+    if (netEl.noticeTitle) netEl.noticeTitle.textContent = title;
+    if (netEl.noticeText) netEl.noticeText.textContent = text;
+    netEl.notice?.classList.remove('hidden');
+  }
+
+  /** SOLO or ONLINE on the race setup sheet. */
+  function netSetMode(mode: 'solo' | 'online'): void {
+    room.mode = mode;
+    document.body.classList.toggle('race-online', mode === 'online');
+    netEl.toggle?.querySelectorAll<HTMLElement>('.race-opt').forEach((b) => b.classList.toggle('active', b.dataset.net === mode));
+    netEl.panel?.classList.toggle('hidden', mode !== 'online');
+    document.getElementById('raceGoBtn')?.classList.toggle('hidden', mode === 'online');
+    netRefresh();
+  }
+
+  function netSetupOpened(): void {
+    netSetMode(room.mode);
+  }
+
+  /** Leave the room, if there is one: the host ends it for everyone, a guest just leaves. */
+  function netLeaveIfActive(): void {
+    if (room.phase === 'closed') return;
+    netLeaveSession(roomIsHost() ? 'end' : 'leave');
+  }
+
+  /** Copy the room code to the clipboard, with an old-browser fallback. */
+  function netCopyCode(): void {
+    const code = Net.code || '';
+    if (!code) return;
+    const done = () => showToast(`<b>CODE COPIED</b> · ${code}`, 1600);
+    const fallback = () => {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = code;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        done();
+      } catch {
+        showToast(`<b>ROOM CODE</b> · ${code}`, 2200);
+      }
+    };
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        navigator.clipboard.writeText(code).then(done, fallback);
+        return;
+      }
+    } catch {
+      // Use the fallback below.
+    }
+    fallback();
+  }
+
+  netEl.toggle?.querySelectorAll<HTMLElement>('.race-opt').forEach((b) => {
+    b.addEventListener('click', () => {
+      const m = b.dataset.net === 'online' ? 'online' : 'solo';
+      if (m !== room.mode) {
+        if (room.phase !== 'closed') netLeaveIfActive();
+        netSetMode(m);
+      }
+      b.blur();
+    });
+  });
+  // Bots: AUTO fills every spare grid slot up to 6 cars; a number sets the bot count.
+  document.querySelectorAll<HTMLButtonElement>('#raceBotOpts .race-opt').forEach((b) => {
+    b.addEventListener('click', () => {
+      if (b.dataset.bots === 'auto') room.botsAuto = true;
+      else {
+        room.botsAuto = false;
+        room.botsN = Math.max(3, Math.min(5, Math.round(Number(b.dataset.bots) || 4)));
+      }
+      netRefreshBots();
+      if (roomIsHost() && room.phase === 'lobby') {
+        netSendRoom();
+        netRefresh();
+      }
+      b.blur();
+    });
+  });
+  document.querySelectorAll<HTMLButtonElement>('#raceTrackOpts .race-opt').forEach((b) => {
+    b.addEventListener('click', () => {
+      if (roomIsHost() && room.phase === 'lobby') {
+        netSendRoom();
+        netRefresh();
+      }
+    });
+  });
+  document.querySelectorAll<HTMLButtonElement>('#raceDiffOpts .race-opt').forEach((b) => {
+    b.addEventListener('click', () => {
+      if (roomIsHost() && room.phase === 'lobby') {
+        netSendRoom();
+        netRefresh();
+      }
+    });
+  });
+  netEl.code?.addEventListener('input', () => {
+    if (!netEl.code) return;
+    const v = netCleanCode(netEl.code.value);
+    if (netEl.code.value !== v) netEl.code.value = v;
+    if (netEl.entryMsg) netEl.entryMsg.textContent = '';
+  });
+  netEl.code?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      netDoJoin();
+    }
+  });
+  netEl.name?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (netEl.code && netEl.code.value.trim()) netDoJoin();
+      else netDoCreate();
+    }
+  });
+  netEl.create?.addEventListener('click', () => {
+    audio.ensure();
+    netDoCreate();
+    (netEl.create as HTMLElement | null)?.blur();
+  });
+  netEl.join?.addEventListener('click', () => {
+    audio.ensure();
+    netDoJoin();
+    (netEl.join as HTMLElement | null)?.blur();
+  });
+  netEl.start?.addEventListener('click', () => {
+    audio.ensure();
+    roomStartRace();
+    (netEl.start as HTMLElement | null)?.blur();
+  });
+  netEl.leave?.addEventListener('click', () => {
+    const wasRacing = mode === 'race' || mode === 'result';
+    netLeaveIfActive();
+    if (wasRacing) {
+      // Left the room mid-race: back to the title instead of an empty mirror race.
+      leaveRaceToTitle();
+      showToast('<b>ROOM CLOSED</b> · You left the room. Play solo or create a new room.', 2600);
+    }
+    (netEl.leave as HTMLElement | null)?.blur();
+  });
+  netEl.copy?.addEventListener('click', () => {
+    netCopyCode();
+    (netEl.copy as HTMLElement | null)?.blur();
+  });
+  netEl.noticeBtn?.addEventListener('click', () => {
+    netEl.notice?.classList.add('hidden');
+    (netEl.noticeBtn as HTMLElement | null)?.blur();
+  });
+  window.addEventListener('pagehide', () => {
+    if (room.phase !== 'closed') netLeaveIfActive();
+  });
+
