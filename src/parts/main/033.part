@@ -72,6 +72,7 @@
     alpineFrame(dt, time, camera, C.x, C.z, C.heading, C.speedF);
     city.group.visible = !alpineActive(); // the alpine district replaces the city view
     pipeline.setAlpineDay(alpineActive()); // daylight post look for Alpine Pass, night look everywhere else
+    scene.fog = alpineActive() || !cinematic ? null : nightFog; // no city night fog over the snow stage
     car.setGlow(!alpineActive()); // no neon glow in Alpine daylight
     updateVolumetricLights(dt);
 

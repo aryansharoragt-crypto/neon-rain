@@ -13,7 +13,7 @@
 
   function openTiltPanel() {
     if (!isTouchUi || tiltPanelOpen) return;
-    tiltResumeAfter = mode === 'playing' || mode === 'free' || mode === 'chase';
+    tiltResumeAfter = mode === 'playing' || mode === 'free' || mode === 'chase' || mode === 'race';
     if (tiltResumeAfter) {
       pauseGame();
       els.paused.classList.add('hidden');
