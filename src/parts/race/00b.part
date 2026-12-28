@@ -1,3 +1,5 @@
+import { ALPINE_PATH } from './layout';
+
 /** A set piece along the course: covered tunnel, ramp jump, giant ring gate or reactor core. */
 type CourseZone =
   | { k: 'tunnel'; s0: number; s1: number; w: number }
@@ -328,10 +330,35 @@ function courseReactor(): RaceCourse {
   return c;
 }
 
+function courseAlpine(): RaceCourse {
+  // The mountain road starts with a short run-in before the start line; the course starts at the line.
+  let i0 = 0;
+  while (i0 < ALPINE_PATH.length - 1 && ALPINE_PATH[i0]!.z > -119) i0++;
+  const c = resampleCourse(ALPINE_PATH.slice(i0), false, 1);
+  c.id = 'alpine';
+  for (let i = 0; i < c.pts.length; i++) {
+    if (c.cum[i]! > 2000 && c.pts[i]!.z >= -385) {
+      c.finishS = c.cum[i]!;
+      break;
+    }
+  }
+  c.sectors = [c.finishS / 3, (c.finishS * 2) / 3];
+  const rp = courseSNear(c, -1670, -852);
+  const t0 = courseSNear(c, -1670, -958);
+  const t1 = courseSNear(c, -1670, -1032);
+  c.zones = [
+    { k: 'ramp', s: rp, len: 12, h: 2.4, air: 44, w: 19 },
+    { k: 'ring', s: t0, w: 13, color: 0x9fdcff },
+    { k: 'tunnel', s0: t0, s1: t1, w: 26 },
+  ];
+  return c;
+}
+
 function courseFor(id: RaceTrackId): RaceCourse {
   if (id === 'sprint') return courseSprint();
   if (id === 'downtown') return courseDowntown();
   if (id === 'reactor') return courseReactor();
+  if (id === 'alpine') return courseAlpine();
   return courseCircuit();
 }
 
