@@ -31,7 +31,9 @@
   /** Place one bot's roof-number and name-tag cards (instances i and n+i) or park them when far. */
   function placeBotCard(i: number, v: BotVisual, x: number, y: number, z: number, heading: number, dd: number): void {
     const n = kit.bots.length;
-    if (dd < 75) {
+    // The card shader fades both cards out completely by 280 m (night fog + distance band),
+    // so the hard park at 284 m never pops while a card is still visible.
+    if (dd < 284) {
       _numOff.makeTranslation(0, v.numY, v.numZ);
       _numM.makeRotationY(heading).setPosition(x, y, z).multiply(_numOff);
       kit.cards.setMatrixAt(i, _numM);
@@ -39,7 +41,7 @@
       kit.cards.setMatrixAt(i, _hideM);
     }
     // On the snow stage the floating name tags are hidden (clean view; roof numbers stay).
-    if (dd < 90 && !kit.snow) {
+    if (dd < 284 && !kit.snow) {
       kit.cards.setMatrixAt(n + i, _numM.identity().setPosition(x, y + v.tagY, z));
     } else {
       kit.cards.setMatrixAt(n + i, _hideM);
@@ -50,6 +52,11 @@
     const c = course;
     const px = lastP ? lastP.x : 0;
     const pz = lastP ? lastP.z : 0;
+    // Night fog on the roof-number/name-tag cards; plain daylight on the snow stage.
+    const cardMat = kit.cards.material as unknown as THREE.ShaderMaterial;
+    if (cardMat.uniforms.uFogOn) cardMat.uniforms.uFogOn.value = kit.snow ? 0 : 1;
+    const solidMat = kit.solid.material as unknown as THREE.ShaderMaterial;
+    if (solidMat.uniforms.uFogOn) solidMat.uniforms.uFogOn.value = kit.snow ? 0 : 1;
     for (let i = 0; i < kit.bots.length; i++) {
       const v = kit.bots[i]!;
       const b = bots[i];
@@ -62,8 +69,8 @@
       v.grp.visible = true;
       v.grp.position.set(b.x, by, b.z);
       v.grp.rotation.y = b.heading;
-      // Bot body carries full detail at every distance (merged). Roof number draws within 75 m,
-      // name tag within 90 m: both are instances of one shared card draw.
+      // Bot body carries full detail at every distance (merged). Roof number and name tag
+      // fade with fog and draw up to 284 m: both are instances of one shared card draw.
       placeBotCard(i, v, b.x, by, b.z, b.heading, Math.hypot(b.x - px, b.z - pz));
       if (c && c.id === 'alpine') alpineSpray(b.x, b.z, b.heading, b.speed);
     }

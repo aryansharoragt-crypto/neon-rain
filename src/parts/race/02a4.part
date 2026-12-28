@@ -29,8 +29,16 @@
  * every other part is flat colour. DoubleSide so the gate banner reads from both ways.
  */
 function raceSolidMat(map: THREE.Texture): THREE.ShaderMaterial {
+  // Night fog (same FogExp2 as the city: FOG_COLOR 0x0e141f, FOG_DENSITY 0.0066) fades the
+  // race kit (gates, tunnel arches, ring gates, cores) into the dark, so the far ones never
+  // glow through the fog. uFogOn = 0 on the snow stage (plain daylight, no night fog).
   return new THREE.ShaderMaterial({
-    uniforms: { map: { value: map } },
+    uniforms: {
+      map: { value: map },
+      uFogColor: { value: new THREE.Color(0.055, 0.078, 0.122) },
+      uFogDensity: { value: 0.0066 },
+      uFogOn: { value: 1 },
+    },
     side: THREE.DoubleSide,
     vertexShader: /* glsl */ `
       attribute float aPart;
@@ -41,26 +49,35 @@ function raceSolidMat(map: THREE.Texture): THREE.ShaderMaterial {
       varying vec3 vCol;
       varying vec2 vUv2;
       varying float vGate;
+      varying float vDepth;
       void main() {
         vCol = aColor * aVCol;
         vUv2 = aUv;
         vGate = step(4.5, aKind);
         if (abs(aPart - aKind) > 0.5) {
+          vDepth = 0.0;
           gl_Position = vec4(3.0, 3.0, 3.0, 1.0);
           return;
         }
-        gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+        vec4 mv = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+        vDepth = -mv.z;
+        gl_Position = projectionMatrix * mv;
       }
     `,
     fragmentShader: /* glsl */ `
       uniform sampler2D map;
+      uniform vec3 uFogColor;
+      uniform float uFogDensity;
+      uniform float uFogOn;
       varying vec3 vCol;
       varying vec2 vUv2;
       varying float vGate;
+      varying float vDepth;
       void main() {
         vec4 c = texture2D(map, vUv2);
         vec3 t = mix(vec3(1.0), c.rgb, vGate);
-        gl_FragColor = vec4(vCol * t, 1.0);
+        float fogF = uFogOn * (1.0 - exp(-uFogDensity * uFogDensity * vDepth * vDepth));
+        gl_FragColor = vec4(mix(vCol * t, uFogColor, fogF), 1.0);
       }
     `,
   });

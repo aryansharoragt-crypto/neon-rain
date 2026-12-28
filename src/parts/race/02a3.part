@@ -18,8 +18,19 @@
  *   1 = camera-facing quad centred on the instance position (name tag).
  */
 function botCardsMat(atlas: THREE.Texture, cols: number, rows: number): THREE.ShaderMaterial {
+  // Night fog (same FogExp2 as the city: FOG_COLOR 0x0e141f, FOG_DENSITY 0.0066) fades the
+  // cards into the dark, and a short distance band fades them out completely before the
+  // instance is parked, so a card never pops out while it is still visible. On the snow
+  // stage (uFogOn = 0) only the distance band runs, so tags fade out in plain daylight too.
   return new THREE.ShaderMaterial({
-    uniforms: { map: { value: atlas }, uInv: { value: new THREE.Vector2(1 / cols, 1 / rows) } },
+    uniforms: {
+      map: { value: atlas },
+      uInv: { value: new THREE.Vector2(1 / cols, 1 / rows) },
+      uFogColor: { value: new THREE.Color(0.055, 0.078, 0.122) },
+      uFogDensity: { value: 0.0066 },
+      uFogOn: { value: 1 },
+      uHide: { value: new THREE.Vector2(190, 280) },
+    },
     transparent: true,
     depthWrite: false,
     side: THREE.DoubleSide,
@@ -29,6 +40,7 @@ function botCardsMat(atlas: THREE.Texture, cols: number, rows: number): THREE.Sh
       attribute float aBill;
       uniform vec2 uInv;
       varying vec2 vUv;
+      varying float vDepth;
       void main() {
         vUv = uv * uInv + aCell;
         vec4 mv;
@@ -38,16 +50,24 @@ function botCardsMat(atlas: THREE.Texture, cols: number, rows: number): THREE.Sh
           mv = modelViewMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
           mv.xy += position.xy * aSize;
         }
+        vDepth = -mv.z;
         gl_Position = projectionMatrix * mv;
       }
     `,
     fragmentShader: /* glsl */ `
       uniform sampler2D map;
+      uniform vec3 uFogColor;
+      uniform float uFogDensity;
+      uniform float uFogOn;
+      uniform vec2 uHide;
       varying vec2 vUv;
+      varying float vDepth;
       void main() {
         vec4 c = texture2D(map, vUv);
         if (c.a < 0.02) discard;
-        gl_FragColor = c;
+        float fogF = uFogOn * (1.0 - exp(-uFogDensity * uFogDensity * vDepth * vDepth));
+        float farF = 1.0 - smoothstep(uHide.x, uHide.y, vDepth);
+        gl_FragColor = vec4(mix(c.rgb, uFogColor, fogF), c.a * (1.0 - fogF) * farF);
       }
     `,
   });
