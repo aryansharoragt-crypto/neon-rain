@@ -1,0 +1,287 @@
+  /* ---------------- Online guest: mirror of the host's race ---------------- */
+
+  let mirrorLeftSig = '';
+
+  interface MirrorState {
+    botN: number;
+    total: number; // cars in the snapshot: bots first, then humans
+    tx: number[];
+    tz: number[];
+    th: number[];
+    x: number[];
+    z: number[];
+    h: number[];
+    p: number[];
+    l: number[];
+    f: number[];
+    bl: number[];
+    lf: number[];
+    ph: 'cd' | 'r' | 'd';
+    cd: number;
+    go: number;
+    tm: number;
+    youIdx: number;
+    youX: number;
+    youZ: number;
+    youH: number;
+    youSpeed: number;
+  }
+
+  function startMirror(next: { track: RaceTrackId; bots: number; difficulty: RaceDifficulty; humans: RaceHuman[]; youId: string }): RaceGridPose {
+    const track: RaceTrackId = next.track === 'sprint' ? 'sprint' : 'circuit';
+    const difficulty: RaceDifficulty = next.difficulty === 'easy' || next.difficulty === 'hard' ? next.difficulty : 'normal';
+    const humans = next.humans.slice(0, 6);
+    let yi = humans.findIndex((h) => h.id === next.youId);
+    if (yi < 0) {
+      humans.push({ id: next.youId, name: 'YOU' });
+      yi = humans.length - 1;
+    }
+    const n = Math.max(0, Math.min(5, Math.round(Number(next.bots) || 0), 6 - humans.length));
+    online = true;
+    mirror = true;
+    pendingResult = null;
+    mirrorLeftSig = '';
+    humanIds = humans.map((h) => h.id);
+    humanNames = humans.map((h) => h.name);
+    bots = [];
+    remotes = [];
+    setup = { track, bots: n, difficulty, online: true, humans };
+    const c = courseFor(track);
+    course = c;
+    vlim = [];
+    grid = gridFor(c, 6);
+    dressCourse(kit, c);
+    const total = n + humans.length;
+    const last = grid[grid.length - 1]!;
+    const ms: MirrorState = {
+      botN: n,
+      total,
+      tx: [],
+      tz: [],
+      th: [],
+      x: [],
+      z: [],
+      h: [],
+      p: [],
+      l: [],
+      f: [],
+      bl: [],
+      lf: [],
+      ph: 'cd',
+      cd: 3,
+      go: 0,
+      tm: 0,
+      youIdx: n + yi,
+      youX: 0,
+      youZ: 0,
+      youH: 0,
+      youSpeed: 0,
+    };
+    for (let i = 0; i < total; i++) {
+      const g = grid[i] ?? last;
+      ms.tx.push(g.x);
+      ms.tz.push(g.z);
+      ms.th.push(g.heading);
+      ms.x.push(g.x);
+      ms.z.push(g.z);
+      ms.h.push(g.heading);
+      ms.p.push(i + 1);
+      ms.l.push(0);
+      ms.f.push(-1);
+      ms.bl.push(-1);
+      ms.lf.push(0);
+    }
+    ms.youX = ms.x[ms.youIdx]!;
+    ms.youZ = ms.z[ms.youIdx]!;
+    ms.youH = ms.h[ms.youIdx]!;
+    mirrorState = ms;
+    setHumanTags(kit, humanNames, humanNames.map(() => false));
+    for (let i = 0; i < kit.bots.length; i++) {
+      const v = kit.bots[i]!;
+      v.grp.visible = i < n;
+      if (i < n) {
+        v.grp.position.set(ms.x[i]!, 0, ms.z[i]!);
+        v.grp.rotation.y = ms.h[i]!;
+      }
+    }
+    for (let j = 0; j < kit.humans.length; j++) {
+      const v = kit.humans[j]!;
+      const idx = n + j;
+      const show = j < humans.length && idx !== ms.youIdx && idx < total;
+      v.grp.visible = show;
+      if (show) {
+        v.grp.position.set(ms.x[idx]!, 0, ms.z[idx]!);
+        v.grp.rotation.y = ms.h[idx]!;
+      }
+    }
+    phase = 'countdown';
+    countdown = 3;
+    goT = 0;
+    raceTime = 0;
+    finishInfo = null;
+    order = [];
+    const g0 = grid[n + yi] ?? last;
+    return { x: g0.x, z: g0.z, heading: g0.heading };
+  }
+
+  /** Newest host snapshot: store the target pose and race state of every car. */
+  function applySnapshot(s: RaceSnapshot): void {
+    const ms = mirrorState;
+    if (!mirror || !ms || !s || !Array.isArray(s.x)) return;
+    const n = Math.min(ms.total, s.x.length);
+    for (let i = 0; i < n; i++) {
+      ms.tx[i] = Number(s.x[i]) || 0;
+      ms.tz[i] = Number(s.z[i]) || 0;
+      ms.th[i] = Number(s.h[i]) || 0;
+      ms.p[i] = Number(s.p?.[i]) || i + 1;
+      ms.l[i] = Number(s.l?.[i]) || 0;
+      ms.f[i] = s.f?.[i] ?? -1;
+      ms.bl[i] = s.bl?.[i] ?? -1;
+      ms.lf[i] = s.lf?.[i] ? 1 : 0;
+    }
+    ms.ph = s.ph === 'r' ? 'r' : s.ph === 'd' ? 'd' : 'cd';
+    ms.cd = Number(s.cd) || 0;
+    ms.go = Number(s.go) || 0;
+    ms.tm = Number(s.tm) || 0;
+    let sig = '';
+    for (let j = 0; j < humanNames.length; j++) sig += ms.lf[ms.botN + j] ? '1' : '0';
+    if (sig !== mirrorLeftSig) {
+      mirrorLeftSig = sig;
+      setHumanTags(kit, humanNames, humanNames.map((_, j) => !!ms.lf[ms.botN + j]));
+    }
+  }
+
+  /** Guest frame: ease every car toward its target and show the result when the host sends it. */
+  function updateMirror(dt: number, time: number): RaceFinishInfo | null {
+    const ms = mirrorState;
+    if (!ms) return null;
+    const k = 1 - Math.exp(-dt * 15);
+    const ko = 1 - Math.exp(-dt * 22);
+    for (let i = 0; i < ms.total; i++) {
+      const dx = ms.tx[i]! - ms.x[i]!;
+      const dz = ms.tz[i]! - ms.z[i]!;
+      const kk = i === ms.youIdx ? ko : k;
+      if (dx * dx + dz * dz > 225) {
+        ms.x[i] = ms.tx[i]!;
+        ms.z[i] = ms.tz[i]!;
+        ms.h[i] = ms.th[i]!;
+      } else {
+        ms.x[i] = ms.x[i]! + dx * kk;
+        ms.z[i] = ms.z[i]! + dz * kk;
+        ms.h[i] = ms.h[i]! + raceWrap(ms.th[i]! - ms.h[i]!) * kk;
+      }
+    }
+    const prevX = ms.youX;
+    const prevZ = ms.youZ;
+    ms.youX = ms.x[ms.youIdx]!;
+    ms.youZ = ms.z[ms.youIdx]!;
+    ms.youH = ms.h[ms.youIdx]!;
+    if (dt > 0.0001) {
+      const vx = (ms.youX - prevX) / dt;
+      const vz = (ms.youZ - prevZ) / dt;
+      const sp = vx * -Math.sin(ms.youH) + vz * -Math.cos(ms.youH);
+      ms.youSpeed += (sp - ms.youSpeed) * (1 - Math.exp(-dt * 10));
+    }
+    for (let i = 0; i < ms.botN && i < kit.bots.length; i++) {
+      const v = kit.bots[i]!;
+      v.grp.visible = true;
+      v.grp.position.set(ms.x[i]!, 0, ms.z[i]!);
+      v.grp.rotation.y = ms.h[i]!;
+    }
+    for (let j = 0; j < kit.humans.length; j++) {
+      const idx = ms.botN + j;
+      const v = kit.humans[j]!;
+      if (j >= humanNames.length || idx === ms.youIdx || idx >= ms.total) {
+        v.grp.visible = false;
+        continue;
+      }
+      v.grp.visible = true;
+      v.grp.position.set(ms.x[idx]!, 0, ms.z[idx]!);
+      v.grp.rotation.y = ms.h[idx]!;
+    }
+    const pulse = 0.72 + 0.28 * Math.sin(time * 3.4);
+    kit.chevMat.color.setRGB(0.5 + 0.45 * pulse, 0.8 + 0.18 * pulse, 1.0);
+    if (pendingResult) {
+      const out = pendingResult;
+      pendingResult = null;
+      phase = 'done';
+      return out;
+    }
+    return null;
+  }
+
+  /** Guest HUD: place, lap, times and countdown come from the host snapshot. */
+  function mirrorHud(): RaceHudState {
+    const ms = mirrorState!;
+    const c = course;
+    const L = c ? c.len : 1;
+    const yi = ms.youIdx;
+    const info = c ? alongInfo({ x: ms.youX, z: ms.youZ }, c) : { idx: 0, s: 0, lat: 0 };
+    let arrow = 0;
+    let hint = 'STRAIGHT';
+    if (c) {
+      const N = c.pts.length;
+      const ti = c.loop ? (info.idx + 7) % N : Math.min(N - 1, info.idx + 7);
+      const tp = c.pts[ti]!;
+      arrow = raceWrap(Math.atan2(-(tp.x - ms.youX), -(tp.z - ms.youZ)) - ms.youH);
+      if (Math.abs(arrow) > 0.18) hint = arrow > 0 ? 'TURN LEFT' : 'TURN RIGHT';
+    }
+    const fin = ms.f[yi] ?? -1;
+    if (fin >= 0) hint = 'FINISHED';
+    const count = ms.ph === 'cd' ? String(Math.max(1, Math.ceil(ms.cd))) : ms.ph === 'r' && ms.go > 0 ? 'GO!' : '';
+    const lapsDone = ms.l[yi] ?? 0;
+    const lapNow = c && c.loop ? Math.max(1, Math.min(c.laps, lapsDone === 0 ? 1 : lapsDone)) : 0;
+    const dist = Math.max(0, Math.min(c ? c.finishS : L, info.s));
+    const best = ms.bl[yi] ?? -1;
+    return {
+      phase: ms.ph === 'cd' ? 'countdown' : ms.ph === 'r' ? 'racing' : 'done',
+      track: setup.track,
+      laps: c ? c.laps : 0,
+      lap: lapNow,
+      distKm: dist / 1000,
+      distLenKm: (c ? c.finishS : L) / 1000,
+      place: ms.p[yi] ?? 1,
+      total: ms.total,
+      time: ms.tm,
+      bestLap: best > 0 ? best / 10 : 0,
+      arrow,
+      hint,
+      count,
+      go: count === 'GO!',
+    };
+  }
+
+  function mirrorDebug(): unknown {
+    const ms = mirrorState;
+    if (!ms) return { mirror: true, phase };
+    const yi = ms.youIdx;
+    return {
+      phase: ms.ph === 'cd' ? 'countdown' : ms.ph === 'r' ? 'racing' : 'done',
+      mirror: true,
+      online: true,
+      track: setup.track,
+      difficulty: setup.difficulty,
+      len: course ? +course.len.toFixed(1) : 0,
+      total: ms.total,
+      bots: ms.botN,
+      humans: humanNames,
+      youIdx: yi,
+      ph: ms.ph,
+      place: ms.p[yi] ?? 1,
+      lap: ms.l[yi] ?? 0,
+      time: +ms.tm.toFixed(2),
+      fin: ms.f[yi] ?? -1,
+      countdown: +ms.cd.toFixed(2),
+      cars: ms.x.map((x, i) => ({
+        x: +x.toFixed(1),
+        z: +ms.z[i]!.toFixed(1),
+        h: +ms.h[i]!.toFixed(2),
+        tx: +ms.tx[i]!.toFixed(1),
+        tz: +ms.tz[i]!.toFixed(1),
+        p: ms.p[i],
+        lf: ms.lf[i],
+      })),
+      you: { x: +ms.youX.toFixed(1), z: +ms.youZ.toFixed(1), heading: +ms.youH.toFixed(2), speed: +ms.youSpeed.toFixed(1) },
+    };
+  }
+

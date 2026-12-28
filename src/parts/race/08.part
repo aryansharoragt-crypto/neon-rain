@@ -1,0 +1,63 @@
+  return {
+    start,
+    clear,
+    setVisible: (on: boolean) => {
+      kit.root.visible = on;
+    },
+    applyEnvMap: (env: THREE.Texture) => {
+      kit.detailMat.envMap = env;
+      kit.detailMat.needsUpdate = true;
+      for (const b of kit.bots) {
+        b.paintMat.envMap = env;
+        b.paintMat.needsUpdate = true;
+      }
+      for (const h of kit.humans) {
+        h.paintMat.envMap = env;
+        h.paintMat.needsUpdate = true;
+      }
+    },
+    holding: () => phase === 'countdown',
+    update,
+    hitBot,
+    bumpBot,
+    hud,
+    finishPlayerNow: () => {
+      if (course && phase === 'racing') {
+        localDone();
+        endRace();
+      }
+    },
+    setRemoteInput,
+    setHumanLeft,
+    snapshot: buildSnapshot,
+    isMirror: () => mirror,
+    startMirror,
+    applySnapshot,
+    applyResult: (info: RaceFinishInfo) => {
+      if (mirror) pendingResult = info;
+    },
+    youPose: () =>
+      mirror && mirrorState ? { x: mirrorState.youX, z: mirrorState.youZ, heading: mirrorState.youH, speed: mirrorState.youSpeed } : null,
+    route: () => (course ? course.pts.map((q) => ({ x: +q.x.toFixed(2), z: +q.z.toFixed(2) })) : []),
+    aim: (x: number, z: number, k = 5) => {
+      const c = course;
+      if (!c) return null;
+      const N = c.pts.length;
+      let bi = 0;
+      let bd = Infinity;
+      for (let i = 0; i < N; i++) {
+        const dx = x - c.pts[i]!.x;
+        const dz = z - c.pts[i]!.z;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < bd) {
+          bd = d2;
+          bi = i;
+        }
+      }
+      const ti = c.loop ? (bi + k) % N : Math.min(N - 1, bi + k);
+      const p = c.pts[ti]!;
+      return { x: p.x, z: p.z, idx: bi };
+    },
+    debug: () => (mirror ? mirrorDebug() : hostDebug()),
+  };
+}
