@@ -44,6 +44,7 @@ const SOLID_ARCH = 1;
 const SOLID_NEON = 2;
 const SOLID_RING = 3;
 const SOLID_CORE = 4;
+const SOLID_GATE2 = 5; // checker start / finish gate (textured)
 
 function raceCanvasTex(w: number, h: number, draw: (c: CanvasRenderingContext2D, w: number, h: number) => void): THREE.CanvasTexture {
   const cv = document.createElement('canvas');
@@ -294,6 +295,7 @@ function botCardsMat(atlas: THREE.Texture, cols: number, rows: number): THREE.Sh
  * Merge indexed geometry parts into one indexed buffer. aPart tags every vertex with
  * its part number, so one instanced draw can hold several shapes: an instance draws
  * only the part that equals its aKind (other parts are clipped in the vertex shader).
+ * Optional per-vertex uv / colour are carried for the textured checker gate part.
  */
 function mergeParts(parts: { geo: THREE.BufferGeometry; part: number }[]): THREE.BufferGeometry {
   let nv = 0;
@@ -305,6 +307,8 @@ function mergeParts(parts: { geo: THREE.BufferGeometry; part: number }[]): THREE
   }
   const pos = new Float32Array(nv * 3);
   const sel = new Float32Array(nv);
+  const uv = new Float32Array(nv * 2);
+  const col = new Float32Array(nv * 3).fill(1);
   const idx = new Uint16Array(ni);
   let vo = 0;
   let io = 0;
@@ -313,6 +317,10 @@ function mergeParts(parts: { geo: THREE.BufferGeometry; part: number }[]): THREE
     const pa = g.getAttribute('position') as THREE.BufferAttribute;
     pos.set(pa.array as Float32Array, vo * 3);
     for (let i = 0; i < pa.count; i++) sel[vo + i] = p.part;
+    const gu = g.getAttribute('uv');
+    if (gu) uv.set(gu.array as Float32Array, vo * 2);
+    const gc = g.getAttribute('color');
+    if (gc) col.set(gc.array as Float32Array, vo * 3);
     const gi = g.index;
     if (gi) {
       for (let i = 0; i < gi.count; i++) idx[io + i] = gi.getX(i) + vo;
@@ -326,21 +334,35 @@ function mergeParts(parts: { geo: THREE.BufferGeometry; part: number }[]): THREE
   const out = new THREE.BufferGeometry();
   out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   out.setAttribute('aPart', new THREE.BufferAttribute(sel, 1));
+  out.setAttribute('aUv', new THREE.BufferAttribute(uv, 2));
+  out.setAttribute('aVCol', new THREE.BufferAttribute(col, 3));
   out.setIndex(new THREE.BufferAttribute(idx, 1));
   out.computeBoundingSphere();
   return out;
 }
 
-/** Flat-colour instanced kit material: per-instance aKind (geometry part) and aColor. */
-function raceSolidMat(): THREE.ShaderMaterial {
+/**
+ * Instanced kit material: per-instance aKind (geometry part) and aColor, times the
+ * per-vertex colour. The checker gate part (aKind = SOLID_GATE2) is textured with map;
+ * every other part is flat colour. DoubleSide so the gate banner reads from both ways.
+ */
+function raceSolidMat(map: THREE.Texture): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
+    uniforms: { map: { value: map } },
+    side: THREE.DoubleSide,
     vertexShader: /* glsl */ `
       attribute float aPart;
       attribute float aKind;
       attribute vec3 aColor;
+      attribute vec2 aUv;
+      attribute vec3 aVCol;
       varying vec3 vCol;
+      varying vec2 vUv2;
+      varying float vGate;
       void main() {
-        vCol = aColor;
+        vCol = aColor * aVCol;
+        vUv2 = aUv;
+        vGate = step(4.5, aKind);
         if (abs(aPart - aKind) > 0.5) {
           gl_Position = vec4(3.0, 3.0, 3.0, 1.0);
           return;
@@ -349,9 +371,14 @@ function raceSolidMat(): THREE.ShaderMaterial {
       }
     `,
     fragmentShader: /* glsl */ `
+      uniform sampler2D map;
       varying vec3 vCol;
+      varying vec2 vUv2;
+      varying float vGate;
       void main() {
-        gl_FragColor = vec4(vCol, 1.0);
+        vec4 c = texture2D(map, vUv2);
+        vec3 t = mix(vec3(1.0), c.rgb, vGate);
+        gl_FragColor = vec4(vCol * t, 1.0);
       }
     `,
   });
@@ -436,10 +463,9 @@ interface RaceKit {
   chevMat: THREE.ShaderMaterial;
   chevTint: { value: THREE.Color };
   chevAltTint: { value: THREE.Color };
-  startGrp: THREE.Group;
-  finishGrp: THREE.Group;
-  // Checkpoint gates, tunnel arches, tunnel neon, ring gates and reactor cores: ONE
-  // instanced draw (each instance picks its geometry part and colour).
+  // Checkpoint gates, tunnel arches, tunnel neon, ring gates, reactor cores and the
+  // checker start / finish gates: ONE instanced draw (each instance picks its part,
+  // colour and optional checker texture).
   solid: THREE.InstancedMesh;
   solidBase: Float32Array; // instance matrices before distance culling
   ringsPos: { i: number; x: number; z: number }[];
@@ -456,10 +482,12 @@ interface RaceKit {
   // All bot roof numbers and name tags are ONE instanced draw (shared atlas).
   cards: THREE.InstancedMesh;
   gatePostVerts: number; // vertex count of the checker gate posts (tinted on snow)
+  checkerOff: number; // first vertex of the checker gate part in the solid geometry
   // Track anchors for distance culling of the race kit, filled by dressCourse.
   anchors: {
     start: { x: number; z: number };
     finish: { x: number; z: number } | null;
+    finishIdx: number; // solid instance of the finish gate (-1 on a lap track)
     tunnel: { x: number; z: number }[];
     ramps: { x: number; z: number }[];
     tunFrom: number; // solid instance range of tunnel arches + tunnel neon
