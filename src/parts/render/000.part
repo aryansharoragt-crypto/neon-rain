@@ -36,6 +36,7 @@ class MirrorPass {
     const baseW = Math.max(256, Math.min(640, Math.floor(width * 0.48)));
     const w = Math.max(128, Math.floor(baseW * scale));
     const h = Math.max(90, Math.floor(w * (height / Math.max(1, width))));
+    if (w === this.rt.width && h === this.rt.height) return; // same size: keep the GPU texture
     this.rt.setSize(w, h);
   }
 

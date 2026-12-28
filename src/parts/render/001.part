@@ -10,6 +10,8 @@
   setSize(w: number, h: number, dpr: number): void;
   /** Applies a quality preset (volumetric pass, bloom scale, mirror scale, rain share). */
   setQuality(q: QualityPreset): void;
+  /** Compiles the bloom and volumetric shaders with one hidden frame (call on the loading screen). */
+  warmPost(): void;
   /** Called just before / after the planar mirror render, for near-tile mirror culling. */
   beforeMirror?: () => void;
   afterMirror?: () => void;
