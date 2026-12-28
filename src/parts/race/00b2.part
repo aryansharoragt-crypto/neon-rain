@@ -1,0 +1,74 @@
+    for (let i = 1; i < k; i++) raw.push({ x: a.x + ((b.x - a.x) * i) / k, z: a.z + ((b.z - a.z) * i) / k });
+  }
+  return raw;
+}
+
+/** Distance along the course of the route point nearest to (x, z). */
+function courseSNear(c: RaceCourse, x: number, z: number): number {
+  let bi = 0;
+  let bd = Infinity;
+  for (let i = 0; i < c.pts.length; i++) {
+    const dx = c.pts[i]!.x - x;
+    const dz = c.pts[i]!.z - z;
+    const d2 = dx * dx + dz * dz;
+    if (d2 < bd) {
+      bd = d2;
+      bi = i;
+    }
+  }
+  return c.cum[bi]!;
+}
+
+function courseAlt(c: RaceCourse, from: V2, to: V2, segs: Seg[]): RaceAlt {
+  const ac = resampleCourse(pathFromSegs(segs, false), false, 1);
+  return { fromS: courseSNear(c, from.x, from.z), toS: courseSNear(c, to.x, to.z), c: ac };
+}
+
+/* Racing lines: keep-left lane offsets on the real roads. */
+const LN = {
+  mainS: -3.6, // Neon Ave southbound
+  ringEe: 193.6, // ring east, northbound
+  ringS_e: -363.6, // ring south, eastbound
+  ringS_w: -356.4, // ring south, westbound
+  ringN_w: 43.6, // ring north, westbound
+  ringWn: -186.4, // ring west, northbound
+  crossS_e: -263.2,
+  crossS_w: -256.8,
+  crossM_e: -163.2,
+  crossM_w: -156.8,
+  crossN_w: -56.8,
+  alleyW_s: -97.2,
+  alleyE_n: 97.2,
+  alleyE_s: 92.8,
+};
+
+/** Ring Circuit: start straight on Neon Ave, ring road sweepers with a tunnel, cross street, alley run, hairpin, finish straight. */
+function courseCircuit(): RaceCourse {
+  const segs: Seg[] = [
+    { x1: LN.mainS, z1: LN.ringN_w, x2: LN.mainS, z2: LN.ringS_e, cut: 16 }, // Neon Straight south
+    { x1: LN.mainS, z1: LN.ringS_e, x2: LN.ringEe, z2: LN.ringS_e, cut: 26 }, // ring south sweeper
+    { x1: LN.ringEe, z1: LN.ringS_e, x2: LN.ringEe, z2: LN.crossM_w, cut: 15 }, // ring east north (tunnel)
+    { x1: LN.ringEe, z1: LN.crossM_w, x2: LN.alleyE_n, z2: LN.crossM_w, cut: 11 }, // cross street west
+    { x1: LN.alleyE_n, z1: LN.crossM_w, x2: LN.alleyE_n, z2: LN.ringN_w, cut: 11 }, // back alley north (narrow)
+    { x1: LN.alleyE_n, z1: LN.ringN_w, x2: LN.mainS, z2: LN.ringN_w, cut: 12 }, // ring north west, tight double right = hairpin
+  ];
+  const c = rotateCourse(resampleCourse(pathFromSegs(segs, true), true, 2), { x: LN.mainS, z: -90 });
+  c.id = 'circuit';
+  const t0 = courseSNear(c, LN.ringEe, -344);
+  const t1 = courseSNear(c, LN.ringEe, -176);
+  c.zones = [
+    { k: 'ring', s: t0, w: 13, color: 0x5fdcff },
+    { k: 'tunnel', s0: t0, s1: t1, w: 26 },
+  ];
+  c.alts = [
+    courseAlt(c, { x: LN.alleyE_n, z: LN.ringS_e }, { x: LN.alleyE_n, z: LN.crossM_w }, [
+      { x1: LN.alleyE_n, z1: LN.ringS_e, x2: LN.alleyE_n, z2: LN.crossM_w, cut: 0 },
+    ]),
+  ];
+  return c;
+}
+
+/** Expressway Sprint: city prologue with two linked bends, then the sweepers, tunnel, ramp jump and finish straight of the Neon Expressway. */
+function courseSprint(): RaceCourse {
+  const segs: Seg[] = [
+    { x1: LN.mainS, z1: -100, x2: LN.mainS, z2: LN.crossS_w, cut: 15 },

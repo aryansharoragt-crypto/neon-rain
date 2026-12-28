@@ -1,0 +1,90 @@
+    pts.push({ x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t });
+  }
+  const c = finishCourse(pts, step, total, loop, laps);
+  if (!loop) c.sectors = [total / 3, (total * 2) / 3];
+  else c.sectors = [total / 3, (total * 2) / 3];
+  return c;
+}
+
+/** Shift a loop so point 0 is the start line. Open courses stay as built. */
+function rotateCourse(c: RaceCourse, target: V2): RaceCourse {
+  let bi = 0;
+  let bd = Infinity;
+  for (let i = 0; i < c.pts.length; i++) {
+    const d = Math.hypot(c.pts[i]!.x - target.x, c.pts[i]!.z - target.z);
+    if (d < bd) {
+      bd = d;
+      bi = i;
+    }
+  }
+  const r = finishCourse(c.pts.slice(bi).concat(c.pts.slice(0, bi)), c.step, c.len, c.loop, c.laps);
+  r.sectors = c.sectors.slice();
+  return r;
+}
+
+/** One straight of a course: from (x1,z1) to (x2,z2); cut = radius of the rounded corner at its end. */
+interface Seg {
+  x1: number;
+  z1: number;
+  x2: number;
+  z2: number;
+  cut?: number;
+}
+
+/** Straight road lines joined by rounded corners cut through the junctions. */
+function pathFromSegs(segs: Seg[], loop: boolean): V2[] {
+  const raw: V2[] = [];
+  const n = segs.length;
+  const dirs = segs.map((s) => {
+    const dx = s.x2 - s.x1;
+    const dz = s.z2 - s.z1;
+    const d = Math.hypot(dx, dz) || 1;
+    return { x: dx / d, z: dz / d };
+  });
+  const bez = (p0: V2, cp: V2, p2: V2) => {
+    for (let i = 1; i <= 10; i++) {
+      const t = i / 10;
+      const u = 1 - t;
+      raw.push({
+        x: u * u * p0.x + 2 * u * t * cp.x + t * t * p2.x,
+        z: u * u * p0.z + 2 * u * t * cp.z + t * t * p2.z,
+      });
+    }
+  };
+  for (let i = 0; i < n; i++) {
+    const L = segs[i]!;
+    const d = dirs[i]!;
+    if (i === 0 && !loop) raw.push({ x: L.x1, z: L.z1 });
+    const hasNext = loop || i < n - 1;
+    if (!hasNext) {
+      raw.push({ x: L.x2, z: L.z2 });
+      continue;
+    }
+    const B = segs[(i + 1) % n]!;
+    const db = dirs[(i + 1) % n]!;
+    const cut = L.cut ?? 10;
+    const den = d.x * db.z - d.z * db.x;
+    let cp: V2;
+    if (Math.abs(den) < 1e-4) {
+      cp = { x: L.x2, z: L.z2 };
+    } else {
+      // Where the two road lines meet: the corner point.
+      const t = ((B.x1 - L.x1) * db.z - (B.z1 - L.z1) * db.x) / den;
+      cp = { x: L.x1 + d.x * t, z: L.z1 + d.z * t };
+    }
+    if (cut <= 0.01) {
+      raw.push(cp);
+      continue;
+    }
+    const p0 = { x: cp.x - d.x * cut, z: cp.z - d.z * cut };
+    const p2 = { x: cp.x + db.x * cut, z: cp.z + db.z * cut };
+    raw.push(p0);
+    bez(p0, cp, p2);
+  }
+  // A loop must also include the straight that closes it: from the exit of the last corner
+  // back to the entry of the first corner (for the race tracks that is the start/finish straight).
+  if (loop && raw.length > 1) {
+    const a = raw[raw.length - 1]!;
+    const b = raw[0]!;
+    const D = Math.hypot(b.x - a.x, b.z - a.z);
+    const k = Math.max(1, Math.round(D / 2));
