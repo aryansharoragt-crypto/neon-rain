@@ -1,0 +1,76 @@
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { CAMERA_FAR, REFLECT_LAYER } from './config';
+import type { GameTextures } from './textures';
+import type { QualityPreset } from './quality';
+import { ColorGradeShader, createRain, MAX_VOL_LIGHTS, VolumetricShader } from './shaders';
+
+class MirrorPass {
+  readonly rt: THREE.WebGLRenderTarget;
+  readonly virtualCam: THREE.PerspectiveCamera;
+  readonly texMatrix = new THREE.Matrix4();
+  private bias = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
+  private view = new THREE.Vector3();
+  private lookAt = new THREE.Vector3();
+  private target = new THREE.Vector3();
+  private rot = new THREE.Matrix4();
+
+  constructor() {
+    this.rt = new THREE.WebGLRenderTarget(512, 288, {
+      type: THREE.HalfFloatType,
+      depthBuffer: true,
+      stencilBuffer: false,
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+    });
+    this.rt.texture.generateMipmaps = false;
+    this.rt.texture.name = 'PlanarMirror';
+    this.virtualCam = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, CAMERA_FAR);
+    this.virtualCam.layers.set(REFLECT_LAYER);
+  }
+
+  resize(width: number, height: number, scale = 1) {
+    const baseW = Math.max(256, Math.min(640, Math.floor(width * 0.48)));
+    const w = Math.max(128, Math.floor(baseW * scale));
+    const h = Math.max(90, Math.floor(w * (height / Math.max(1, width))));
+    this.rt.setSize(w, h);
+  }
+
+  /** Mirror the main camera across the road plane y = 0. */
+  render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera) {
+    const camPos = camera.position;
+    const planeY = 0;
+    this.view.set(camPos.x, planeY * 2 - camPos.y, camPos.z);
+    this.rot.extractRotation(camera.matrixWorld);
+    this.lookAt.set(0, 0, -1).applyMatrix4(this.rot).add(camPos);
+    this.target.set(this.lookAt.x, planeY * 2 - this.lookAt.y, this.lookAt.z);
+
+    const vc = this.virtualCam;
+    vc.position.copy(this.view);
+    vc.up.set(0, 1, 0).applyMatrix4(this.rot);
+    vc.up.y *= -1;
+    vc.lookAt(this.target);
+    vc.near = camera.near;
+    vc.far = camera.far;
+    vc.fov = camera.fov;
+    vc.aspect = camera.aspect;
+    vc.updateProjectionMatrix();
+    vc.updateMatrixWorld(true);
+    vc.layers.set(REFLECT_LAYER);
+
+    this.texMatrix.copy(this.bias).multiply(vc.projectionMatrix).multiply(vc.matrixWorldInverse);
+
+    const prevTarget = renderer.getRenderTarget();
+    renderer.setRenderTarget(this.rt);
+    renderer.clear(true, true, false);
+    renderer.render(scene, vc);
+    renderer.setRenderTarget(prevTarget);
+  }
+}
+
+export interface RenderPipeline {
+  renderer: THREE.WebGLRenderer;
+  composer: EffectComposer;
