@@ -236,6 +236,16 @@
       },
     }),
     quality: () => ({ pref: qualityPref, active: quality, dpr: +dpr.toFixed(3) }),
+    wayfind: {
+      cue: () => cueInfoNow(),
+      junctions: () => junctionWays(),
+      signs: () => signsInfoNow(),
+      map: () => mapInfoNow(),
+      setMap: (on: boolean) => {
+        setMapOn(!!on);
+        return mapInfoNow();
+      },
+    },
     setQuality: (p: QualityPref) => {
       if (isQualityPref(p)) setQualityPref(p, false);
       return { pref: qualityPref, active: quality, dpr: +dpr.toFixed(3) };

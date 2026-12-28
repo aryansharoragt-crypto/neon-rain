@@ -64,6 +64,7 @@
       }
       setCarTransform(dt);
       updateHud(0, true);
+      updateMiniMap();
       if (mode === 'race') updateRaceHud();
       return { mode, x: +C.x.toFixed(2), z: +C.z.toFixed(2), heading: +C.heading.toFixed(3), kmh: +(Math.abs(C.speedF) * 3.6).toFixed(1) };
     },

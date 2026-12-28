@@ -71,6 +71,7 @@
       els.gateHint.textContent = 'READY';
     }
     updateChaseHud();
+    updateTurnCue();
   }
 
   /* ---------------- Car setup + run flow ---------------- */
@@ -79,11 +80,7 @@
     car.root.rotation.y = C.heading;
     // Front wheels steer with the same smooth value the physics uses.
     C.steerVis = damp(C.steerVis, C.steer * 0.46, 12, dt);
-    for (let i = 0; i < car.wheels.length; i++) {
-      const w = car.wheels[i]!;
-      if (i < 2) w.pivot.rotation.y = C.steerVis;
-      w.spinner.rotation.x = C.wheelSpin;
-    }
+    car.syncWheels(C.steerVis, C.wheelSpin);
     if (mode !== 'title') {
       const pitchTarget = clamp(C.accelPitch * 0.0025, -0.055, 0.055);
       const rollTarget = clamp(-C.yawRate * C.speedF * 0.0045, -0.1, 0.1);
