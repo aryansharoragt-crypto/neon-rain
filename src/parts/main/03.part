@@ -128,7 +128,7 @@
     camera.lookAt(camLook);
 
     const baseFov = isTouchUi && window.innerHeight > window.innerWidth ? 56 : 49;
-    camera.fov = damp(camera.fov, baseFov + s01 * 8 + (C.boosting ? 3 : 0), 4, dt) + shiftKick * 5;
+    camera.fov = damp(camera.fov, baseFov + s01 * 8 + (C.boosting ? 3 : 0) + raceRush * 6, 4, dt) + shiftKick * 5;
     camera.updateProjectionMatrix();
     shake = Math.max(0, shake - dt * 2.4);
     shiftKick = Math.max(0, shiftKick - dt * 3.2);
@@ -260,6 +260,7 @@
 
     updateHud(dt);
     if (mode === 'race') {
+      raceResetTick(dt);
       const fin = race.update(dt, time, { x: C.x, z: C.z, heading: C.heading, speed: C.speedF });
       updateRaceHud();
       if (fin) finishRace(fin);
