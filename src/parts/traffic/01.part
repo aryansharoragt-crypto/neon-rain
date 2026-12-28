@@ -117,7 +117,12 @@ function worldPoint(road: AnyRoad, axis: 'z' | 'x', along: number, across: numbe
 // Traffic only uses the street network between junctions. The avenue stubs
 // beyond the ring road are dead ends for the player, not part of the AI graph.
 function trafficEnds(v: VRoad): [number, number] {
-  return v.id === 'main' ? [-360, 40] : [v.z0, v.z1];
+  // Neon Ave south of the ring is the expressway approach: city traffic turns at the ring.
+  if (v.id === 'main') return [-360, v.z1];
+  // The outer ring legs and the outer avenues end their AI run at North Side, so
+  // no traffic drives under the raised loop or onto its ramps.
+  if (v.id === 'edgeW' || v.id === 'edgeE' || v.id === 'aveW' || v.id === 'aveE') return [-360, 305];
+  return [v.z0, v.z1];
 }
 
 function canTravel(road: AnyRoad, axis: 'z' | 'x', nodePos: number, dir: number): boolean {
@@ -126,7 +131,12 @@ function canTravel(road: AnyRoad, axis: 'z' | 'x', nodePos: number, dir: number)
     return dir > 0 ? hi > nodePos + 3 : lo < nodePos - 3;
   }
   const h = road as HRoad;
-  return dir > 0 ? h.x1 > nodePos + 3 : h.x0 < nodePos - 3;
+  // The north ring road only carries traffic on its ground stretch between the
+  // two ramps; the ramps and the raised deck are the player's own road.
+  const lo = h.id === 'edgeN' ? -330 : h.x0;
+  const hi = h.id === 'edgeN' ? 330 : h.x1;
+  if (nodePos < lo - 3 || nodePos > hi + 3) return false;
+  return dir > 0 ? hi > nodePos + 3 : lo < nodePos - 3;
 }
 
 function extendPath(car: TrafficCar, rng: () => number, nodes: number) {
