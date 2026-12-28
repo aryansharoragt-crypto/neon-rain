@@ -42,7 +42,7 @@
               <span class="view-kicker">VIEW</span><b id="viewName">CINEMATIC</b><kbd>V</kbd>
             </button>
             <button id="muteBtn" class="icon-btn" type="button" aria-label="Mute sound" title="Mute (M)">♪</button>
-            <button id="pauseBtn" class="icon-btn" type="button" aria-label="Pause" title="Pause (P)">II</button>
+            <button id="pauseBtn" class="icon-btn" type="button" aria-label="Pause" title="Pause (II)">II</button>
           </div>
         </div>
 
@@ -106,6 +106,10 @@
         <div id="toast" class="toast" aria-live="polite"></div>
 
         <div class="hud-bottom">
+          <div id="turnCue" class="turn-cue" aria-live="off">
+            <div class="turn-arrow"><i id="turnArrow"></i></div>
+            <div class="turn-text"><b id="turnStreet">—</b><span id="turnDist">—</span></div>
+          </div>
           <div class="speedo">
             <div class="speed-line"><b id="speed">0</b><span class="unit">KM/H</span></div>
             <div class="meter"><i id="speedFill"></i></div>
@@ -120,6 +124,11 @@
             <b id="score">000000</b>
             <span id="bestMini">BEST 0</span>
           </div>
+        </div>
+
+        <div id="miniMap" class="minimap" aria-hidden="true">
+          <canvas id="miniBase" width="176" height="176"></canvas>
+          <canvas id="miniTop" width="176" height="176"></canvas>
         </div>
 
         <!-- Touch controls (shown on phones/tablets, or with ?touch=1) -->
@@ -163,12 +172,17 @@
             <button class="mode-chip" type="button" data-mode="chase">POLICE CHASE</button>
           </div>
 
-          <div class="quality-row" role="group" aria-label="Quality preset">
+<div class="quality-row" role="group" aria-label="Quality preset">
             <span class="quality-label">QUALITY</span>
             <button class="q-chip" type="button" data-q="auto">AUTO</button>
             <button class="q-chip" type="button" data-q="low">LOW</button>
             <button class="q-chip" type="button" data-q="medium">MEDIUM</button>
             <button class="q-chip" type="button" data-q="high">HIGH</button>
+          </div>
+          <div class="quality-row map-row" role="group" aria-label="Minimap">
+            <span class="quality-label">MINIMAP</span>
+            <button class="q-chip map-chip" type="button" data-map="on">ON</button>
+            <button class="q-chip map-chip" type="button" data-map="off">OFF</button>
           </div>
 
           <div class="title-cta">
@@ -217,6 +231,11 @@
             <button class="q-chip" type="button" data-q="low">LOW</button>
             <button class="q-chip" type="button" data-q="medium">MEDIUM</button>
             <button class="q-chip" type="button" data-q="high">HIGH</button>
+          </div>
+          <div class="quality-row map-row" role="group" aria-label="Minimap">
+            <span class="quality-label">MINIMAP</span>
+            <button class="q-chip map-chip" type="button" data-map="on">ON</button>
+            <button class="q-chip map-chip" type="button" data-map="off">OFF</button>
           </div>
           <div class="modal-actions">
             <button id="resumeBtn" class="cta" type="button"><span>RESUME</span><b>→</b></button>

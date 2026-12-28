@@ -10,7 +10,8 @@ export interface CarWheel {
 export interface CarVisual {
   root: THREE.Group;
   body: THREE.Group;
-  wheels: CarWheel[];
+  /** Place the four wheels: steer (radians, front pair) and spin (radians, all). */
+  syncWheels(steer: number, spin: number): void;
   /** Pixel scale for the glow point sprites: canvasHeight/2 * projection[1][1]. */
   setGlowScale(px: number): void;
   setCinematic(on: boolean): void;
@@ -20,7 +21,7 @@ export interface CarVisual {
 }
 
 interface Swappable {
-  mesh: THREE.Mesh;
+  mesh: THREE.Mesh | THREE.InstancedMesh;
   cine: THREE.Material;
   basic: THREE.Material;
 }
@@ -218,11 +219,29 @@ export function createCar(tex: { glow: THREE.Texture; shadow: THREE.Texture; tai
     add(body, new THREE.TorusGeometry(0.45, 0.06, 7, 22, Math.PI), pair.trim, sx * 1.11, 0.37, 1.38, 0, Math.PI / 2, 0);
     // Side intake ahead of the rear wheel.
     add(body, rb(0.035, 0.16, 0.34, 0.015), pair.trim, sx * 1.115, 0.8, 0.56);
-    // Door number "07" on the rear quarter.
-    const num = add(body, new THREE.PlaneGeometry(0.42, 0.42), [new THREE.MeshBasicMaterial({ map: tex.number07, transparent: true, depthWrite: false }), darkBasic], sx * 1.121, 0.9, 0.78, 0, sx * (Math.PI / 2), 0);
-    num.renderOrder = 2;
     // Rear fender vent slats.
     for (let k = 0; k < 3; k++) add(body, rb(0.03, 0.035, 0.22, 0.01), pair.trim, sx * 1.125, 0.98, 1.86 + k * 0.06);
+  }
+  // Door number "07" on both rear quarters: two quads, one material, one draw.
+  {
+    const numMat = new THREE.MeshBasicMaterial({ map: tex.number07, transparent: true, depthWrite: false });
+    const parts: THREE.BufferGeometry[] = [];
+    for (const sx of [-1, 1]) {
+      const g = new THREE.PlaneGeometry(0.42, 0.42);
+      g.applyMatrix4(new THREE.Matrix4().compose(
+        new THREE.Vector3(sx * 1.121, 0.9, 0.78),
+        new THREE.Quaternion().setFromEuler(new THREE.Euler(0, sx * (Math.PI / 2), 0)),
+        new THREE.Vector3(1, 1, 1),
+      ));
+      parts.push(g.index ? g.toNonIndexed() : g);
+    }
+    const numGeo = mergeGeometries(parts, false)!;
+    for (const g of parts) g.dispose();
+    const numMesh = new THREE.Mesh(numGeo, numMat);
+    numMesh.name = 'car-number';
+    numMesh.renderOrder = 2;
+    body.add(numMesh);
+    swappable.push({ mesh: numMesh, cine: numMat, basic: darkBasic });
   }
   // Rear deck / trunk lid with black centre stripe.
   add(body, rb(1.76, 0.24, 1.2, 0.12), pair.paint, 0, 0.85, 1.62);
@@ -367,102 +386,79 @@ export function createCar(tex: { glow: THREE.Texture; shadow: THREE.Texture; tai
     sprite(root, tex.glow, new THREE.Color(1.5, 1.35, 0.95), 0.9, sx * 0.63, 0.83, -2.34);
   }
 
-  /* ---------------- Wheels ---------------- */
-  const wheels: CarWheel[] = [];
-  const wheelDefs: [number, number, boolean][] = [
-    [-0.88, -1.4, false],
-    [0.88, -1.4, false],
-    [-0.93, 1.38, true],
-    [0.93, 1.38, true],
-  ];
-  wheelDefs.forEach(([wx, wz, rear], idx) => {
-    const pivot = new THREE.Group();
-    pivot.position.set(wx, 0.365, wz);
-    const spinner = new THREE.Group();
-    pivot.add(spinner);
-    root.add(pivot);
-    const width = rear ? 0.37 : 0.32;
-    const sideSign = idx % 2 === 0 ? -1 : 1;
-
-    const tire = new THREE.Mesh(new THREE.CylinderGeometry(0.365, 0.365, width, 26, 1), tireCine);
-    tire.rotation.z = Math.PI / 2;
-    spinner.add(tire);
-    swappable.push({ mesh: tire, cine: tireCine, basic: tireBasic });
-
-    // Rim barrel, outer lip and centre cap on the outer face.
-    const faceX = sideSign * (width / 2 + 0.004);
-    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.255, 0.255, width + 0.012, 22, 1, true), alloyCine);
-    barrel.rotation.z = Math.PI / 2;
-    spinner.add(barrel);
-    swappable.push({ mesh: barrel, cine: alloyCine, basic: alloyBasic });
-
-    const lip = new THREE.Mesh(new THREE.TorusGeometry(0.255, 0.022, 7, 24), alloyCine);
-    lip.rotation.y = Math.PI / 2;
-    lip.position.x = faceX;
-    spinner.add(lip);
-    swappable.push({ mesh: lip, cine: alloyCine, basic: alloyBasic });
-
-    // The dark centre dish shares the tyre material so it merges into the tyre mesh.
-    const dish = new THREE.Mesh(new THREE.CylinderGeometry(0.235, 0.235, 0.03, 22), tireCine);
-    dish.rotation.z = Math.PI / 2;
-    dish.position.x = faceX - sideSign * 0.045;
-    spinner.add(dish);
-    swappable.push({ mesh: dish, cine: tireCine, basic: tireBasic });
-
-    // Five twin spokes.
+  /* ---------------- Wheels: two instanced draws for all four ---------------- */
+  // One left-wheel geometry per material; the right pair is the same geometry
+  // turned 180 degrees, so four wheels cost 2 draws instead of 8.
+  const WHEEL_W = 0.34;
+  const faceX = -(WHEEL_W / 2 + 0.004);
+  const cleanGeo = (g: THREE.BufferGeometry): THREE.BufferGeometry => {
+    const c = g.index ? g.toNonIndexed() : g.clone();
+    for (const k of Object.keys(c.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'uv') c.deleteAttribute(k);
+    return c;
+  };
+  const tireParts: THREE.BufferGeometry[] = [];
+  const alloyParts: THREE.BufferGeometry[] = [];
+  {
+    const tire = new THREE.CylinderGeometry(0.365, 0.365, WHEEL_W, 26, 1);
+    tire.rotateZ(Math.PI / 2);
+    tireParts.push(cleanGeo(tire));
+    const dish = new THREE.CylinderGeometry(0.235, 0.235, 0.03, 22);
+    dish.rotateZ(Math.PI / 2);
+    dish.translate(faceX + 0.045, 0, 0);
+    tireParts.push(cleanGeo(dish));
+    const barrel = new THREE.CylinderGeometry(0.255, 0.255, WHEEL_W + 0.012, 22, 1, true);
+    barrel.rotateZ(Math.PI / 2);
+    alloyParts.push(cleanGeo(barrel));
+    const lip = new THREE.TorusGeometry(0.255, 0.022, 7, 24);
+    lip.rotateY(Math.PI / 2);
+    lip.translate(faceX, 0, 0);
+    alloyParts.push(cleanGeo(lip));
     for (let s = 0; s < 5; s++) {
       const a = (s / 5) * Math.PI * 2 + 0.25;
       for (const off of [-0.032, 0.032]) {
-        const spoke = new THREE.Mesh(rb(0.03, 0.235, 0.034, 0.012, 2), alloyCine);
-        const cy = Math.cos(a + off) * 0.12;
-        const cz = Math.sin(a + off) * 0.12;
-        spoke.position.set(faceX - sideSign * 0.02, cy, cz);
-        spoke.rotation.x = a + off - Math.PI / 2;
-        spinner.add(spoke);
-        swappable.push({ mesh: spoke, cine: alloyCine, basic: alloyBasic });
+        const spoke = rb(0.03, 0.235, 0.034, 0.012, 2);
+        spoke.rotateX(a + off - Math.PI / 2);
+        spoke.translate(faceX + 0.02, Math.cos(a + off) * 0.12, Math.sin(a + off) * 0.12);
+        alloyParts.push(cleanGeo(spoke));
       }
     }
-    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.035, 14), alloyCine);
-    cap.rotation.z = Math.PI / 2;
-    cap.position.x = faceX;
-    spinner.add(cap);
-    swappable.push({ mesh: cap, cine: alloyCine, basic: alloyBasic });
-
-    // Merge the wheel parts by material so each wheel draws four pieces, not fourteen.
-    {
-      const pairOf = new Map<THREE.Material, MatPair>();
-      for (const s of swappable) pairOf.set(s.cine, [s.cine, s.basic]);
-      const byMat = new Map<THREE.Material, THREE.Mesh[]>();
-      for (const ch of [...spinner.children]) {
-        const mesh = ch as THREE.Mesh;
-        if (!mesh.isMesh) continue;
-        const mat = mesh.material as THREE.Material;
-        const l = byMat.get(mat) ?? [];
-        l.push(mesh);
-        byMat.set(mat, l);
-      }
-      for (const [mat, l] of byMat) {
-        if (l.length < 2) continue;
-        const geos: THREE.BufferGeometry[] = [];
-        for (const mesh of l) {
-          mesh.updateMatrix();
-          const g = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
-          g.applyMatrix4(mesh.matrix);
-          for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'uv') g.deleteAttribute(k);
-          geos.push(g);
-        }
-        const merged = mergeGeometries(geos, false);
-        for (const g of geos) g.dispose();
-        if (!merged) continue;
-        for (const mesh of l) spinner.remove(mesh);
-        const mm = new THREE.Mesh(merged, mat);
-        spinner.add(mm);
-        const pairMat = pairOf.get(mat);
-        if (pairMat) swappable.push({ mesh: mm, cine: pairMat[0], basic: pairMat[1] });
-      }
+    const cap = new THREE.CylinderGeometry(0.055, 0.055, 0.035, 14);
+    cap.rotateZ(Math.PI / 2);
+    cap.translate(faceX, 0, 0);
+    alloyParts.push(cleanGeo(cap));
+  }
+  const tireWheelGeo = mergeGeometries(tireParts, false)!;
+  const alloyWheelGeo = mergeGeometries(alloyParts, false)!;
+  for (const g of [...tireParts, ...alloyParts]) g.dispose();
+  const tireMesh = new THREE.InstancedMesh(tireWheelGeo, tireCine, 4);
+  const alloyMesh = new THREE.InstancedMesh(alloyWheelGeo, alloyCine, 4);
+  tireMesh.name = 'car-wheels-tire';
+  alloyMesh.name = 'car-wheels-alloy';
+  tireMesh.frustumCulled = false;
+  alloyMesh.frustumCulled = false;
+  root.add(tireMesh, alloyMesh);
+  swappable.push({ mesh: tireMesh, cine: tireCine, basic: tireBasic }, { mesh: alloyMesh, cine: alloyCine, basic: alloyBasic });
+  const wheelDummy = new THREE.Object3D();
+  wheelDummy.rotation.order = 'YXZ';
+  const wheelDefs: [number, number, number][] = [
+    [-0.88, -1.4, 0],
+    [0.88, -1.4, Math.PI],
+    [-0.93, 1.38, 0],
+    [0.93, 1.38, Math.PI],
+  ];
+  function syncWheels(steer: number, spin: number): void {
+    for (let i = 0; i < 4; i++) {
+      const [wx, wz, sideYaw] = wheelDefs[i]!;
+      wheelDummy.position.set(wx, 0.365, wz);
+      wheelDummy.rotation.set(spin, sideYaw + (i < 2 ? steer : 0), 0);
+      wheelDummy.updateMatrix();
+      tireMesh.setMatrixAt(i, wheelDummy.matrix);
+      alloyMesh.setMatrixAt(i, wheelDummy.matrix);
     }
-    wheels.push({ pivot, spinner });
-  });
+    tireMesh.instanceMatrix.needsUpdate = true;
+    alloyMesh.instanceMatrix.needsUpdate = true;
+  }
+  syncWheels(0, 0);
 
   /* ---------------- Glow point clouds (replace the per-light sprite draws) ---------------- */
   const glowMats: THREE.ShaderMaterial[] = [];
@@ -531,7 +527,7 @@ export function createCar(tex: { glow: THREE.Texture; shadow: THREE.Texture; tai
   const api: CarVisual = {
     root,
     body,
-    wheels,
+    syncWheels,
     setGlowScale(px: number) {
       for (const m of glowMats) m.uniforms.uScale!.value = px;
     },
