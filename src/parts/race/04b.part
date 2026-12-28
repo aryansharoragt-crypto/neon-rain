@@ -73,10 +73,9 @@
     const near = (ax: number, az: number, r: number) => (ax - px) * (ax - px) + (az - pz) * (az - pz) <= r * r;
     const A = kit.anchors;
     kit.board.visible = near(A.start.x, A.start.z, 170);
-    kit.startGrp.visible = near(A.start.x, A.start.z, 230);
-    kit.finishGrp.visible = !!A.finish && near(A.finish.x, A.finish.z, 230);
-    // Tunnel arches and glow strips draw within 200 m (in fog beyond), ramps within 220 m,
-    // ring gates and reactor cores within 320 m. Instances are parked far away to hide them.
+    // The start gate instance is never parked: the start line always draws. The finish
+    // gate, tunnel arches, tunnel glow strips, ring gates and reactor cores are parked far
+    // away when the car is out of range (finish 230 m, tunnel 200 m, rings/cores 320 m).
     const arr = kit.solid.instanceMatrix.array as Float32Array;
     arr.set(kit.solidBase);
     const park = (i: number): void => {
@@ -85,6 +84,7 @@
       arr[o + 13] = -10000;
       arr[o + 14] = 0;
     };
+    if (A.finishIdx >= 0 && !near(A.finish!.x, A.finish!.z, 230)) park(A.finishIdx);
     if (!A.tunnel.some((p) => near(p.x, p.z, 200))) for (let i = A.tunFrom; i < A.tunTo; i++) park(i);
     for (const r of kit.ringsPos) if (!near(r.x, r.z, 320)) park(r.i);
     for (const r of kit.coresPos) if (!near(r.x, r.z, 320)) park(r.i);
@@ -126,7 +126,6 @@
     const tune = RACE_TUNE[difficulty];
     vlim = limitSpeeds(c, tune.latAccel);
     grid = gridFor(c, 6);
-    dressCourse(kit, c);
     bots = [];
     for (let i = 0; i < n; i++) {
       const g = grid[i]!;

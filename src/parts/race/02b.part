@@ -74,9 +74,10 @@ function buildRaceKit(scene: THREE.Scene): RaceKit {
   chev.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   root.add(chev);
 
-  // Flat-colour set pieces in ONE instanced draw: 0 checkpoint gate, 1 tunnel arch,
-  // 2 tunnel neon strip, 3 ring gate, 4 reactor core.
-  const SOLID_CAP = RACE_MAX_GATES + RACE_MAX_TUNNEL + RACE_MAX_TUNNEL_NEON + RACE_MAX_RING + RACE_MAX_CORE;
+  // ONE instanced kit draw: 0 checkpoint gate, 1 tunnel arch, 2 tunnel neon strip,
+  // 3 ring gate, 4 reactor core, 5 checker start / finish gate (textured).
+  const checkerTex = raceCheckerTex();
+  const SOLID_CAP = RACE_MAX_GATES + RACE_MAX_TUNNEL + RACE_MAX_TUNNEL_NEON + RACE_MAX_RING + RACE_MAX_CORE + 2;
   const gateGeo = mergeBoxes([
     { w: 0.3, h: 5.6, d: 0.3, x: -10.2, y: 2.8, z: 0 },
     { w: 0.3, h: 5.6, d: 0.3, x: 10.2, y: 2.8, z: 0 },
@@ -91,85 +92,72 @@ function buildRaceKit(scene: THREE.Scene): RaceKit {
   const neonGeo = new THREE.BoxGeometry(2.6, 0.16, 0.55).translate(0, 6.3, 0);
   const ringGeo = new THREE.TorusGeometry(1, 0.055, 6, 30);
   const coreGeo = new THREE.IcosahedronGeometry(1, 2);
-  const solidGeo = mergeParts([
-    { geo: gateGeo, part: SOLID_GATE },
-    { geo: archGeo, part: SOLID_ARCH },
-    { geo: neonGeo, part: SOLID_NEON },
-    { geo: ringGeo, part: SOLID_RING },
-    { geo: coreGeo, part: SOLID_CORE },
-  ]);
-  solidGeo.setAttribute('aKind', new THREE.InstancedBufferAttribute(new Float32Array(SOLID_CAP), 1));
-  solidGeo.setAttribute('aColor', new THREE.InstancedBufferAttribute(new Float32Array(SOLID_CAP * 3), 3));
-  const solid = new THREE.InstancedMesh(solidGeo, raceSolidMat(), SOLID_CAP);
-  solid.name = 'race-solid';
-  solid.count = 0;
-  solid.frustumCulled = false;
-  root.add(solid);
-
-  // Start / finish gates with a chequered banner.
-  const checkerTex = raceCheckerTex();
-  // Each checker gate is ONE mesh: both posts (flat cyan vertex colour, uv on a white
-  // checker texel) and the checker banner share one textured, vertex-coloured material.
+  // Checker gate: both posts (flat vertex colour, uv on a white checker texel) and the
+  // checker banner in ONE geometry, textured and vertex-coloured by the solid shader.
   const HEAD = new THREE.Color(0x6fe6ff);
   const gatePostVerts = mergeBoxes([
     { w: 0.36, h: 6.3, d: 0.36, x: -9.7, y: 3.15, z: 0 },
     { w: 0.36, h: 6.3, d: 0.36, x: 9.7, y: 3.15, z: 0 },
   ]).getAttribute('position').count;
-  const gateMeshGeo = (() => {
+  const checkerGeo = (() => {
     const posts = mergeBoxes([
       { w: 0.36, h: 6.3, d: 0.36, x: -9.7, y: 3.15, z: 0 },
       { w: 0.36, h: 6.3, d: 0.36, x: 9.7, y: 3.15, z: 0 },
     ]);
     const banner = new THREE.PlaneGeometry(19.6, 1.7).translate(0, 5.35, 0);
-    const pos = new Float32Array((gatePostVerts + banner.getAttribute('position').count) * 3);
-    const nor = new Float32Array(pos.length);
-    const uv = new Float32Array((gatePostVerts + banner.getAttribute('position').count) * 2);
-    const col = new Float32Array(pos.length);
+    const nPost = posts.getAttribute('position').count;
+    const nBan = banner.getAttribute('position').count;
+    const pos = new Float32Array((nPost + nBan) * 3);
+    const uv = new Float32Array((nPost + nBan) * 2);
+    const col = new Float32Array((nPost + nBan) * 3);
     pos.set(posts.getAttribute('position').array as Float32Array, 0);
-    nor.set(posts.getAttribute('normal').array as Float32Array, 0);
-    for (let i = 0; i < gatePostVerts; i++) {
+    for (let i = 0; i < nPost; i++) {
       uv[i * 2] = 30 / 256; // white checker texel
       uv[i * 2 + 1] = 0.25;
       col[i * 3] = HEAD.r;
       col[i * 3 + 1] = HEAD.g;
       col[i * 3 + 2] = HEAD.b;
     }
-    const bo = gatePostVerts;
-    pos.set(banner.getAttribute('position').array as Float32Array, bo * 3);
-    nor.set(banner.getAttribute('normal').array as Float32Array, bo * 3);
-    uv.set(banner.getAttribute('uv').array as Float32Array, bo * 2);
-    for (let i = bo; i < gatePostVerts + banner.getAttribute('position').count; i++) {
+    pos.set(banner.getAttribute('position').array as Float32Array, nPost * 3);
+    uv.set(banner.getAttribute('uv').array as Float32Array, nPost * 2);
+    for (let i = nPost; i < nPost + nBan; i++) {
       col[i * 3] = 1;
       col[i * 3 + 1] = 1;
       col[i * 3 + 2] = 1;
     }
-    const idxArr = new Uint16Array(gatePostVerts + banner.index!.count);
-    for (let i = 0; i < gatePostVerts; i++) idxArr[i] = i;
-    for (let i = 0; i < banner.index!.count; i++) idxArr[gatePostVerts + i] = banner.index!.getX(i) + bo;
+    const idxArr = new Uint16Array(nPost + banner.index!.count);
+    for (let i = 0; i < nPost; i++) idxArr[i] = i;
+    for (let i = 0; i < banner.index!.count; i++) idxArr[nPost + i] = banner.index!.getX(i) + nPost;
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
     g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     g.setIndex(new THREE.BufferAttribute(idxArr, 1));
-    g.computeBoundingSphere();
     banner.dispose();
     posts.dispose();
     return g;
   })();
-  const gateMeshMat = new THREE.MeshBasicMaterial({ map: checkerTex, vertexColors: true, side: THREE.DoubleSide, toneMapped: false });
-  const makeCheckerGate = (): THREE.Group => {
-    const g = new THREE.Group();
-    g.add(new THREE.Mesh(gateMeshGeo, gateMeshMat));
-    return g;
-  };
-  const startGrp = makeCheckerGate();
-  startGrp.name = 'race-start-gate';
-  root.add(startGrp);
-  const finishGrp = makeCheckerGate();
-  finishGrp.name = 'race-finish-gate';
-  finishGrp.visible = false;
-  root.add(finishGrp);
+  const checkerOff =
+    gateGeo.getAttribute('position').count +
+    archGeo.getAttribute('position').count +
+    neonGeo.getAttribute('position').count +
+    ringGeo.getAttribute('position').count +
+    coreGeo.getAttribute('position').count;
+  const solidGeo = mergeParts([
+    { geo: gateGeo, part: SOLID_GATE },
+    { geo: archGeo, part: SOLID_ARCH },
+    { geo: neonGeo, part: SOLID_NEON },
+    { geo: ringGeo, part: SOLID_RING },
+    { geo: coreGeo, part: SOLID_CORE },
+    { geo: checkerGeo, part: SOLID_GATE2 },
+  ]);
+  solidGeo.setAttribute('aKind', new THREE.InstancedBufferAttribute(new Float32Array(SOLID_CAP), 1));
+  solidGeo.setAttribute('aColor', new THREE.InstancedBufferAttribute(new Float32Array(SOLID_CAP * 3), 3));
+  const solid = new THREE.InstancedMesh(solidGeo, raceSolidMat(checkerTex), SOLID_CAP);
+  solid.name = 'race-solid';
+  solid.count = 0;
+  solid.frustumCulled = false;
+  root.add(solid);
 
   // Countdown board over the start line.
   const boardCv = document.createElement('canvas');
@@ -267,11 +255,11 @@ function buildRaceKit(scene: THREE.Scene): RaceKit {
     return { grp, paintMat, css: spec.css, tagMat };
   });
   return {
-    root, chev, chevMat, chevTint, chevAltTint, startGrp, finishGrp,
+    root, chev, chevMat, chevTint, chevAltTint,
     solid, solidBase: new Float32Array(solid.instanceMatrix.array.length), ringsPos: [], coresPos: [],
     ramps, board, boardCtx, boardTex, boardSub: '',
-    bots, humans, detailMat, dummy: new THREE.Object3D(), cards, gatePostVerts,
-    anchors: { start: { x: 0, z: 0 }, finish: null, tunnel: [], ramps: [], tunFrom: 0, tunTo: 0 },
+    bots, humans, detailMat, dummy: new THREE.Object3D(), cards, gatePostVerts, checkerOff,
+    anchors: { start: { x: 0, z: 0 }, finish: null, finishIdx: -1, tunnel: [], ramps: [], tunFrom: 0, tunTo: 0 },
     snow: false,
   };
 }
@@ -296,10 +284,12 @@ function dressCourse(kit: RaceKit, c: RaceCourse): void {
     (kit.solid.geometry.getAttribute('aColor') as THREE.BufferAttribute).setXYZ(i, col.r, col.g, col.b);
   };
   let sCount = 0;
-  const gateCol = (kit.startGrp.children[0] as THREE.Mesh).geometry.getAttribute('color') as THREE.BufferAttribute;
+  // Checker gate posts: the first gatePostVerts vertices of the checker gate part.
+  const gateCol = kit.solid.geometry.getAttribute('aVCol') as THREE.BufferAttribute;
   const postTint = new THREE.Color(snow ? 0x8a5a3a : 0x6fe6ff);
-  for (let i = 0; i < kit.gatePostVerts; i++) gateCol.setXYZ(i, postTint.r, postTint.g, postTint.b);
+  for (let i = 0; i < kit.gatePostVerts; i++) gateCol.setXYZ(kit.checkerOff + i, postTint.r, postTint.g, postTint.b);
   gateCol.needsUpdate = true;
+  const gateWhite = new THREE.Color(0xffffff);
   const N = c.pts.length;
   const qY = new THREE.Quaternion();
   const qX = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0));
@@ -458,22 +448,24 @@ function dressCourse(kit: RaceKit, c: RaceCourse): void {
       coreN++;
     }
   }
-  kit.solid.count = sCount;
   kit.solid.instanceMatrix.needsUpdate = true;
-  kit.solidBase.set(kit.solid.instanceMatrix.array as Float32Array);
   kit.solid.geometry.getAttribute('aKind').needsUpdate = true;
   kit.solid.geometry.getAttribute('aColor').needsUpdate = true;
 
-  // Start gate sits on the line at point 0; the sprint gets its own finish gate.
+  // Start gate sits on the line at point 0 (always drawn); the sprint gets its own finish
+  // gate, which is drawn near the flag. Both are instances of the solid kit draw.
   const p0 = c.pts[0]!;
-  kit.startGrp.position.set(p0.x, 0, p0.z);
-  kit.startGrp.rotation.y = headingAt(0);
-  kit.startGrp.visible = true;
   kit.anchors.start = { x: p0.x, z: p0.z };
+  d.position.set(p0.x, 0, p0.z);
+  d.quaternion.setFromAxisAngle(up, headingAt(0));
+  d.scale.set(1, 1, 1);
+  d.updateMatrix();
+  kit.solid.setMatrixAt(sCount, d.matrix);
+  solidSort(sCount, SOLID_GATE2, gateWhite);
+  sCount++;
   kit.anchors.finish = null;
-  if (c.loop) {
-    kit.finishGrp.visible = false;
-  } else {
+  kit.anchors.finishIdx = -1;
+  if (!c.loop) {
     let fi = N - 1;
     for (let i = 0; i < N; i++) {
       if (c.cum[i]! >= c.finishS) {
@@ -482,11 +474,17 @@ function dressCourse(kit: RaceKit, c: RaceCourse): void {
       }
     }
     const fp = c.pts[fi]!;
-    kit.finishGrp.position.set(fp.x, 0, fp.z);
-    kit.finishGrp.rotation.y = headingAt(fi);
-    kit.finishGrp.visible = true;
     kit.anchors.finish = { x: fp.x, z: fp.z };
+    d.position.set(fp.x, 0, fp.z);
+    d.quaternion.setFromAxisAngle(up, headingAt(fi));
+    d.updateMatrix();
+    kit.solid.setMatrixAt(sCount, d.matrix);
+    solidSort(sCount, SOLID_GATE2, gateWhite);
+    kit.anchors.finishIdx = sCount;
+    sCount++;
   }
+  kit.solid.count = sCount;
+  kit.solidBase.set(kit.solid.instanceMatrix.array as Float32Array);
 
   // Countdown board above the start gate.
   kit.board.visible = true;
