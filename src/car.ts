@@ -11,6 +11,8 @@ export interface CarVisual {
   root: THREE.Group;
   body: THREE.Group;
   wheels: CarWheel[];
+  /** Pixel scale for the glow point sprites: canvasHeight/2 * projection[1][1]. */
+  setGlowScale(px: number): void;
   setCinematic(on: boolean): void;
   applyEnvMap(env: THREE.Texture): void;
   setBrake(on: boolean): void;
@@ -104,10 +106,10 @@ export function createCar(tex: { glow: THREE.Texture; shadow: THREE.Texture; tai
   const pair = {
     paint: [paintCine, paintBasic] as MatPair,
     dark: [darkCine, darkBasic] as MatPair,
-    trim: [trimCine, trimBasic] as MatPair,
+    trim: [darkCine, darkBasic] as MatPair,
     glass: [glassCine, darkBasic] as MatPair,
     alloy: [alloyCine, alloyBasic] as MatPair,
-    chrome: [chromeCine, alloyBasic] as MatPair,
+    chrome: [alloyCine, alloyBasic] as MatPair,
     tire: [tireCine, tireBasic] as MatPair,
     tail: [tailCine, tailBasic] as MatPair,
     blue: [blueCine, blueBasic] as MatPair,
@@ -134,29 +136,20 @@ export function createCar(tex: { glow: THREE.Texture; shadow: THREE.Texture; tai
     return mesh;
   }
 
+  // Glow halos: recorded here and built as two Points clouds (one on the body, one
+  // on the root) so all car glow draws in 2 calls instead of 10 sprite calls.
+  const glowRecs: { host: THREE.Object3D; color: THREE.Color; size: number; x: number; y: number; z: number }[] = [];
   function sprite(
     parent: THREE.Object3D,
-    map: THREE.Texture,
+    _map: THREE.Texture,
     color: THREE.Color,
     size: number,
     x: number,
     y: number,
     z: number,
-  ): THREE.Sprite {
-    const mat = new THREE.SpriteMaterial({
-      map,
-      color,
-      transparent: true,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      toneMapped: false,
-    });
-    const s = new THREE.Sprite(mat);
-    s.scale.set(size, size, 1);
-    s.position.set(x, y, z);
-    parent.add(s);
-    cineOnly.push(s);
-    return s;
+  ): THREE.Object3D {
+    glowRecs.push({ host: parent, color, size, x, y, z });
+    return body;
   }
 
   /* ---------------- Lower body ---------------- */
@@ -289,6 +282,14 @@ export function createCar(tex: { glow: THREE.Texture; shadow: THREE.Texture; tai
   add(body, rb(1.5, 0.04, 0.06, 0.015), pair.blue, 0, 0.3, 2.32);
   sprite(body, tex.glow, new THREE.Color(0.14, 0.55, 1.25), 1.25, 0, 0.2, 2.34);
 
+  /* ---------------- Brake calipers: fixed to the uprights, merged into the body paint ---------------- */
+  {
+    const cals: [number, number, number][] = [[-0.88, -1.4, -1], [0.88, -1.4, 1], [-0.93, 1.38, -1], [0.93, 1.38, 1]];
+    for (const [wx, wz, sideSign] of cals) {
+      add(body, rb(0.06, 0.14, 0.08, 0.02, 2), pair.paint, wx + sideSign * 0.02, 0.365 + 0.02, wz + 0.18);
+    }
+  }
+
   /* ---------------- Merge body parts by material (same look, far fewer draw calls) ---------------- */
   {
     const pairOf = new Map<THREE.Material, MatPair>();
@@ -401,11 +402,12 @@ export function createCar(tex: { glow: THREE.Texture; shadow: THREE.Texture; tai
     spinner.add(lip);
     swappable.push({ mesh: lip, cine: alloyCine, basic: alloyBasic });
 
-    const dish = new THREE.Mesh(new THREE.CylinderGeometry(0.235, 0.235, 0.03, 22), trimCine);
+    // The dark centre dish shares the tyre material so it merges into the tyre mesh.
+    const dish = new THREE.Mesh(new THREE.CylinderGeometry(0.235, 0.235, 0.03, 22), tireCine);
     dish.rotation.z = Math.PI / 2;
     dish.position.x = faceX - sideSign * 0.045;
     spinner.add(dish);
-    swappable.push({ mesh: dish, cine: trimCine, basic: trimBasic });
+    swappable.push({ mesh: dish, cine: tireCine, basic: tireBasic });
 
     // Five twin spokes.
     for (let s = 0; s < 5; s++) {
@@ -420,17 +422,11 @@ export function createCar(tex: { glow: THREE.Texture; shadow: THREE.Texture; tai
         swappable.push({ mesh: spoke, cine: alloyCine, basic: alloyBasic });
       }
     }
-    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.035, 14), paintCine);
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.035, 14), alloyCine);
     cap.rotation.z = Math.PI / 2;
     cap.position.x = faceX;
     spinner.add(cap);
-    swappable.push({ mesh: cap, cine: paintCine, basic: paintBasic });
-
-    // Yellow brake caliper fixed to the upright.
-    const caliper = new THREE.Mesh(rb(0.06, 0.14, 0.08, 0.02, 2), paintCine);
-    caliper.position.set(sideSign * 0.02, 0.02, 0.18);
-    pivot.add(caliper);
-    swappable.push({ mesh: caliper, cine: paintCine, basic: paintBasic });
+    swappable.push({ mesh: cap, cine: alloyCine, basic: alloyBasic });
 
     // Merge the wheel parts by material so each wheel draws four pieces, not fourteen.
     {
@@ -468,6 +464,59 @@ export function createCar(tex: { glow: THREE.Texture; shadow: THREE.Texture; tai
     wheels.push({ pivot, spinner });
   });
 
+  /* ---------------- Glow point clouds (replace the per-light sprite draws) ---------------- */
+  const glowMats: THREE.ShaderMaterial[] = [];
+  for (const host of [body, root]) {
+    const recs = glowRecs.filter((r) => r.host === host);
+    if (!recs.length) continue;
+    const g = new THREE.BufferGeometry();
+    const pos = new Float32Array(recs.length * 3);
+    const col = new Float32Array(recs.length * 3);
+    const sz = new Float32Array(recs.length);
+    recs.forEach((r, i) => {
+      pos.set([r.x, r.y, r.z], i * 3);
+      col.set([r.color.r, r.color.g, r.color.b], i * 3);
+      sz[i] = r.size;
+    });
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('aColor', new THREE.BufferAttribute(col, 3));
+    g.setAttribute('aSize', new THREE.BufferAttribute(sz, 1));
+    const mat = new THREE.ShaderMaterial({
+      name: 'CarGlow',
+      uniforms: { uMap: { value: tex.glow }, uScale: { value: 600 } },
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: false,
+      vertexShader: /* glsl */ `
+        attribute vec3 aColor;
+        attribute float aSize;
+        uniform float uScale;
+        varying vec3 vColor;
+        void main() {
+          vColor = aColor;
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          gl_PointSize = aSize * uScale / max(0.01, -mv.z);
+          gl_Position = projectionMatrix * mv;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform sampler2D uMap;
+        varying vec3 vColor;
+        void main() {
+          vec4 t = texture2D(uMap, gl_PointCoord);
+          gl_FragColor = vec4(vColor * t.rgb * t.a, t.a);
+        }
+      `,
+    });
+    const pts = new THREE.Points(g, mat);
+    pts.frustumCulled = false;
+    pts.renderOrder = 4;
+    host.add(pts);
+    cineOnly.push(pts);
+    glowMats.push(mat);
+  }
+
   /* ---------------- View / env / lights ---------------- */
   let brakeOn = false;
   let boostOn = false;
@@ -483,6 +532,9 @@ export function createCar(tex: { glow: THREE.Texture; shadow: THREE.Texture; tai
     root,
     body,
     wheels,
+    setGlowScale(px: number) {
+      for (const m of glowMats) m.uniforms.uScale!.value = px;
+    },
     setCinematic(on: boolean) {
       for (const s of swappable) s.mesh.material = on ? s.cine : s.basic;
       for (const o of cineOnly) o.visible = on;
