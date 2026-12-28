@@ -6,14 +6,14 @@
   scene.add(rain);
   const rainTotal = mobileRain;
   // Current quality preset. HIGH is the default look of the pass.
-  let qState: QualityPreset = { renderScale: 1, maxDpr: 1.5, vol: true, bloomRes: 1, mirror: 1, mirrorDist: 220, rain: 1, maxDprTouch: 1.25 };
+  let qState: QualityPreset = { renderScale: 1, maxDpr: 1.5, capRatio: 0, vol: true, bloomOn: true, bloomRes: 1, mirrorOn: true, mirror: 1, mirrorDist: 220, rain: 1, maxDprTouch: 1.25, tileScale: 1 };
   let lastW = size.x;
   let lastH = size.y;
   let lastDpr = dpr0;
   let alpineDay = false;
   const applyQualitySizes = () => {
     vol.enabled = qState.vol && !alpineDay;
-    bloom.enabled = !alpineDay;
+    bloom.enabled = qState.bloomOn && !alpineDay;
     bloom.setSize(Math.max(2, Math.round(lastW * lastDpr * qState.bloomRes)), Math.max(2, Math.round(lastH * lastDpr * qState.bloomRes)));
     mirror.resize(lastW * lastDpr, lastH * lastDpr, qState.mirror);
     rain.geometry.setDrawRange(0, Math.max(2, Math.round(rainTotal * qState.rain)) * 2);
@@ -51,7 +51,7 @@
       bloom.radius = b.radius;
       bloom.threshold = b.threshold;
       // Daylight does not need the bloom or volumetric passes: skip both (cheaper, no glow).
-      bloom.enabled = !on;
+      bloom.enabled = !on && qState.bloomOn;
       vol.enabled = qState.vol && !on;
       vol.uniforms.uDay!.value = on ? 1 : 0;
       vol.uniforms.uDayHaze!.value = on ? 0.0016 : 0.0021;

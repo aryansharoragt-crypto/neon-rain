@@ -34,8 +34,8 @@
       speed01 = speed;
       cam.updateMatrixWorld();
       cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
-      // Alpine Pass has no planar road, so the mirror pass is skipped there.
-      if (pipeline.cinematic && !alpineDay) {
+      // Alpine Pass has no planar road, and LOW switches the mirror pass off.
+      if (pipeline.cinematic && !alpineDay && qState.mirrorOn) {
         // Mirror pass sees only near tiles (the city swaps tile visibility around it).
         pipeline.beforeMirror?.();
         mirror.render(renderer, scene, cam);

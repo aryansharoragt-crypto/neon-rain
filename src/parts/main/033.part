@@ -1,14 +1,20 @@
-      if (autoGood >= AUTO_UP_WINDOWS && quality !== 'high') {
-        const next: QualityId = quality === 'low' ? 'medium' : 'high';
+      // Climb only after several steady windows, and never above the hardware ceiling.
+      const need = hw.weak ? AUTO_UP_WINDOWS + 2 : AUTO_UP_WINDOWS;
+      const qi = Q_ORDER.indexOf(quality);
+      const ci = Q_ORDER.indexOf(AUTO_CEIL);
+      if (autoGood >= need && qi < ci) {
+        const next = Q_ORDER[qi + 1]!;
         applyQuality(next);
         perfWarm = 0;
         autoGood = 0;
         showToast(`<b>AUTO QUALITY</b> · ${QUALITY_LABEL[next]}`, 1800);
       }
     } else {
+      // Stutter: drop fast. One tier under 38 fps, two tiers under 22 fps.
       autoGood = 0;
-      if (fps < 30) {
-        const next: QualityId = quality === 'high' ? 'medium' : 'low';
+      if (fps < 38) {
+        const qi = Q_ORDER.indexOf(quality);
+        const next = Q_ORDER[Math.max(0, qi - (fps < 22 ? 2 : 1))]!;
         if (next !== quality) {
           applyQuality(next);
           perfWarm = 0;
@@ -62,6 +68,7 @@
     car.setGlowScale(renderer.domElement.height * 0.5 * camera.projectionMatrix.elements[5]!);
 
     city.update(dt, time, camera, mode === 'playing' ? run.nextGate : -1, C.x, C.z);
+    if (C.x < -640 && C.z < 90) ensureAlpine(); // build Alpine Pass on first approach
     alpineFrame(dt, time, camera, C.x, C.z, C.heading, C.speedF);
     city.group.visible = !alpineActive(); // the alpine district replaces the city view
     pipeline.setAlpineDay(alpineActive()); // daylight post look for Alpine Pass, night look everywhere else
