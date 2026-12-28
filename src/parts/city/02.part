@@ -1,3 +1,6 @@
+  // Raised loop (5 draws) and wrecked cars draw only near the car.
+  const loopMeshes: THREE.Object3D[] = [];
+
   /* ---------------- Edge barriers: guardrails drawn at the collision rail lines ---------------- */
   {
     const barMat = new THREE.MeshStandardMaterial({ color: 0x1b202b, roughness: 0.55, metalness: 0.35, envMapIntensity: 0.4 });
@@ -91,6 +94,9 @@
       putBox(o, span * 0.5 - 0.3, 8.95, -4.8, 0.5, 0.55, 0.5);
       neonC.setMatrixAt(nc++, dummy.matrix);
     }
+    conc.name = 'overpass-deck';
+    neon.name = 'overpass-neon';
+    neonC.name = 'overpass-neon-c';
     for (const m of [conc, neon, neonC]) {
       m.instanceMatrix.needsUpdate = true;
       m.frustumCulled = false;
@@ -182,11 +188,12 @@
       m.matrixAutoUpdate = false;
       if (reflect) m.layers.enable(REFLECT_LAYER);
       group.add(m);
+      return m;
     };
-    putLoop(decks, deckMat, 'loop-deck', true);
-    putLoop(walls, wallMat, 'loop-walls', true);
-    putLoop(neons, loopAmber, 'loop-neon', true);
-    putLoop(lines, loopLine, 'loop-lines', false);
+    loopMeshes.push(putLoop(decks, deckMat, 'loop-deck', true));
+    loopMeshes.push(putLoop(walls, wallMat, 'loop-walls', false));
+    loopMeshes.push(putLoop(neons, loopAmber, 'loop-neon', true));
+    loopMeshes.push(putLoop(lines, loopLine, 'loop-lines', false));
     // Pillars stand on the outer ring kerbs (POLES collides with the same spots).
     const pil = loopPillars();
     const pillars = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), pillarMat, Math.max(1, pil.length * 2));
@@ -209,8 +216,8 @@
     pillars.instanceMatrix.needsUpdate = true;
     pillars.frustumCulled = false;
     pillars.matrixAutoUpdate = false;
-    pillars.layers.enable(REFLECT_LAYER);
     group.add(pillars);
+    loopMeshes.push(pillars);
   }
 
   /* ---------------- Overhead cables along the neon avenue ---------------- */
@@ -235,7 +242,6 @@
     const wg = new THREE.BufferGeometry();
     wg.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
     const wires = new THREE.LineSegments(wg, new THREE.LineBasicMaterial({ color: 0x04060b, transparent: true, opacity: 0.92, depthWrite: false }));
-    wires.layers.enable(REFLECT_LAYER);
     wires.frustumCulled = false;
     wires.name = 'overhead-cables';
     cableLines = wires;
@@ -275,7 +281,7 @@
     halo.layers.enable(REFLECT_LAYER);
     g.add(halo);
     gateRoot.add(g);
-    gates.push({ group: g, ring, halo, x: 0, z: -120, lane: 0, color: i % 2, r: 2.35 });
+    gates.push({ group: g, ring, halo, x: 0, z: -120, lane: 0, color: i % 2, r: 2.35, hidden: false });
   }
 
   /* ---------------- Cyberpunk neon layer: ad boards, holograms, steam ---------------- */
@@ -288,6 +294,18 @@
 
   /* ---------------- Ground fog ---------------- */
   const fog = new THREE.FogExp2(FOG_COLOR, FOG_DENSITY);
+
+  /* ---------------- Static city tiling: 300 m tiles, only near + in-view tiles draw ---------------- */
+  const tiling = buildTiles(group);
+  let camX = 0;
+  let camZ = 0;
+  const frustum = new THREE.Frustum();
+  const projScreen = new THREE.Matrix4();
+  const GATE_DRAW_RANGE = 320;
+  const wreckMeshes: THREE.Mesh[] = [];
+  group.traverse((o) => {
+    if ((o as THREE.Mesh).isMesh && o.name === 'clutter-crashed-car') wreckMeshes.push(o as THREE.Mesh);
+  });
 
   const city: City = {
     group,
@@ -311,6 +329,7 @@
         g.group.position.set(g.x, 2.2 * sc, g.z);
         g.group.rotation.set(0, spec.rotY, 0);
         g.group.scale.setScalar(sc);
+        g.hidden = false;
         g.group.visible = true;
         g.ring.rotation.set(0, 0, nextRng() * Math.PI);
       });
@@ -318,12 +337,16 @@
     setGatesVisible(on: boolean) {
       gateRoot.visible = on;
     },
+    tiles: tiling,
     setCinematic(on: boolean) {
-      bMesh.material = on ? buildingMat : basicBuildingMat;
-      vSigns.planes.material = on ? signMatV : signBasicV;
-      hSigns.planes.material = on ? signMatH : signBasicH;
-      vSigns.bodyMesh.material = on ? signBodyMat : signBodyBasic;
-      hSigns.bodyMesh.material = on ? signBodyMat : signBodyBasic;
+      tiling.setMaterial('instanced-buildings', on ? buildingMat : basicBuildingMat);
+      tiling.setMaterial('vertical-neon-signs', on ? signMatV : signBasicV);
+      tiling.setMaterial('shopfront-signs', on ? signMatH : signBasicH);
+      tiling.setMaterial('vertical-sign-bodies', on ? signBodyMat : signBodyBasic);
+      tiling.setMaterial('shopfront-sign-bodies', on ? signBodyMat : signBodyBasic);
+      tiling.setVisible('holo-boards', on);
+      tiling.setVisible('steam-vents', on);
+      tiling.setVisible('vent-grates', on);
       roadCine.visible = on;
       roadBasic.visible = !on;
       group.traverse((o) => {
@@ -332,11 +355,10 @@
           mesh.material = on ? mesh.userData.cine : mesh.userData.basic;
         }
       });
-      conesWarm.visible = on;
-      conesCool.visible = on;
+      tiling.setVisible('lamp-cones-warm', on);
+      tiling.setVisible('lamp-cones-cool', on);
       if (cableLines) cableLines.visible = on;
       sky.visible = on;
-      neonLayer.setCinematic(on);
       clutterLayer.setCinematic(on);
       scene.fog = on ? fog : null;
       scene.background = new THREE.Color(on ? 0x03050b : 0x24324a);
@@ -347,7 +369,31 @@
         m.needsUpdate = true;
       }
     },
-    update(dt: number, time: number, camera: THREE.Camera, nextGate: number) {
+    setMirrorRules(maxDist: number, low: boolean) {
+      tiling.setMirror(maxDist, low);
+    },
+    beginMirror() {
+      tiling.update(camX, camZ, frustum, true);
+    },
+    endMirror() {
+      tiling.update(camX, camZ, frustum, false);
+    },
+    update(dt: number, time: number, camera: THREE.Camera, nextGate: number, carX?: number, carZ?: number) {
+      camX = carX ?? camera.position.x;
+      camZ = carZ ?? camera.position.z;
+      camera.updateMatrixWorld();
+      projScreen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      frustum.setFromProjectionMatrix(projScreen);
+      tiling.update(camX, camZ, frustum, false);
+      // The raised loop sits on the outer ring: hide it when the car is well inside the city.
+      const dLoop = Math.min(Math.abs(camX - LOOP.xW), Math.abs(camX - LOOP.xE), Math.abs(camZ - LOOP.zS), Math.abs(camZ - LOOP.zN));
+      for (const m of loopMeshes) m.visible = dLoop <= 300;
+      // Wrecked cars: one draw pair each, shown within 220 m.
+      for (const m of wreckMeshes) {
+        const dx = m.position.x - camX;
+        const dz = m.position.z - camZ;
+        m.visible = dx * dx + dz * dz <= 220 * 220;
+      }
       sky.position.copy(camera.position);
       buildingMat.uniforms.uTime!.value = time;
       (buildingMat.uniforms.uCamPos!.value as THREE.Vector3).copy(camera.position);
@@ -361,7 +407,12 @@
       neonLayer.update(time, camera);
       clutterLayer.update(time, dt, camera);
       gates.forEach((g, i) => {
-        if (!g.group.visible) return;
+        // Gates draw only near the car (and the next gate always); gameplay state is g.hidden.
+        const gx = g.x - camX;
+        const gz = g.z - camZ;
+        const draw = !g.hidden && (i === nextGate || gx * gx + gz * gz <= GATE_DRAW_RANGE * GATE_DRAW_RANGE);
+        g.group.visible = draw;
+        if (!draw) return;
         const isNext = i === nextGate;
         const pulse = isNext ? 1 + 0.045 * Math.sin(time * 5.0) : 1;
         g.ring.scale.setScalar(pulse);
