@@ -122,26 +122,33 @@
     const neons: LBox[] = [];
     const lines: LBox[] = [];
     const addL = (arr: LBox[], x: number, y: number, z: number, sx: number, sy: number, sz: number, rz = 0) => arr.push({ x, y, z, sx, sy, sz, rz });
-    // Level leg along z (west and east legs).
+    // Deck edge rail along z at x = xo: one wall with one amber tube on top, from z0 to z1.
+    const railZ = (xo: number, z0: number, z1: number) => {
+      const len = z1 - z0;
+      const zc = (z0 + z1) / 2;
+      addL(walls, xo, H + 0.42, zc, 0.4, 0.84, len);
+      addL(neons, xo, H + 0.9, zc, 0.18, 0.12, len);
+    };
+    // Deck edge rail along x at z = zo, from x0 to x1.
+    const railX = (zo: number, x0: number, x1: number) => {
+      const len = x1 - x0;
+      const xc = (x0 + x1) / 2;
+      addL(walls, xc, H + 0.42, zo, len, 0.84, 0.4);
+      addL(neons, xc, H + 0.9, zo, len, 0.12, 0.18);
+    };
+    // Level leg along z (west and east legs): deck slab and centre line. The edge rails are
+    // added below, so they stop at the corners and do not cross the leg openings.
     const legZ = (cx: number, z0: number, z1: number, half: number) => {
       const len = z1 - z0;
       const zc = (z0 + z1) / 2;
       addL(decks, cx, H - T / 2, zc, half * 2, T, len);
-      for (const s of [-1, 1]) {
-        addL(walls, cx + s * (half - 0.55), H + 0.42, zc, 0.4, 0.84, len);
-        addL(neons, cx + s * (half - 0.55), H + 0.9, zc, 0.18, 0.12, len);
-      }
-      addL(lines, cx, H + 0.02, zc, 0.16, 0.04, len - 2);
+      addL(lines, cx, H + 0.02, (LOOP.zS + LOOP.zN) / 2, 0.16, 0.04, LOOP.zN - LOOP.zS);
     };
-    // Level leg along x (south leg and the level pieces of the north leg).
+    // Level leg along x (south leg and the level pieces of the north leg): deck slab and centre line.
     const legX = (cz: number, x0: number, x1: number, half: number) => {
       const len = x1 - x0;
       const xc = (x0 + x1) / 2;
       addL(decks, xc, H - T / 2, cz, len, T, half * 2);
-      for (const s of [-1, 1]) {
-        addL(walls, xc, H + 0.42, cz + s * (half - 0.55), len, 0.84, 0.4);
-        addL(neons, xc, H + 0.9, cz + s * (half - 0.55), len, 0.12, 0.18);
-      }
       addL(lines, xc, H + 0.02, cz, len - 2, 0.04, 0.16);
     };
     // Sloped ramp along x on the north leg, from (x0, h0) to (x1, h1).
@@ -172,6 +179,32 @@
     legX(LOOP.zN, LOOP.rampHi, LOOP.xE + LOOP.half, LOOP.half);
     rampX(-LOOP.rampHi, -LOOP.rampLo, H, 0);
     rampX(LOOP.rampHi, LOOP.rampLo, H, 0);
+    // Edge rails (wall + amber tube). The outer rail runs round the whole outside edge, through
+    // the corners. The inner rail runs along one leg at a time and stops at the next leg's inner
+    // rail, so the four corner openings stay clear for the car to drive round the loop.
+    {
+      const inset = 0.55;
+      const xWOut = LOOP.xW - (LOOP.half - inset);
+      const xEOut = LOOP.xE + (LOOP.half - inset);
+      const xWIn = LOOP.xW + (LOOP.half - inset);
+      const xEIn = LOOP.xE - (LOOP.half - inset);
+      const zSOut = LOOP.zS - (LOOP.halfS - inset);
+      const zNOut = LOOP.zN + (LOOP.half - inset);
+      const zSIn = LOOP.zS + (LOOP.halfS - inset);
+      const zNIn = LOOP.zN - (LOOP.half - inset);
+      // Outer rails: they meet at the outer corners.
+      railZ(xWOut, zSOut, zNOut);
+      railZ(xEOut, zSOut, zNOut);
+      railX(zSOut, xWOut, xEOut);
+      railX(zNOut, xWOut, -LOOP.rampHi);
+      railX(zNOut, LOOP.rampHi, xEOut);
+      // Inner rails: between the legs only, so the corner openings stay clear.
+      railZ(xWIn, zSIn, zNIn);
+      railZ(xEIn, zSIn, zNIn);
+      railX(zSIn, xWIn, xEIn);
+      railX(zNIn, xWIn, -LOOP.rampHi);
+      railX(zNIn, LOOP.rampHi, xEIn);
+    }
     // Under-deck lighting for the outer ring corridor: small amber fixtures go into the same
     // neon draw (no extra draw call). Ceiling strips hang just under the slab, and each pillar
     // gets a lamp on its road-facing side, so the road below the loop reads lit.
