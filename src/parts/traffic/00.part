@@ -93,7 +93,8 @@ export function pushGeo(acc: Acc, src: THREE.BufferGeometry, c: RGB, x: number, 
   src.dispose();
 }
 
-export const rb = (w: number, h: number, d: number, r: number) => new RoundedBoxGeometry(w, h, d, 1, Math.max(0.012, Math.min(r, w * 0.45, h * 0.45, d * 0.45)));
+// Performance pass: traffic, bot and wreck parts use plain boxes (night look is the same, far fewer triangles).
+export const rb = (w: number, h: number, d: number, _r: number) => new THREE.BoxGeometry(w, h, d);
 
 /** Turn one colour accumulator into a drawable geometry. */
 export function toGeo(acc: Acc): THREE.BufferGeometry {
