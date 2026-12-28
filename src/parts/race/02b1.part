@@ -1,0 +1,63 @@
+  const checkerTex = raceCheckerTex();
+  const SOLID_CAP = RACE_MAX_GATES + RACE_MAX_TUNNEL + RACE_MAX_TUNNEL_NEON + RACE_MAX_RING + RACE_MAX_CORE + 2;
+  const gateGeo = mergeBoxes([
+    { w: 0.3, h: 5.6, d: 0.3, x: -10.2, y: 2.8, z: 0 },
+    { w: 0.3, h: 5.6, d: 0.3, x: 10.2, y: 2.8, z: 0 },
+    { w: 20.8, h: 0.26, d: 0.32, x: 0, y: 5.7, z: 0 },
+    { w: 2.8, h: 0.6, d: 0.36, x: 0, y: 6.08, z: 0 },
+  ]);
+  const archGeo = mergeBoxes([
+    { w: 0.9, h: 6.6, d: 0.7, x: -12, y: 3.3, z: 0 },
+    { w: 0.9, h: 6.6, d: 0.7, x: 12, y: 3.3, z: 0 },
+    { w: 25.2, h: 0.5, d: 8.4, x: 0, y: 6.65, z: 0 },
+  ]);
+  const neonGeo = new THREE.BoxGeometry(2.6, 0.16, 0.55).translate(0, 6.3, 0);
+  const ringGeo = new THREE.TorusGeometry(1, 0.055, 6, 30);
+  const coreGeo = new THREE.IcosahedronGeometry(1, 2);
+  // Checker gate: both posts (flat vertex colour, uv on a white checker texel) and the
+  // checker banner in ONE geometry, textured and vertex-coloured by the solid shader.
+  const HEAD = new THREE.Color(0x6fe6ff);
+  const gatePostVerts = mergeBoxes([
+    { w: 0.36, h: 6.3, d: 0.36, x: -9.7, y: 3.15, z: 0 },
+    { w: 0.36, h: 6.3, d: 0.36, x: 9.7, y: 3.15, z: 0 },
+  ]).getAttribute('position').count;
+  const checkerGeo = (() => {
+    const posts = mergeBoxes([
+      { w: 0.36, h: 6.3, d: 0.36, x: -9.7, y: 3.15, z: 0 },
+      { w: 0.36, h: 6.3, d: 0.36, x: 9.7, y: 3.15, z: 0 },
+    ]);
+    const banner = new THREE.PlaneGeometry(19.6, 1.7).translate(0, 5.35, 0);
+    const nPost = posts.getAttribute('position').count;
+    const nBan = banner.getAttribute('position').count;
+    const pos = new Float32Array((nPost + nBan) * 3);
+    const uv = new Float32Array((nPost + nBan) * 2);
+    const col = new Float32Array((nPost + nBan) * 3);
+    pos.set(posts.getAttribute('position').array as Float32Array, 0);
+    for (let i = 0; i < nPost; i++) {
+      uv[i * 2] = 30 / 256; // white checker texel
+      uv[i * 2 + 1] = 0.25;
+      col[i * 3] = HEAD.r;
+      col[i * 3 + 1] = HEAD.g;
+      col[i * 3 + 2] = HEAD.b;
+    }
+    pos.set(banner.getAttribute('position').array as Float32Array, nPost * 3);
+    uv.set(banner.getAttribute('uv').array as Float32Array, nPost * 2);
+    for (let i = nPost; i < nPost + nBan; i++) {
+      col[i * 3] = 1;
+      col[i * 3 + 1] = 1;
+      col[i * 3 + 2] = 1;
+    }
+    const idxArr = new Uint16Array(nPost + banner.index!.count);
+    for (let i = 0; i < nPost; i++) idxArr[i] = i;
+    for (let i = 0; i < banner.index!.count; i++) idxArr[nPost + i] = banner.index!.getX(i) + nPost;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    g.setIndex(new THREE.BufferAttribute(idxArr, 1));
+    banner.dispose();
+    posts.dispose();
+    return g;
+  })();
+  const checkerOff =
+    gateGeo.getAttribute('position').count +

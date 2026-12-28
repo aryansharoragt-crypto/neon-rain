@@ -1,0 +1,69 @@
+    archGeo.getAttribute('position').count +
+    neonGeo.getAttribute('position').count +
+    ringGeo.getAttribute('position').count +
+    coreGeo.getAttribute('position').count;
+  const solidGeo = mergeParts([
+    { geo: gateGeo, part: SOLID_GATE },
+    { geo: archGeo, part: SOLID_ARCH },
+    { geo: neonGeo, part: SOLID_NEON },
+    { geo: ringGeo, part: SOLID_RING },
+    { geo: coreGeo, part: SOLID_CORE },
+    { geo: checkerGeo, part: SOLID_GATE2 },
+  ]);
+  solidGeo.setAttribute('aKind', new THREE.InstancedBufferAttribute(new Float32Array(SOLID_CAP), 1));
+  solidGeo.setAttribute('aColor', new THREE.InstancedBufferAttribute(new Float32Array(SOLID_CAP * 3), 3));
+  const solid = new THREE.InstancedMesh(solidGeo, raceSolidMat(checkerTex), SOLID_CAP);
+  solid.name = 'race-solid';
+  solid.count = 0;
+  solid.frustumCulled = false;
+  root.add(solid);
+
+  // Countdown board over the start line.
+  const boardCv = document.createElement('canvas');
+  boardCv.width = 512;
+  boardCv.height = 160;
+  const boardCtx = boardCv.getContext('2d')!;
+  const boardTex = new THREE.CanvasTexture(boardCv);
+  boardTex.colorSpace = THREE.SRGBColorSpace;
+  boardTex.anisotropy = 4;
+  const board = new THREE.Mesh(
+    new THREE.PlaneGeometry(12, 3.75),
+    new THREE.MeshBasicMaterial({ map: boardTex, transparent: true, depthWrite: false, toneMapped: false, side: THREE.DoubleSide }),
+  );
+  board.name = 'race-count-board';
+  board.visible = false;
+  root.add(board);
+
+  // Ramps: bright striped wedges for the jumps.
+  const ramps = new THREE.InstancedMesh(
+    raceWedgeGeo(),
+    new THREE.MeshBasicMaterial({ map: raceRampTex(), toneMapped: false, side: THREE.DoubleSide }),
+    RACE_MAX_RAMP,
+  );
+  ramps.name = 'race-ramps';
+  ramps.count = 0;
+  ramps.frustumCulled = false;
+  root.add(ramps);
+
+  // Bot cars: paint and detail merged into ONE mesh per bot (full detail at every distance).
+  // Roof numbers and name tags are ONE instanced card draw shared by all bots (atlas cells).
+  const detailMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.42, envMapIntensity: 0.95 });
+  const bots: BotVisual[] = RACE_BOTS.map((spec) => {
+    const parts = makeCarParts(spec.shape);
+    const ss = SHAPE_SPEC[spec.shape];
+    const grp = new THREE.Group();
+    grp.name = `race-bot-${spec.num}`;
+    grp.visible = false;
+    const body = new THREE.Mesh(botBodyGeo(parts, spec.hex), detailMat);
+    body.name = 'bot-paint';
+    grp.add(body);
+    root.add(grp);
+    parts.paint.dispose();
+    parts.detail.dispose();
+    return { grp, spec, numY: ss.roof + 0.065, numZ: -ss.len / 2 + ss.hood + ss.cabin / 2, tagY: ss.roof + 1.0 };
+  });
+  // Roof numbers (instances 0..4) and name tags (instances 5..9): one instanced draw.
+  const CARD_COLS = RACE_BOTS.length;
+  const cardGeo = new THREE.PlaneGeometry(1, 1);
+  const nCard = RACE_BOTS.length * 2;
+  const cellA = new Float32Array(nCard * 2);
