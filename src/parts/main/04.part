@@ -52,7 +52,7 @@
       for (let i = 0; i < n; i++) {
         time += dt;
         if (mode !== 'title' && mode !== 'paused') simulate(dt);
-        if (C.x < -640 && C.z < 90) ensureAlpine();
+        if (inAlpineZone(C.x, C.z)) ensureAlpine();
         alpineFrame(dt, time, camera, C.x, C.z, C.heading, C.speedF);
         city.group.visible = !alpineActive();
         pipeline.setAlpineDay(alpineActive());

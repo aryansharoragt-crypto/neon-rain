@@ -1,9 +1,10 @@
   { cell: 'dist:DOWNTOWN', x: 13.5, z: -336, dx: 0, dz: -1, w: 4.0, h: 1.25, y: 3.3 },
   { cell: 'dist:MARKET', x: 13.5, z: 62, dx: 0, dz: -1, w: 4.0, h: 1.25, y: 3.3 },
   { cell: 'dist:MARKET', x: -208, z: 141.5, dx: 1, dz: 0, w: 4.0, h: 1.25, y: 3.3 },
-  { cell: 'dist:DOCKS', x: 192, z: 51.5, dx: 1, dz: 0, w: 4.0, h: 1.25, y: 3.3 },
-  { cell: 'dist:PARK', x: -192, z: 28.5, dx: -1, dz: 0, w: 4.0, h: 1.25, y: 3.3 },
-  { cell: 'dist:OUTER RING', x: 512, z: 226.5, dx: 1, dz: 0, w: 4.0, h: 1.25, y: 3.3 },
+  // Posts stand on the pavement, never in the Ring East / Ring West / Uptown Ave lanes.
+  { cell: 'dist:DOCKS', x: 204, z: 58, dx: 1, dz: 0, w: 4.0, h: 1.25, y: 3.3 },
+  { cell: 'dist:PARK', x: -204, z: 24, dx: -1, dz: 0, w: 4.0, h: 1.25, y: 3.3 },
+  { cell: 'dist:OUTER RING', x: 512, z: 228.0, dx: 1, dz: 0, w: 4.0, h: 1.25, y: 3.3 },
   { cell: 'dist:DOCKS', x: 178, z: -336, dx: 0, dz: 1, w: 4.0, h: 1.25, y: 3.3 },
 ];
 

@@ -69,7 +69,7 @@ export function alpineSpray(x: number, z: number, heading: number, speed: number
 export function alpineFrame(dt: number, time: number, camera: THREE.Camera, carX: number, carZ: number, heading: number, speed: number): void {
   if (!sys) return;
   const cam = camera.position;
-  const inA = cam.x < ALPINE.x1 + 60 && cam.x > ALPINE.x0 - 80 && cam.z < ALPINE.z1 + 60 && cam.z > ALPINE.z0 - 80;
+  const inA = inAlpineZone(cam.x, cam.z);
   if (inA !== sys.inAlpine) {
     sys.inAlpine = inA;
     sys.group.visible = inA;

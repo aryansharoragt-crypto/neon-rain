@@ -68,7 +68,7 @@
     car.setGlowScale(renderer.domElement.height * 0.5 * camera.projectionMatrix.elements[5]!);
 
     city.update(dt, time, camera, mode === 'playing' ? run.nextGate : -1, C.x, C.z);
-    if (C.x < -640 && C.z < 90) ensureAlpine(); // build Alpine Pass on first approach
+    if (inAlpineZone(C.x, C.z)) ensureAlpine(); // build Alpine Pass on first approach
     alpineFrame(dt, time, camera, C.x, C.z, C.heading, C.speedF);
     city.group.visible = !alpineActive(); // the alpine district replaces the city view
     pipeline.setAlpineDay(alpineActive()); // daylight post look for Alpine Pass, night look everywhere else

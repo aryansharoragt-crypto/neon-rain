@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ALPINE, ALPINE_PATH, alpineNearest } from './layout';
+import { ALPINE, ALPINE_PATH, alpineNearest, inAlpineZone } from './layout';
 
 /* ------------------------------------------------------------------ */
 /* Alpine Pass: a bright, clean low-poly snow rally stage.              */
