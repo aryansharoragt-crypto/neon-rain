@@ -1,0 +1,117 @@
+  /* ---------------- Street life: merged props (solid, emissive, ground decals, light pools) ---------------- */
+  {
+    // Rooftop neon boards on tall downtown towers, pushed into the shared prop lists first.
+    const rng2 = mulberry32(20261231);
+    const SIGNC: [number, number, number][] = [[2.4, 0.4, 1.4], [0.3, 1.5, 2.2], [2.4, 1.1, 0.3], [2.0, 0.3, 0.4], [0.3, 1.9, 1.4]];
+    const FRAME: [number, number, number] = [0.05, 0.06, 0.08];
+    let signs = 0;
+    for (const b of buildings) {
+      if (!b.facade || b.h < 30 || signs >= 44) continue;
+      if (Math.abs(b.cx) > 200 || b.cz < -330 || b.cz > 50) continue;
+      if (rng2() > 0.62) continue;
+      const ns = b.facade.dir === 'N' || b.facade.dir === 'S';
+      const w = Math.min((ns ? b.sx : b.sz) - 1.2, 9 + rng2() * 5);
+      if (w < 4) continue;
+      signs++;
+      const c = SIGNC[Math.floor(rng2() * SIGNC.length)]!;
+      const y = b.h + 3.0;
+      EMIT_BOX.push({ x: b.cx, y, z: b.cz, sx: ns ? w : 0.34, sy: 3.2, sz: ns ? 0.34 : w, yaw: 0, c });
+      SOLID_BOX.push({ x: b.cx, y: y + 1.72, z: b.cz, sx: ns ? w + 0.6 : 0.5, sy: 0.26, sz: ns ? 0.5 : w + 0.6, yaw: 0, c: FRAME });
+      SOLID_BOX.push({ x: b.cx, y: y - 1.72, z: b.cz, sx: ns ? w + 0.6 : 0.5, sy: 0.26, sz: ns ? 0.5 : w + 0.6, yaw: 0, c: FRAME });
+      // two legs per side down to the roof
+      for (const s of [-1, 1]) {
+        for (const t of [-w * 0.36, w * 0.36]) {
+          SOLID_BOX.push({ x: b.cx + (ns ? t : s * 0.3), y: b.h + 0.75, z: b.cz + (ns ? s * 0.3 : t), sx: 0.2, sy: 1.5, sz: 0.2, yaw: 0, c: FRAME });
+        }
+      }
+      volLights.push({ pos: new THREE.Vector3(b.cx, y, b.cz), color: new THREE.Vector3(c[0], c[1], c[2]).multiplyScalar(0.55), kind: 'sign' });
+    }
+
+    const boxT = new THREE.BoxGeometry(1, 1, 1).toNonIndexed();
+    const coneT = new THREE.ConeGeometry(1, 1, 6).toNonIndexed();
+    const cylT = new THREE.CylinderGeometry(0.5, 0.5, 1, 8).toNonIndexed();
+    type Buf = { p: number[]; n: number[]; c: number[]; u: number[] };
+    const mk = (): Buf => ({ p: [], n: [], c: [], u: [] });
+    const m4 = new THREE.Matrix4();
+    const e3 = new THREE.Euler();
+    const v3 = new THREE.Vector3();
+    const add = (buf: Buf, geo: THREE.BufferGeometry, x: number, y: number, z: number, sx: number, sy: number, sz: number, ry: number, c: number[]) => {
+      m4.makeRotationFromEuler(e3.set(0, ry, 0));
+      m4.scale(v3.set(sx, sy, sz));
+      m4.setPosition(x, y, z);
+      const gp = geo.getAttribute('position');
+      const gn = geo.getAttribute('normal');
+      for (let i = 0; i < gp.count; i++) {
+        v3.set(gp.getX(i), gp.getY(i), gp.getZ(i)).applyMatrix4(m4);
+        buf.p.push(v3.x, v3.y, v3.z);
+        v3.set(gn.getX(i), gn.getY(i), gn.getZ(i)).transformDirection(m4);
+        buf.n.push(v3.x, v3.y, v3.z);
+        buf.c.push(c[0]!, c[1]!, c[2]!);
+      }
+    };
+    const quad = (buf: Buf, x: number, y: number, z: number, hx: number, hz: number, yaw: number, c: number[]) => {
+      const cs = Math.cos(yaw);
+      const sn = Math.sin(yaw);
+      const P = (lx: number, lz: number) => [x + lx * cs + lz * sn, y, z - lx * sn + lz * cs];
+      const A = P(-hx, hz), B = P(hx, hz), C = P(hx, -hz), D = P(-hx, -hz);
+      const uv = [[0, 1], [1, 1], [1, 0], [0, 0]];
+      for (const i of [0, 1, 2, 0, 2, 3]) {
+        const pt = [A, B, C, D][i]!;
+        buf.p.push(pt[0]!, pt[1]!, pt[2]!);
+        buf.n.push(0, 1, 0);
+        buf.c.push(c[0]!, c[1]!, c[2]!);
+        buf.u.push(uv[i]![0]!, uv[i]![1]!);
+      }
+    };
+    const make = (buf: Buf, mat: THREE.Material, name: string, withUv: boolean) => {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(buf.p, 3));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(buf.n, 3));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(buf.c, 3));
+      if (withUv) g.setAttribute('uv', new THREE.Float32BufferAttribute(buf.u, 2));
+      const m = new THREE.Mesh(g, mat);
+      m.name = name;
+      m.frustumCulled = false;
+      m.matrixAutoUpdate = false;
+      group.add(m);
+      return m;
+    };
+
+    // Solid props: poles, stalls, containers, cranes, trees, benches, signs, water towers.
+    const sb = mk();
+    for (const b of SOLID_BOX) add(sb, boxT, b.x, b.y, b.z, b.sx, b.sy, b.sz, b.yaw, b.c);
+    for (const t of SOLID_CONE) add(sb, coneT, t.x, t.y, t.z, t.r, t.h, t.r, 0, t.c);
+    for (const t of SOLID_CYL) add(sb, cylT, t.x, t.y, t.z, t.r * 2, t.h, t.r * 2, 0, t.c);
+    const solidMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0.12, envMapIntensity: 0.45 });
+    envMaterials.push(solidMat);
+    const solidBasic = new THREE.MeshLambertMaterial({ vertexColors: true });
+    const solidMesh = make(sb, solidMat, 'district-solid', false);
+    solidMesh.layers.enable(REFLECT_LAYER);
+    solidMesh.userData.cine = solidMat;
+    solidMesh.userData.basic = solidBasic;
+    (solidMesh.userData as { keep?: unknown }).keep = solidBasic;
+
+    // Emissive props: district lamp heads, stall canopies, hanging signs, crane beacons, bus-stop lights, roof boards.
+    const eb = mk();
+    for (const b of EMIT_BOX) add(eb, boxT, b.x, b.y, b.z, b.sx, b.sy, b.sz, b.yaw, b.c);
+    const emitMat = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, fog: false });
+    const emitMesh = make(eb, emitMat, 'district-emit', false);
+    emitMesh.layers.enable(REFLECT_LAYER);
+
+    // Ground decals: lawns, dirt, car-park bays, plaza markings. No lighting: flat colour in the night.
+    const db = mk();
+    for (const d of DECALS) quad(db, d.x, d.y, d.z, d.hx, d.hz, d.yaw, d.c);
+    const decalMat = new THREE.MeshBasicMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, depthWrite: false });
+    const decalMesh = make(db, decalMat, 'district-decals', false);
+    decalMesh.renderOrder = 1;
+
+    // Light pools: additive ground glows from tex.glow (plaza floods, district lamps, fountain).
+    const pb = mk();
+    for (const p of POOLS) quad(pb, p.x, 0.085, p.z, p.r, p.r, 0, p.c);
+    const poolMat = new THREE.MeshBasicMaterial({
+      map: tex.glow, vertexColors: true, transparent: true, opacity: 0.62, blending: THREE.AdditiveBlending,
+      depthWrite: false, toneMapped: false, fog: false,
+    });
+    const poolMesh = make(pb, poolMat, 'district-pools', true);
+    poolMesh.renderOrder = 2;
+  }
