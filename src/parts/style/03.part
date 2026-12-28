@@ -1,0 +1,231 @@
+/* ---------------- Race mode: online rooms ---------------- */
+.net-only {
+  display: none !important;
+}
+body.race-online #raceBotOpts .net-only {
+  display: flex !important;
+}
+.race-online {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 2px 0 14px;
+  padding: 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  background: rgba(8, 13, 26, 0.6);
+}
+.race-online.hidden,
+.race-online .hidden {
+  display: none !important;
+}
+.net-input {
+  width: 100%;
+  min-height: 54px;
+  padding: 10px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: rgba(6, 10, 20, 0.88);
+  color: #fff;
+  font: 800 1.05rem/1.2 var(--font-body);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  outline: none;
+}
+.net-input:focus {
+  border-color: rgba(160, 240, 255, 0.9);
+  box-shadow: 0 0 0 2px rgba(111, 230, 255, 0.25);
+}
+.net-input::placeholder {
+  color: #6b7890;
+}
+.net-code-in {
+  flex: 0 0 140px;
+  width: 140px;
+  text-align: center;
+  font-size: 1.5rem;
+  font-weight: 900;
+  letter-spacing: 0.3em;
+}
+.net-entry-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: stretch;
+  margin-bottom: 8px;
+}
+.net-big {
+  flex: 1 1 170px;
+  min-height: 58px;
+  font-size: 1.05rem;
+}
+.net-hint {
+  margin: 4px 0 0;
+  font: 600 0.74rem/1.4 var(--font-body);
+  color: #93a2ba;
+}
+.net-msg {
+  margin: 6px 0 0;
+  min-height: 1em;
+  font: 700 0.8rem/1.35 var(--font-body);
+  color: #ff9a8a;
+}
+.net-room-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 10px;
+}
+.net-code-box {
+  flex: 1 1 170px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px dashed rgba(111, 230, 255, 0.55);
+  background: rgba(111, 230, 255, 0.07);
+}
+.net-code-box b {
+  font: 800 clamp(1.9rem, 7vw, 2.5rem) / 1 var(--font-display);
+  letter-spacing: 0.26em;
+  color: #eaffff;
+  text-shadow: 0 0 18px rgba(111, 230, 255, 0.65);
+}
+.net-copy {
+  flex: 0 0 auto;
+  min-height: 56px;
+  padding: 0 18px;
+}
+.net-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font: 800 0.74rem/1 var(--font-body);
+  letter-spacing: 0.14em;
+  color: #b8c6da;
+}
+.net-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #8b97ab;
+  box-shadow: 0 0 8px rgba(139, 151, 171, 0.8);
+  flex: none;
+}
+.net-dot.ok {
+  background: #52f08c;
+  box-shadow: 0 0 9px rgba(82, 240, 140, 0.9);
+}
+.net-dot.warn {
+  background: #ffcf4a;
+  box-shadow: 0 0 9px rgba(255, 207, 74, 0.9);
+}
+.net-dot.bad {
+  background: #ff5a4a;
+  box-shadow: 0 0 9px rgba(255, 90, 74, 0.9);
+}
+.net-hostinfo {
+  margin: 0;
+  font: 600 0.8rem/1.4 var(--font-body);
+  color: #b8c6da;
+}
+.net-roster {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 190px;
+  overflow-y: auto;
+}
+.net-player {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.055);
+}
+.net-player b {
+  font: 800 0.9rem/1.2 var(--font-body);
+  letter-spacing: 0.06em;
+  color: #fff;
+}
+.net-player span {
+  font: 700 0.62rem/1 var(--font-body);
+  letter-spacing: 0.14em;
+  color: #7feaff;
+  white-space: nowrap;
+}
+.net-player.left b {
+  color: #8b97ab;
+  text-decoration: line-through;
+}
+.net-player.left span {
+  color: #ff9a8a;
+}
+.net-player.empty {
+  background: transparent;
+  border: 1px dashed var(--line-strong);
+}
+.net-player.empty b,
+.net-player.empty span {
+  color: #6b7890;
+}
+.net-actions {
+  margin-top: 4px;
+}
+.net-actions .cta {
+  flex: 1 1 170px;
+}
+#netNotice {
+  z-index: 70;
+}
+.net-card h2 {
+  font-size: clamp(2rem, 8vw, 2.8rem);
+}
+.race-net {
+  min-width: 60px;
+}
+.race-net b {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.86rem;
+}
+.race-net .net-dot {
+  width: 8px;
+  height: 8px;
+}
+.race-net.hidden {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  .race-online {
+    padding: 10px;
+    gap: 8px;
+  }
+  .net-code-in {
+    flex: 1 1 110px;
+    width: 110px;
+  }
+  .net-big {
+    flex: 1 1 140px;
+    min-height: 60px;
+  }
+  .net-code-box b {
+    letter-spacing: 0.2em;
+  }
+  .race-net {
+    min-width: 50px;
+  }
+  .race-net span:first-child {
+    font-size: 0.46rem;
+  }
+}
