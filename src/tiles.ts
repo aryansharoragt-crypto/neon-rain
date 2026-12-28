@@ -109,6 +109,8 @@ export interface Tiling {
   setMaterial(name: string, mat: THREE.Material): void;
   /** LOW: reflected detail set drops the sets marked low: false. */
   setMirror(maxDist: number, low: boolean): void;
+  /** Per-quality detail: scale every draw range and skip the detail sets (low: false) when light. */
+  setDetail(scale: number, light: boolean): void;
   update(x: number, z: number, frustum: THREE.Frustum, mirror: boolean): void;
   stats(): { tiles: number; visible: number };
 }
@@ -369,6 +371,8 @@ export function buildTiles(root: THREE.Object3D): Tiling {
   }
 
   let mirrorLow = false;
+  let rangeScale = 1;
+  let lightDetail = false;
   let lastVisible = 0;
   const tileKeysAll = new Set<string>();
   for (const s of instSets) for (const t of s.tiles) tileKeysAll.add(t.k);
@@ -435,6 +439,12 @@ export function buildTiles(root: THREE.Object3D): Tiling {
         p.mesh.layers.mask = low && !p.cfg.low ? p.origMask & ~REFLECT_BIT : p.origMask;
       }
     },
+    setDetail(scale, light) {
+      if (scale === rangeScale && light === lightDetail) return;
+      rangeScale = scale;
+      lightDetail = light;
+      for (const s of instSets) s.sig = '';
+    },
     update(x, z, frustum, mirror) {
       if (mirror) {
         // Mirror pass: instanced sets keep the main pass's near-tile instances (their layer mask decides);
@@ -448,8 +458,17 @@ export function buildTiles(root: THREE.Object3D): Tiling {
       const seen = new Set<string>();
       for (const s of instSets) {
         const chosen: InstSet['tiles'] = [];
+        if (lightDetail && !s.cfg.low) {
+          if (s.sig !== '') {
+            s.sig = '';
+            s.mesh.count = 0;
+          }
+          s.mesh.visible = false;
+          continue;
+        }
+        const reach = s.cfg.range * rangeScale;
         for (const t of s.tiles) {
-          if (distTo(x, z, t) > s.cfg.range) continue;
+          if (distTo(x, z, t) > reach) continue;
           if (!frustum.intersectsBox(t.box)) continue;
           chosen.push(t);
           seen.add(t.k);
@@ -463,7 +482,7 @@ export function buildTiles(root: THREE.Object3D): Tiling {
         if (s.mesh.visible) vis++;
       }
       for (const p of merged) {
-        const show = p.base && distTo(x, z, p) <= p.cfg.range && frustum.intersectsBox(p.box);
+        const show = p.base && !(lightDetail && !p.cfg.low) && distTo(x, z, p) <= p.cfg.range * rangeScale && frustum.intersectsBox(p.box);
         p.mesh.visible = show;
         if (show) {
           vis++;
