@@ -1,0 +1,96 @@
+        if (mode === 'fill') {
+          c.fillRect(48, 96, 32, 150);
+          c.beginPath();
+          c.moveTo(64, 10);
+          c.lineTo(120, 106);
+          c.lineTo(8, 106);
+          c.closePath();
+          c.fill();
+        } else {
+          c.strokeRect(48, 96, 32, 150);
+          c.beginPath();
+          c.moveTo(64, 10);
+          c.lineTo(120, 106);
+          c.lineTo(8, 106);
+          c.closePath();
+          c.stroke();
+        }
+      } else {
+        const s = kind === 'left' ? -1 : 1;
+        // Shaft up the middle, then a bent head to the left or right.
+        if (mode === 'fill') c.fillRect(48, 132, 32, 114);
+        else c.strokeRect(48, 132, 32, 114);
+        c.beginPath();
+        c.moveTo(48, 150);
+        c.lineTo(48, 92);
+        c.lineTo(64, 70);
+        c.lineTo(64 + s * 34, 70);
+        c.lineTo(64 + s * 34, 40);
+        c.lineTo(64 + s * 100, 92);
+        c.lineTo(64 + s * 34, 144);
+        c.lineTo(64 + s * 34, 112);
+        c.lineTo(64 + s * 8, 112);
+        c.closePath();
+        if (mode === 'fill') c.fill();
+        else c.stroke();
+      }
+    };
+    c.strokeStyle = '#0d1016';
+    c.lineWidth = 14;
+    shapes('stroke');
+    c.fillStyle = '#fff0ae';
+    c.strokeStyle = '#fff0ae';
+    c.lineWidth = 4;
+    shapes('stroke');
+    shapes('fill');
+    c.restore();
+  };
+  arrow('arrowS', 0, 'straight');
+  arrow('arrowL', 128, 'left');
+  arrow('arrowR', 256, 'right');
+
+  // --- Street-name plates (320 x 72).
+  const PLATE_W = 320;
+  const PLATE_H = 72;
+  const plateNames: string[] = [];
+  for (const v of VROADS) plateNames.push(v.name);
+  for (const h of HROADS) if (!plateNames.includes(h.name)) plateNames.push(h.name);
+  plateNames.forEach((name, i) => {
+    const px = (i % 2) * PLATE_W;
+    const py = 256 + Math.floor(i / 2) * PLATE_H;
+    rect('plate:' + name, px, py, PLATE_W, PLATE_H);
+    c.save();
+    c.translate(px, py);
+    c.fillStyle = '#0e3d3a';
+    c.fillRect(0, 0, PLATE_W, PLATE_H);
+    c.strokeStyle = '#e8f4f0';
+    c.lineWidth = 5;
+    c.strokeRect(4, 4, PLATE_W - 8, PLATE_H - 8);
+    c.fillStyle = '#f4fbf8';
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    const s = fitFont(c, name, 800, 34, PLATE_W - 34);
+    c.font = `800 ${s}px Arial, Helvetica, sans-serif`;
+    c.fillText(name, PLATE_W / 2, PLATE_H / 2 + 2);
+    c.restore();
+  });
+  const plateRows = Math.ceil(plateNames.length / 2);
+  const afterPlates = 256 + plateRows * PLATE_H;
+
+  // --- District entry signs (320 x 100).
+  const DIST_W = 320;
+  const DIST_H = 100;
+  const DIST_COL: Record<string, string> = {
+    DOWNTOWN: '#ff3fa4',
+    MARKET: '#ff9b2e',
+    DOCKS: '#2fc7ff',
+    PARK: '#7fe06a',
+    'OUTER RING': '#ffb347',
+  };
+  const distNames = ['DOWNTOWN', 'MARKET', 'DOCKS', 'PARK', 'OUTER RING'];
+  distNames.forEach((name, i) => {
+    const px = (i % 2) * DIST_W;
+    const py = afterPlates + Math.floor(i / 2) * DIST_H;
+    rect('dist:' + name, px, py, DIST_W, DIST_H);
+    c.save();
+    c.translate(px, py);
