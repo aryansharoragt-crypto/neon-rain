@@ -176,6 +176,7 @@
   city.resetGates(mulberry32(1), GATE_ROUTE);
   city.setGatesVisible(false);
   setView(initialCinematic, true);
+  applyQuality(quality);
   updateModeUi();
   syncUiForMode();
   updateTiltUi();

@@ -71,6 +71,7 @@ import { GameAudio } from './audio';
 import { MAX_VOL_LIGHTS } from './shaders';
 import { districtName } from './districts';
 import { DISTRICT_BOXES } from './districtprops';
+import { QUALITY, QUALITY_LABEL, isQualityPref, loadQualityPref, qualityDpr, saveQualityPref, type QualityId, type QualityPref } from './quality';
 
 type Mode = 'title' | 'playing' | 'paused' | 'result' | 'free' | 'chase' | 'race';
 type RunKind = 'gate' | 'free' | 'chase' | 'race';
@@ -176,6 +177,7 @@ const els = {
   tiltCloseBtn: $('tiltCloseBtn'),
   startLabel: $('startLabel'),
   modeBtns: Array.from(document.querySelectorAll<HTMLButtonElement>('.mode-chip')),
+  qualityBtns: Array.from(document.querySelectorAll<HTMLButtonElement>('.q-chip')),
   chaseHud: $('chaseHud'),
   heatStars: $('heatStars'),
   copArrow: $('copArrow'),
