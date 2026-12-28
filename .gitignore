@@ -7,6 +7,7 @@ node_modules/
 src/main.ts
 src/shaders.ts
 src/city.ts
+src/alpine.ts
 src/style.css
 
 # Local helpers
