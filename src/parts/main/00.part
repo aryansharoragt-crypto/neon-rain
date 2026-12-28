@@ -313,7 +313,10 @@ async function boot() {
   setProgress(0.86, 'Wiring lights and gates');
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x05060d);
-  const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.12, CAMERA_FAR);
+  // A window that is still hidden or mid-transition can report 0 for its height: 0/0 is NaN
+  // and the projection would stay broken, so fall back to a normal 16:9 aspect.
+  const bootAspect = window.innerWidth > 0 && window.innerHeight > 0 ? window.innerWidth / window.innerHeight : 16 / 9;
+  const camera = new THREE.PerspectiveCamera(58, bootAspect, 0.12, CAMERA_FAR);
   camera.layers.enable(REFLECT_LAYER);
 
   // Built-in lights serve the low-poly materials and the car; the road and
