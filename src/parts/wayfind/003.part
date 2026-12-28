@@ -1,0 +1,73 @@
+      turn, street: roadNameAt(ox, oz, fx, fz), distM: Math.round(bd), arrowDeg: turn === 'straight' ? 0 : turn === 'left' ? -90 : 90,
+      bearingDeg: bearing, target: { x: best.x, z: best.z }, current: roadNameAt(x, z, fx, fz), kind: 'offroad',
+    };
+  }
+  const axisZ = hit.axis === 'z';
+  const dir = axisZ ? (fz >= 0 ? 1 : -1) : (fx >= 0 ? 1 : -1);
+  let next: Junction | null = null;
+  let bestAhead = Infinity;
+  for (const j of JUNCTIONS) {
+    if (axisZ ? j.v !== hit.road : j.h !== hit.road) continue;
+    const ahead = axisZ ? (j.z - z) * dir : (j.x - x) * dir;
+    if (ahead > 1 && ahead < bestAhead) {
+      bestAhead = ahead;
+      next = j;
+    }
+  }
+  const cur = hit.road.name;
+  if (!next) {
+    // No junction ahead: the road ends (outer ring, expressway join, alley end).
+    const road = hit.road;
+    const tx = axisZ ? road.pos : dir > 0 ? (road as HRoad).x1 : (road as HRoad).x0;
+    const tz = axisZ ? (dir > 0 ? (road as VRoad).z1 : (road as VRoad).z0) : road.pos;
+    const dist = axisZ ? vRemain(road as VRoad, z, dir) : hRemain(road as HRoad, x, dir);
+    return {
+      turn: 'straight', street: cur, distM: Math.round(dist), arrowDeg: 0, bearingDeg: bearingTo(x, z, fx, fz, tx, tz),
+      target: { x: tx, z: tz }, current: cur, kind: 'roadend',
+    };
+  }
+  const crossHalf = axisZ ? next.h.half : next.v.half;
+  const way = WAY.get(next.id)![axisZ ? dirIdx(0, dir) : dirIdx(dir, 0)]!;
+  const dist = Math.max(0, bestAhead - crossHalf);
+  return {
+    turn: way.turn, street: way.onto, distM: Math.round(dist), arrowDeg: way.turn === 'straight' ? 0 : way.turn === 'left' ? -90 : 90,
+    bearingDeg: bearingTo(x, z, fx, fz, next.x, next.z), target: { x: next.x, z: next.z }, current: cur, kind: 'junction',
+  };
+}
+
+/** Next turn ahead on a race route (keeps the HUD cue on the race route). */
+export function routeCue(pts: { x: number; z: number }[], x: number, z: number, heading: number): Cue {
+  const n = pts.length;
+  if (n < 4) return NONE;
+  const fx = -Math.sin(heading);
+  const fz = -Math.cos(heading);
+  const loop = Math.hypot(pts[0]!.x - pts[n - 1]!.x, pts[0]!.z - pts[n - 1]!.z) < 20;
+  let k = 0;
+  let bd = Infinity;
+  for (let i = 0; i < n; i++) {
+    const d = (pts[i]!.x - x) * (pts[i]!.x - x) + (pts[i]!.z - z) * (pts[i]!.z - z);
+    if (d < bd) {
+      bd = d;
+      k = i;
+    }
+  }
+  const P = (i: number) => pts[((i % n) + n) % n]!;
+  // Distance from the car to the route point plus the path walked from there.
+  let dist = Math.sqrt(bd);
+  // Direction reference: the next 12 m of route from k.
+  const dirOver = (i: number, span: number): [number, number, number] => {
+    let walked = 0;
+    let j = i;
+    let px = P(i).x;
+    let pz = P(i).z;
+    while (walked < span) {
+      const nx = P(j + 1).x;
+      const nz = P(j + 1).z;
+      walked += Math.hypot(nx - px, nz - pz);
+      px = nx;
+      pz = nz;
+      j++;
+      if (j - i > 400) break;
+    }
+    const dx = px - P(i).x;
+    const dz = pz - P(i).z;
