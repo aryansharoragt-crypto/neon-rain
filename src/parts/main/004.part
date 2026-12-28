@@ -1,0 +1,150 @@
+  /** Called when the local race reaches its result screen. */
+  function roomOnRaceEnd(info: RaceFinishInfo): void {
+    if (room.phase !== 'race') return;
+    room.phase = 'done';
+    room.endInfo = info;
+    if (roomIsHost()) {
+      // Send the final order right away, then repeat it for 3 s in case a guest missed one.
+      room.resAt = 0;
+      room.resUntil = room.clock + 3.0;
+      netSend({ t: 'res', info: info as unknown as Record<string, unknown> });
+      room.resAt = room.clock + 0.35;
+    }
+    netCellCache = '';
+  }
+
+  /** Guest: the main car follows the interpolated pose from the host snapshots. */
+  let guestHave = false;
+  function raceGuestSync(dt: number): boolean {
+    if (mode !== 'race' || !race.isMirror()) return false;
+    const p = race.youPose();
+    if (!p) {
+      C.vx = 0;
+      C.vz = 0;
+      C.speedF = 0;
+      return true;
+    }
+    if (guestHave && dt > 0) {
+      const vx = (p.x - C.x) / dt;
+      const vz = (p.z - C.z) / dt;
+      const fx = -Math.sin(p.heading);
+      const fz = -Math.cos(p.heading);
+      C.vx = damp(C.vx, Math.max(-70, Math.min(70, vx)), 14, dt);
+      C.vz = damp(C.vz, Math.max(-70, Math.min(70, vz)), 14, dt);
+      C.speedF = damp(C.speedF, Math.max(-14, Math.min(60, vx * fx + vz * fz)), 12, dt);
+    }
+    C.x = p.x;
+    C.z = p.z;
+    C.heading = p.heading;
+    C.speedR = 0;
+    C.boosting = false;
+    C.steer = damp(C.steer, 0, 8, dt);
+    C.gear = Math.max(1, Math.min(4, 1 + Math.floor(Math.abs(C.speedF) / 11)));
+    C.wheelSpin += (C.speedF * dt) / 0.35;
+    lastForward.set(-Math.sin(C.heading), -Math.cos(C.heading));
+    return true;
+  }
+
+  /** Race tick for online rooms: net heartbeat, lobby broadcast, snapshots, inputs, results. */
+  function onlineTick(dt: number): void {
+    netTick(dt);
+    if (room.phase === 'closed') return;
+    room.clock += dt;
+    if (roomIsHost()) {
+      if (room.phase === 'lobby') {
+        room.roomAcc += dt;
+        room.helloAcc += dt;
+        if (room.roomAcc >= 0.8) {
+          room.roomAcc = 0;
+          netSendRoom();
+        }
+        if (room.helloAcc >= 0.5) {
+          room.helloAcc = 0;
+          netRefresh();
+        }
+      } else if (room.phase === 'race' && mode === 'race') {
+        room.snapAcc += dt;
+        if (room.snapAcc >= 1 / 16) {
+          room.snapAcc = 0;
+          const snap = race.snapshot();
+          if (snap) netSend(snap as unknown as NetWire);
+        }
+      } else if (room.phase === 'done' && room.clock < room.resUntil && room.clock >= room.resAt) {
+        room.resAt = room.clock + 0.35;
+        if (room.endInfo) netSend({ t: 'res', info: room.endInfo as unknown as Record<string, unknown> });
+      }
+    } else if (roomIsGuest()) {
+      if (room.phase === 'lobby') {
+        room.helloAcc += dt;
+        if (room.helloAcc >= 0.8) {
+          room.helloAcc = 0;
+          netSendHello();
+        }
+        room.roomAcc += dt;
+        if (room.roomAcc >= 0.5) {
+          room.roomAcc = 0;
+          netRefresh();
+        }
+      } else if (room.phase === 'race' && mode === 'race') {
+        room.inpAcc += dt;
+        if (room.inpAcc >= 0.04) {
+          room.inpAcc = 0;
+          // Input: steer, throttle, brake, drift and gear. The host drives the car.
+          const keySteer =
+            (keys.has('KeyA') || keys.has('ArrowLeft') || touchState.left ? 1 : 0) -
+            (keys.has('KeyD') || keys.has('ArrowRight') || touchState.right ? 1 : 0);
+          const th = keys.has('KeyW') || keys.has('ArrowUp') || touchState.gas ? 1 : 0;
+          const br = keys.has('KeyS') || keys.has('ArrowDown') || touchState.brake ? 1 : 0;
+          const dr = keys.has('Space') || touchState.hand;
+          const st = Math.max(-1, Math.min(1, keySteer !== 0 ? keySteer : -tiltSteer));
+          netSend({ t: 'in', st, th, br, dr, g: C.gear });
+        }
+      } else if (room.phase === 'done') {
+        room.roomAcc += dt;
+        if (room.roomAcc >= 0.5) {
+          room.roomAcc = 0;
+          netRefresh();
+        }
+      }
+    }
+  }
+
+  /** Debug view of the online session for tests. */
+  function netDebug(): unknown {
+    return {
+      roomPhase: room.phase,
+      mode: room.mode,
+      role: Net.role,
+      code: Net.code,
+      name: Net.name,
+      peerId: Net.peerId,
+      status: Net.status,
+      error: Net.error,
+      joined: Net.joined,
+      pingMs: Net.pingMs,
+      peers: Net.peers.map((p) => ({ id: p.id, role: p.role, name: p.name })),
+      humans: room.humans.map((h) => ({ id: h.id, name: h.name, you: h.id === Net.peerId, host: h.id === room.hostId, left: room.left.has(h.id) })),
+      hostId: room.hostId,
+      botsAuto: room.botsAuto,
+      botsN: room.botsN,
+      bots: room.phase === 'lobby' ? roomBotCount() : null,
+      gTrack: room.gTrack,
+      gDiff: room.gDiff,
+      gBots: room.gBots,
+      snapshot: race ? race.snapshot() : null,
+      youPose: race ? race.youPose() : null,
+    };
+  }
+
+  function setNetInputs(name: string, code?: string): void {
+    if (netEl.name) netEl.name.value = name;
+    if (code !== undefined && netEl.code) netEl.code.value = netCleanCode(code);
+  }
+
+  netSetHandlers({
+    onMessage: (m) => netOnWire(m),
+    onPeers: (p) => netOnPeers(p),
+    onStatus: (st, err) => netOnStatus(st, err),
+  });
+  netSetMode(room.mode);
+
