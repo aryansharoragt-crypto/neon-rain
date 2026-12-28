@@ -35,7 +35,30 @@ import { attachCarLights } from './carlights';
 import { createTraffic, type TrafficSystem } from './traffic';
 import { createPolice as createBasePolice, type PoliceSystem } from './police';
 import { createNeonPolice as createPolice } from './police2';
-import { createRace, type RaceFinishInfo, type RaceSetup, type RaceSystem } from './race';
+import {
+  createRace,
+  type RaceDifficulty,
+  type RaceFinishInfo,
+  type RaceHuman,
+  type RaceOrderEntry,
+  type RaceSetup,
+  type RaceSnapshot,
+  type RaceSystem,
+  type RaceTrackId,
+} from './race';
+import {
+  Net,
+  netCleanCode,
+  netClose,
+  netOpen,
+  netSend,
+  netSetHandlers,
+  netTick,
+  netValidCode,
+  type NetPeer,
+  type NetStatus,
+  type NetWire,
+} from './net';
 import { createRenderPipeline, setRainSpeed, type RenderPipeline } from './render';
 import { GameAudio } from './audio';
 import { MAX_VOL_LIGHTS } from './shaders';
