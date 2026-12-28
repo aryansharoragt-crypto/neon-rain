@@ -157,6 +157,10 @@
     els.fxStates.forEach((s) => (s.textContent = cinematic ? 'ON' : 'OFF'));
   }
 
+  function updateQualityUi() {
+    els.qualityBtns.forEach((b) => b.classList.toggle('active', b.dataset.q === qualityPref));
+  }
+
   function setView(on: boolean, silent = false) {
     cinematic = on;
     city.setCinematic(on);

@@ -71,11 +71,39 @@
   const fwd2 = new THREE.Vector2(0, -1);
 
   /* ---------------- Rendering quality ---------------- */
-  let dpr = Math.min(window.devicePixelRatio || 1, perfMobile ? 1.0 : 1.5);
-  const minDpr = perfMobile ? 0.65 : 0.8;
+  // QUALITY presets: LOW, MEDIUM, HIGH. AUTO starts on LOW and steps up only
+  // when the frame time has plenty of room for a few seconds in a row.
+  let qualityPref: QualityPref = loadQualityPref();
+  let quality: QualityId = qualityPref === 'auto' ? 'low' : qualityPref;
+  let dpr = qualityDpr(quality);
   let perfWarm = 0;
   let perfAccum = 0;
   let perfFrames = 0;
+  let autoGood = 0;
+
+  function applyQuality(next: QualityId) {
+    quality = next;
+    dpr = qualityDpr(quality);
+    pipeline.setQuality(QUALITY[quality]);
+    pipeline.setSize(window.innerWidth, window.innerHeight, dpr);
+    updateQualityUi();
+  }
+
+  function setQualityPref(pref: QualityPref, announce = true) {
+    qualityPref = pref;
+    saveQualityPref(pref);
+    perfWarm = 0;
+    perfAccum = 0;
+    perfFrames = 0;
+    autoGood = 0;
+    applyQuality(pref === 'auto' ? 'low' : pref);
+    if (announce) {
+      showToast(
+        `<b>QUALITY ${QUALITY_LABEL[pref]}</b> · ${pref === 'auto' ? 'starts LOW, steps up when frame time has room' : `${QUALITY_LABEL[pref]} preset`}`,
+        2000,
+      );
+    }
+  }
 
   /* ---------------- Input ---------------- */
   const audio = new GameAudio();
