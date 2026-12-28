@@ -1,0 +1,194 @@
+/* ------------------------------------------------------------------ */
+/* Race visuals: route chevrons, checkpoint light gates, start gate,   */
+/* and the bot racers (traffic car shapes in racing colours + numbers).*/
+/* ------------------------------------------------------------------ */
+
+interface BotSpec {
+  name: string;
+  num: number;
+  hex: number;
+  css: string;
+  shape: CarShape;
+}
+
+const RACE_BOTS: BotSpec[] = [
+  { name: 'NOVA', num: 7, hex: 0xff3b3b, css: '#ff5a5a', shape: 'coupe' },
+  { name: 'BLAZE', num: 12, hex: 0x2f8cff, css: '#4aa3ff', shape: 'sedan' },
+  { name: 'VIPER', num: 3, hex: 0xffc400, css: '#ffd23d', shape: 'hatch' },
+  { name: 'ECHO', num: 24, hex: 0xa64dff, css: '#bd72ff', shape: 'pickup' },
+  { name: 'TITAN', num: 9, hex: 0x22dd77, css: '#45f095', shape: 'van' },
+];
+
+/** Paints for human racers in an online room (up to 6 people). */
+const RACE_HUMANS: { hex: number; css: string; shape: CarShape }[] = [
+  { hex: 0x19d3ff, css: '#4fe3ff', shape: 'coupe' },
+  { hex: 0xff7a1a, css: '#ff9a4d', shape: 'sedan' },
+  { hex: 0xf2f4ff, css: '#ffffff', shape: 'hatch' },
+  { hex: 0xff4fa3, css: '#ff7bbf', shape: 'coupe' },
+  { hex: 0x8dff5a, css: '#a8ff7a', shape: 'sedan' },
+  { hex: 0x4fd6b8, css: '#7ff0d8', shape: 'hatch' },
+];
+
+const RACE_MAX_CHEV = 96;
+const RACE_MAX_GATES = 12;
+
+function raceCanvasTex(w: number, h: number, draw: (c: CanvasRenderingContext2D, w: number, h: number) => void): THREE.CanvasTexture {
+  const cv = document.createElement('canvas');
+  cv.width = w;
+  cv.height = h;
+  const c = cv.getContext('2d')!;
+  draw(c, w, h);
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
+function raceChevronTex(): THREE.CanvasTexture {
+  return raceCanvasTex(128, 128, (c) => {
+    c.clearRect(0, 0, 128, 128);
+    c.lineJoin = 'round';
+    c.lineCap = 'round';
+    c.shadowColor = '#5fdcff';
+    c.shadowBlur = 10;
+    for (let k = 0; k < 3; k++) {
+      const y = 18 + k * 30;
+      c.strokeStyle = k === 0 ? '#eaffff' : '#8ceaff';
+      c.lineWidth = 12;
+      c.beginPath();
+      c.moveTo(20, y + 26);
+      c.lineTo(64, y);
+      c.lineTo(108, y + 26);
+      c.stroke();
+    }
+  });
+}
+
+function raceCheckerTex(): THREE.CanvasTexture {
+  return raceCanvasTex(256, 40, (c) => {
+    const cs = 20;
+    for (let y = 0; y < 40; y += cs) {
+      for (let x = 0; x < 256; x += cs) {
+        c.fillStyle = ((x / cs + y / cs) & 1) === 0 ? '#f4f7ff' : '#0b0d18';
+        c.fillRect(x, y, cs, cs);
+      }
+    }
+    c.fillStyle = '#5fdcff';
+    c.fillRect(0, 0, 256, 3);
+    c.fillRect(0, 37, 256, 3);
+  });
+}
+
+function raceNumberTex(num: number, css: string): THREE.CanvasTexture {
+  return raceCanvasTex(128, 80, (c) => {
+    c.clearRect(0, 0, 128, 80);
+    c.fillStyle = '#0b0d18';
+    c.fillRect(4, 4, 120, 72);
+    c.strokeStyle = css;
+    c.lineWidth = 6;
+    c.strokeRect(5, 5, 118, 70);
+    c.fillStyle = '#f4f7ff';
+    c.font = '900 58px Arial, Helvetica, sans-serif';
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillText(String(num), 64, 43);
+  });
+}
+
+function raceTagTex(name: string, num: number, css: string): THREE.CanvasTexture {
+  return raceCanvasTex(320, 72, (c) => {
+    c.clearRect(0, 0, 320, 72);
+    c.fillStyle = 'rgba(6, 8, 18, 0.86)';
+    c.beginPath();
+    c.moveTo(16, 6);
+    c.lineTo(304, 6);
+    c.lineTo(314, 36);
+    c.lineTo(304, 66);
+    c.lineTo(16, 66);
+    c.lineTo(6, 36);
+    c.closePath();
+    c.fill();
+    c.strokeStyle = css;
+    c.lineWidth = 4;
+    c.stroke();
+    c.fillStyle = css;
+    c.font = '900 34px Arial, Helvetica, sans-serif';
+    c.textAlign = 'left';
+    c.textBaseline = 'middle';
+    c.fillText(String(num), 26, 38);
+    c.fillStyle = '#f4f7ff';
+    c.fillText(name, 78, 38);
+  });
+}
+
+/** Floating name tag for a human racer in an online room. */
+function raceNameTex(name: string, css: string): THREE.CanvasTexture {
+  return raceCanvasTex(320, 72, (c) => {
+    c.clearRect(0, 0, 320, 72);
+    c.fillStyle = 'rgba(6, 8, 18, 0.86)';
+    c.beginPath();
+    c.moveTo(16, 6);
+    c.lineTo(304, 6);
+    c.lineTo(314, 36);
+    c.lineTo(304, 66);
+    c.lineTo(16, 66);
+    c.lineTo(6, 36);
+    c.closePath();
+    c.fill();
+    c.strokeStyle = css;
+    c.lineWidth = 4;
+    c.stroke();
+    c.fillStyle = '#f4f7ff';
+    c.font = '900 32px Arial, Helvetica, sans-serif';
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    const label = name.length > 13 ? name.slice(0, 13) : name;
+    c.fillText(label, 160, 38);
+  });
+}
+
+function mergeBoxes(list: { w: number; h: number; d: number; x: number; y: number; z: number }[]): THREE.BufferGeometry {
+  const pos: number[] = [];
+  const nor: number[] = [];
+  for (const b of list) {
+    const g = new THREE.BoxGeometry(b.w, b.h, b.d).translate(b.x, b.y, b.z).toNonIndexed();
+    const p = g.getAttribute('position');
+    const n = g.getAttribute('normal');
+    for (let i = 0; i < p.count; i++) {
+      pos.push(p.getX(i), p.getY(i), p.getZ(i));
+      nor.push(n.getX(i), n.getY(i), n.getZ(i));
+    }
+    g.dispose();
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  out.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  return out;
+}
+
+interface BotVisual {
+  grp: THREE.Group;
+  paintMat: THREE.MeshStandardMaterial;
+  spec: BotSpec;
+}
+
+interface HumanVisual {
+  grp: THREE.Group;
+  paintMat: THREE.MeshStandardMaterial;
+  css: string;
+  tagMat: THREE.SpriteMaterial;
+}
+
+interface RaceKit {
+  root: THREE.Group;
+  chev: THREE.InstancedMesh;
+  chevMat: THREE.MeshBasicMaterial;
+  gates: THREE.InstancedMesh;
+  gateMat: THREE.MeshBasicMaterial;
+  startGrp: THREE.Group;
+  finishGrp: THREE.Group;
+  bots: BotVisual[];
+  humans: HumanVisual[];
+  detailMat: THREE.MeshStandardMaterial;
+  dummy: THREE.Object3D;
+}
