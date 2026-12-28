@@ -1,4 +1,3 @@
-
 /** Wedge for a ramp: one unit wide, one unit long (from z=+0.5 at the ground to z=-0.5 at height 1). */
 function raceWedgeGeo(): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
@@ -228,6 +227,17 @@ function buildRaceKit(scene: THREE.Scene): RaceKit {
 
 /** Lay chevrons, gates and the track set pieces along the chosen course. */
 function dressCourse(kit: RaceKit, c: RaceCourse): void {
+  // Alpine Pass is a daylight rally stage, not a neon city: the racing-line chevrons are
+  // dark red paint (normal blending, no glow), the tunnel arches are bare grey rock with
+  // no neon strips, and the checker gate posts are plain wood. Other tracks keep the glow.
+  const snow = c.id === 'alpine';
+  kit.chevMat.blending = snow ? THREE.NormalBlending : THREE.AdditiveBlending;
+  kit.chevMat.color.setHex(snow ? 0xc9321f : 0xe8fbff);
+  kit.chevMat.needsUpdate = true;
+  (kit.tunnel.material as THREE.MeshBasicMaterial).color.setHex(snow ? 0x7b8694 : 0x14223a);
+  kit.tunnelNeon.visible = !snow;
+  const postMat = (kit.startGrp.children[0] as THREE.Mesh).material as THREE.MeshBasicMaterial;
+  postMat.color.setHex(snow ? 0x8a5a3a : 0x6fe6ff);
   const N = c.pts.length;
   const qY = new THREE.Quaternion();
   const qX = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0));
@@ -353,7 +363,7 @@ function dressCourse(kit: RaceKit, c: RaceCourse): void {
       const i = pointAt(z.s);
       const p = c.pts[i]!;
       const m = kit.rings[ringN]!;
-      m.visible = true;
+      m.visible = !snow; // the alpine rock arch is plain rock: no glow ring over it
       m.position.set(p.x, z.w + 0.5, p.z);
       m.rotation.set(0, headingAt(i), 0);
       m.scale.set(z.w, z.w, z.w);
