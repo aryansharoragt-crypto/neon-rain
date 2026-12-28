@@ -75,7 +75,7 @@
 
   /* ---------------- Car setup + run flow ---------------- */
   function setCarTransform(dt = 1 / 60) {
-    car.root.position.set(C.x, mode === 'race' ? race.playerLift() : 0, C.z);
+    car.root.position.set(C.x, C.y + (mode === 'race' ? race.playerLift() : 0), C.z);
     car.root.rotation.y = C.heading;
     // Front wheels steer with the same smooth value the physics uses.
     C.steerVis = damp(C.steerVis, C.steer * 0.46, 12, dt);
@@ -99,6 +99,7 @@
 
   function resetCar(x: number, z: number, heading = 0) {
     C.x = x;
+    C.y = 0;
     C.z = z;
     C.heading = heading;
     C.vx = 0;
@@ -136,9 +137,9 @@
     const back = 7.0 + s01 * 2.2;
     const height = 2.5 + s01 * 0.42;
     const lat = clamp(-C.speedR * 0.085, -0.95, 0.95);
-    camPos.set(C.x - fx * back + rx * lat, height, C.z - fz * back + rz * lat);
+    camPos.set(C.x - fx * back + rx * lat, C.y + height, C.z - fz * back + rz * lat);
     const lookAhead = 10 + s01 * 12;
-    camLook.set(C.x + fx * lookAhead, 0.95, C.z + fz * lookAhead);
+    camLook.set(C.x + fx * lookAhead, C.y + 0.95, C.z + fz * lookAhead);
   }
 
   function snapChase() {
