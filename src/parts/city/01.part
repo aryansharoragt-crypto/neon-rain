@@ -29,8 +29,10 @@
   const poleCineMat = new THREE.MeshStandardMaterial({ color: 0x1c2029, roughness: 0.4, metalness: 0.75, envMapIntensity: 0.7 });
   const poleBasicMat = new THREE.MeshLambertMaterial({ color: 0x2b2f38 });
   envMaterials.push(poleCineMat);
-  const lampStripMat = new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(3.1, 2.3, 1.45), toneMapped: false, fog: false });
-  const lampStripCoolMat = new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(2.1, 2.2, 2.25), toneMapped: false, fog: false });
+  // Warm sodium and cool LED lamp heads share one instanced mesh; the colour is per instance.
+  const lampStripMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false, fog: false });
+  const lampWarmCol = new THREE.Color().setRGB(3.1, 2.3, 1.45);
+  const lampCoolCol = new THREE.Color().setRGB(2.1, 2.2, 2.25);
 
   const poleGeo = new THREE.CylinderGeometry(0.07, 0.1, 7.15, 5);
   const armGeo = new THREE.BoxGeometry(3.3, 0.075, 0.075);
@@ -38,10 +40,7 @@
   const nL = LAMPS.length;
   const poles = new THREE.InstancedMesh(poleGeo, poleCineMat, nL);
   const arms = new THREE.InstancedMesh(armGeo, poleCineMat, nL);
-  const headsWarm = new THREE.InstancedMesh(headGeo, lampStripMat, nL);
-  const headsCool = new THREE.InstancedMesh(headGeo, lampStripCoolMat, nL);
-  let warmCount = 0;
-  let coolCount = 0;
+  const lampHeads = new THREE.InstancedMesh(headGeo, lampStripMat, nL);
   const glowP: number[] = [];
   const glowC: number[] = [];
   const coneGeo = new THREE.ConeGeometry(4.1, 6.86, 10, 1, true);
@@ -63,8 +62,8 @@
     arms.setMatrixAt(i, dummy.matrix);
     dummy.position.set(l.hx, 7.08, l.hz);
     dummy.updateMatrix();
-    if (l.warm) headsWarm.setMatrixAt(warmCount++, dummy.matrix);
-    else headsCool.setMatrixAt(coolCount++, dummy.matrix);
+    lampHeads.setMatrixAt(i, dummy.matrix);
+    lampHeads.setColorAt(i, l.warm ? lampWarmCol : lampCoolCol);
     dummy.position.set(l.hx, 7.06 - 3.43, l.hz);
     dummy.updateMatrix();
     if (l.warm) conesWarm.setMatrixAt(wi++, dummy.matrix);
@@ -80,21 +79,19 @@
   });
   poles.name = 'lamp-poles';
   arms.name = 'lamp-arms';
-  headsWarm.name = 'lamp-heads-warm';
-  headsCool.name = 'lamp-heads-cool';
+  lampHeads.name = 'lamp-heads';
   poles.userData.cine = poleCineMat;
   poles.userData.basic = poleBasicMat;
   arms.userData.cine = poleCineMat;
   arms.userData.basic = poleBasicMat;
-  for (const m of [poles, arms, headsWarm, headsCool]) {
+  for (const m of [poles, arms, lampHeads]) {
     m.instanceMatrix.needsUpdate = true;
     m.frustumCulled = false;
     m.layers.enable(REFLECT_LAYER);
     m.matrixAutoUpdate = false;
     group.add(m);
   }
-  headsWarm.count = warmCount;
-  headsCool.count = coolCount;
+  if (lampHeads.instanceColor) lampHeads.instanceColor.needsUpdate = true;
   // Soft glow sprites at every lamp head, one Points draw call.
   {
     const g = new THREE.BufferGeometry();
@@ -132,20 +129,19 @@
     const pedGreenMat = new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(0.35, 2.2, 0.75), toneMapped: false, fog: false });
     const sigPoleMat = new THREE.MeshStandardMaterial({ color: 0x14171d, roughness: 0.45, metalness: 0.7, envMapIntensity: 0.5 });
     envMaterials.push(sigHousingMat, sigPoleMat);
-    const housingGeo = new THREE.BoxGeometry(0.58, 1.36, 0.34);
+    const housingGeo = new THREE.BoxGeometry(1, 1, 1);
     const armGeo2 = new THREE.BoxGeometry(1, 0.09, 0.09);
     const sigPoleGeo = new THREE.CylinderGeometry(0.08, 0.11, 7.0, 5);
     const redGeo = new THREE.SphereGeometry(0.17, 6, 4);
-    const pedBoxGeo = new THREE.BoxGeometry(0.3, 0.42, 0.14);
     const pedGeo = new THREE.PlaneGeometry(0.19, 0.26);
     const nG = GANTRIES.length;
     const sPoles = new THREE.InstancedMesh(sigPoleGeo, sigPoleMat, nG);
     const sArms = new THREE.InstancedMesh(armGeo2, sigPoleMat, nG);
-    const sHouse = new THREE.InstancedMesh(housingGeo, sigHousingMat, nG * 2);
+    const sHouse = new THREE.InstancedMesh(housingGeo, sigHousingMat, nG * 3);
     const sRed = new THREE.InstancedMesh(redGeo, sigRedMat, nG * 2);
-    const sPedBox = new THREE.InstancedMesh(pedBoxGeo, sigHousingMat, nG);
     const sPed = new THREE.InstancedMesh(pedGeo, pedGreenMat, nG);
     let hi = 0;
+    let ri = 0;
     const sgP: number[] = [];
     const sgC: number[] = [];
     const put = (x: number, y: number, z: number, yaw: number, sx = 1) => {
@@ -163,8 +159,11 @@
       sPoles.setMatrixAt(gi, dummy.matrix);
       put(g.px + adx * g.armLen * 0.5, 6.92, g.pz + adz * g.armLen * 0.5, g.armYaw, g.armLen);
       sArms.setMatrixAt(gi, dummy.matrix);
-      put(g.ped.x, 3.45, g.ped.z, g.ped.yaw);
-      sPedBox.setMatrixAt(gi, dummy.matrix);
+      dummy.position.set(g.ped.x, 3.45, g.ped.z);
+      dummy.rotation.set(0, g.ped.yaw, 0);
+      dummy.scale.set(0.3, 0.42, 0.14);
+      dummy.updateMatrix();
+      sHouse.setMatrixAt(hi++, dummy.matrix);
       const pdx = Math.sin(g.ped.yaw);
       const pdz = Math.cos(g.ped.yaw);
       put(g.ped.x + pdx * 0.085, 3.45, g.ped.z + pdz * 0.085, g.ped.yaw);
@@ -172,10 +171,13 @@
       sgP.push(g.ped.x + pdx * 0.14, 3.45, g.ped.z + pdz * 0.14);
       sgC.push(0.12, 0.8, 0.3);
       for (const h of g.heads) {
-        put(h.x, 6.3, h.z, g.faceYaw);
-        sHouse.setMatrixAt(hi, dummy.matrix);
+        dummy.position.set(h.x, 6.3, h.z);
+        dummy.rotation.set(0, g.faceYaw, 0);
+        dummy.scale.set(0.58, 1.36, 0.34);
+        dummy.updateMatrix();
+        sHouse.setMatrixAt(hi++, dummy.matrix);
         put(h.x + fdx * 0.24, 6.72, h.z + fdz * 0.24, g.faceYaw);
-        sRed.setMatrixAt(hi, dummy.matrix);
+        sRed.setMatrixAt(ri++, dummy.matrix);
         sgP.push(h.x + fdx * 0.34, 6.72, h.z + fdz * 0.34);
         sgC.push(1.7, 0.22, 0.1);
         volLights.push({
@@ -183,17 +185,15 @@
           color: new THREE.Vector3(1.0, 0.16, 0.08).multiplyScalar(1.9),
           kind: 'lamp',
         });
-        hi++;
       }
     });
     sPoles.name = 'signal-poles';
     sArms.name = 'signal-arms';
     sHouse.name = 'signal-housings';
     sRed.name = 'signal-reds';
-    sPedBox.name = 'signal-ped-boxes';
     sPed.name = 'signal-ped-lights';
-    for (const m of [sPoles, sArms, sHouse, sRed, sPedBox, sPed]) {
-      m.count = m === sHouse || m === sRed ? hi : nG;
+    for (const m of [sPoles, sArms, sHouse, sRed, sPed]) {
+      m.count = m === sHouse ? hi : m === sRed ? ri : nG;
       m.instanceMatrix.needsUpdate = true;
       m.frustumCulled = false;
       m.matrixAutoUpdate = false;

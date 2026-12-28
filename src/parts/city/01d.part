@@ -1,0 +1,4 @@
+  /* ---------------- Wayfinding: junction arrows, street plates, district and direction signs ---------------- */
+  // ONE instanced draw (atlas texture, per-instance uv rect). Tile-culled by tiles.ts (name "wayfind").
+  group.add(makeWayfindMesh());
+

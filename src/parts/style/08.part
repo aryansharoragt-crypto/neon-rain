@@ -1,0 +1,134 @@
+/* ---------------- Wayfinding (step 3): next-turn cue + minimap ---------------- */
+.turn-cue {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 8px);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px 6px 7px;
+  min-width: 172px;
+  max-width: 268px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  pointer-events: none;
+}
+.turn-cue.hidden {
+  display: none;
+}
+.turn-arrow {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  border: 1px solid rgba(25, 227, 255, 0.45);
+  background: rgba(25, 227, 255, 0.14);
+}
+.turn-arrow i {
+  display: block;
+  font-style: normal;
+  font-size: 22px;
+  font-weight: 900;
+  line-height: 1;
+  color: #9ff3ff;
+  transform-origin: 50% 50%;
+  transition: transform 0.16s ease;
+  text-shadow: 0 0 8px rgba(25, 227, 255, 0.7);
+}
+.turn-cue.left .turn-arrow,
+.turn-cue.right .turn-arrow {
+  border-color: rgba(255, 179, 71, 0.6);
+  background: rgba(255, 179, 71, 0.14);
+}
+.turn-cue.left .turn-arrow i,
+.turn-cue.right .turn-arrow i {
+  color: #ffd48a;
+  text-shadow: 0 0 8px rgba(255, 179, 71, 0.7);
+}
+.turn-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.turn-text b {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.turn-text span {
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  opacity: 0.72;
+}
+.minimap {
+  position: absolute;
+  right: calc(24px + var(--safe-r));
+  bottom: calc(20px + var(--safe-b));
+  width: 176px;
+  height: 176px;
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: rgba(8, 12, 20, 0.74);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.4);
+  pointer-events: none;
+}
+.minimap canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.minimap.hidden {
+  display: none;
+}
+.map-row {
+  margin-top: 6px;
+}
+.touch-ui .minimap {
+  right: calc(12px + var(--safe-r));
+  top: calc(62px + var(--safe-t));
+  bottom: auto;
+  width: 118px;
+  height: 118px;
+  border-radius: 12px;
+}
+.touch-ui .turn-cue {
+  padding: 5px 10px 5px 6px;
+  min-width: 140px;
+  gap: 8px;
+}
+.touch-ui .turn-arrow {
+  width: 28px;
+  height: 28px;
+}
+.touch-ui .turn-arrow i {
+  font-size: 18px;
+}
+@media (max-height: 540px) {
+  .minimap {
+    width: 136px;
+    height: 136px;
+    bottom: calc(12px + var(--safe-b));
+  }
+  .turn-cue {
+    min-width: 140px;
+    padding: 4px 10px 4px 6px;
+  }
+}
+@media (max-width: 600px) {
+  .minimap {
+    width: 132px;
+    height: 132px;
+  }
+}
