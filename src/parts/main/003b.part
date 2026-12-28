@@ -132,7 +132,7 @@
     const own = order.find((o) => o.isPlayer);
     const at = order.findIndex((o) => o.isPlayer);
     const res: RaceFinishInfo = {
-      track: info.track === 'sprint' ? 'sprint' : 'circuit',
+      track: raceNormalizeTrack(info.track),
       difficulty: info.difficulty === 'easy' || info.difficulty === 'hard' ? info.difficulty : 'normal',
       bots: Math.max(0, Number(info.bots) || 0),
       place: at >= 0 ? at + 1 : order.length,
