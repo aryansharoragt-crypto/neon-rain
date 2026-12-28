@@ -1,0 +1,95 @@
+const L_SKY: [number, number, number] = [0.56, 0.63, 0.76];
+const L_GND: [number, number, number] = [0.5, 0.55, 0.64];
+const L_SUN: [number, number, number] = [1.0, 0.92, 0.78];
+
+/** Path sample helpers: index by metres along the centre line. */
+const PATH_PTS = ALPINE_PATH;
+const PATH_CUM: number[] = (() => {
+  const out = [0];
+  for (let i = 1; i < PATH_PTS.length; i++) {
+    const a = PATH_PTS[i - 1]!;
+    const b = PATH_PTS[i]!;
+    out.push(out[i - 1]! + Math.hypot(b.x - a.x, b.z - a.z));
+  }
+  return out;
+})();
+const PATH_LEN = PATH_CUM[PATH_CUM.length - 1]!;
+
+function pathAt(s: number): { x: number; z: number; tx: number; tz: number; i: number } {
+  const d = Math.max(0, Math.min(PATH_LEN - 0.01, s));
+  let lo = 0;
+  let hi = PATH_CUM.length - 1;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (PATH_CUM[mid]! < d) lo = mid;
+    else hi = mid;
+  }
+  const a = PATH_PTS[lo]!;
+  const b = PATH_PTS[hi]!;
+  const t = (d - PATH_CUM[lo]!) / (PATH_CUM[hi]! - PATH_CUM[lo]! || 1);
+  const tx0 = b.x - a.x;
+  const tz0 = b.z - a.z;
+  const l = Math.hypot(tx0, tz0) || 1;
+  return { x: a.x + tx0 * t, z: a.z + tz0 * t, tx: tx0 / l, tz: tz0 / l, i: lo };
+}
+
+/** s along the path nearest to a world point (for placing signs and props). */
+function sNear(x: number, z: number): number {
+  let bi = 0;
+  let bd = Infinity;
+  for (let i = 0; i < PATH_PTS.length; i += 2) {
+    const p = PATH_PTS[i]!;
+    const d = (p.x - x) * (p.x - x) + (p.z - z) * (p.z - z);
+    if (d < bd) {
+      bd = d;
+      bi = i;
+    }
+  }
+  return PATH_CUM[bi]!;
+}
+
+/* ---------------- Baked low-poly facets ---------------- */
+
+interface Buf {
+  pos: number[];
+  col: number[];
+}
+
+const _tc = new THREE.Color();
+const _va = new THREE.Vector3();
+const _vb = new THREE.Vector3();
+const _vc = new THREE.Vector3();
+const _e1 = new THREE.Vector3();
+const _e2 = new THREE.Vector3();
+
+function newBuf(): Buf {
+  return { pos: [], col: [] };
+}
+
+/** One flat triangle: sun-shaded base colour, optional fade toward the pale far colour. */
+function tri(
+  buf: Buf,
+  ax: number, ay: number, az: number,
+  bx: number, by: number, bz: number,
+  cx: number, cy: number, cz: number,
+  base: THREE.Color,
+  fade = 0,
+): void {
+  _e1.set(bx - ax, by - ay, bz - az);
+  _e2.set(cx - ax, cy - ay, cz - az);
+  _e1.cross(_e2);
+  const l = _e1.length() || 1;
+  const nx = _e1.x / l;
+  const ny = _e1.y / l;
+  const nz = _e1.z / l;
+  const up = 0.5 + 0.5 * Math.max(-1, Math.min(1, ny));
+  const d = Math.max(0, nx * SUN_DIR.x + ny * SUN_DIR.y + nz * SUN_DIR.z);
+  const lr = L_GND[0] + (L_SKY[0] - L_GND[0]) * up + L_SUN[0] * d;
+  const lg = L_GND[1] + (L_SKY[1] - L_GND[1]) * up + L_SUN[1] * d;
+  const lb = L_GND[2] + (L_SKY[2] - L_GND[2]) * up + L_SUN[2] * d;
+  let r = Math.min(1.25, base.r * lr);
+  let g = Math.min(1.25, base.g * lg);
+  let b = Math.min(1.25, base.b * lb);
+  if (fade > 0) {
+    r += (FOG_LIN[0] - r) * fade;
+    g += (FOG_LIN[1] - g) * fade;
