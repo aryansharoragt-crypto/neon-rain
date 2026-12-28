@@ -153,7 +153,7 @@
         const bots = roomBotCount();
         netEl.hostInfo.textContent = `You host this room. ${room.humans.length} ${room.humans.length === 1 ? 'player' : 'players'} + ${bots} ${bots === 1 ? 'bot' : 'bots'} on the grid. Share the code, then start when ready.`;
       } else {
-        const track = room.gTrack === 'sprint' ? 'EXPRESSWAY SPRINT' : 'RING CIRCUIT';
+        const track = raceTrackInfo(room.gTrack).name;
         netEl.hostInfo.textContent = `${track} · ${room.gDiff.toUpperCase()} · ${room.gBots} bots. ${Net.status === 'joined' ? 'Waiting for the host to start…' : 'Connecting to the host…'}`;
       }
     }

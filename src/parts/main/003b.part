@@ -21,7 +21,7 @@
     const hs = Array.isArray(msg.humans) ? (msg.humans as RaceHuman[]) : room.humans;
     room.humans = hs.slice(0, 6).map((h) => ({ id: String(h.id), name: roomName(String(h.name || 'RACER')) }));
     if (typeof msg.hostId === 'string' && msg.hostId) room.hostId = msg.hostId;
-    room.gTrack = msg.track === 'sprint' ? 'sprint' : 'circuit';
+    room.gTrack = raceNormalizeTrack(msg.track);
     room.gDiff = msg.diff === 'easy' || msg.diff === 'hard' ? msg.diff : 'normal';
     room.gBots = Math.max(0, Math.min(6, Math.round(Number(msg.bots) || 0)));
     if (room.phase === 'lobby') netRefresh();
@@ -79,7 +79,7 @@
     room.left.clear();
     room.endInfo = null;
     room.phase = 'race';
-    const track: RaceTrackId = su.track === 'sprint' ? 'sprint' : 'circuit';
+    const track: RaceTrackId = raceNormalizeTrack(su.track);
     const difficulty: RaceDifficulty = su.difficulty === 'easy' || su.difficulty === 'hard' ? su.difficulty : 'normal';
     const bots = Math.max(0, Math.min(5, Math.round(Number(su.bots) || 0), 6 - humans.length));
     audio.ensure();
