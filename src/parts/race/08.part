@@ -7,10 +7,6 @@
     applyEnvMap: (env: THREE.Texture) => {
       kit.detailMat.envMap = env;
       kit.detailMat.needsUpdate = true;
-      for (const b of kit.bots) {
-        b.paintMat.envMap = env;
-        b.paintMat.needsUpdate = true;
-      }
       for (const h of kit.humans) {
         h.paintMat.envMap = env;
         h.paintMat.needsUpdate = true;
