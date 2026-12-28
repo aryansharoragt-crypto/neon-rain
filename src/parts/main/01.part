@@ -32,7 +32,7 @@
       els.titleHint.textContent =
         tiltStatusKey === 'denied'
           ? 'Motion access was not allowed, so tilt is off. Use the arrows, or tap TILT to try again.'
-          : 'Tilt steering is off. Tap TILT to turn it on. The on-screen arrows always work.';
+          : 'Tilt steering is off. Tap TILT to turn it on. The on-screen arrows still work.';
     } else if (tiltListening) {
       els.titleHint.textContent = 'Tilt the phone left or right to steer. Tap TILT to tune sensitivity or centre. The arrows always work.';
     } else {
