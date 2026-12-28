@@ -117,7 +117,7 @@
     const speedAbs = Math.abs(C.speedF);
     const s01 = clamp(speedAbs / 58, 0, 1);
     camLook.x = damp(camLook.x, C.x + fx * (10 + s01 * 12), 7, dt);
-    camLook.y = damp(camLook.y, 0.95, 4, dt);
+    camLook.y = damp(camLook.y, C.y + 0.95, 4, dt);
     camLook.z = damp(camLook.z, C.z + fz * (10 + s01 * 12), 7, dt);
 
     camera.position.x += Math.sin(time * 43) * 0.012 * s01 * s01 + Math.sin(time * 57) * shake * 0.09;
@@ -192,9 +192,9 @@
     const fz = -Math.cos(C.heading);
     const rx = -fz;
     const rz = fx;
-    pointLights[0]!.position.set(C.x - rx * 10.5 + fx * 3, 5.6, C.z - rz * 10.5 + fz * 3);
-    pointLights[1]!.position.set(C.x + rx * 10.5 + fx * 7, 5.6, C.z + rz * 10.5 + fz * 7);
-    pointLights[2]!.position.set(C.x + fx * 2, 6.8, C.z + fz * 2);
+    pointLights[0]!.position.set(C.x - rx * 10.5 + fx * 3, C.y + 5.6, C.z - rz * 10.5 + fz * 3);
+    pointLights[1]!.position.set(C.x + rx * 10.5 + fx * 7, C.y + 5.6, C.z + rz * 10.5 + fz * 7);
+    pointLights[2]!.position.set(C.x + fx * 2, C.y + 6.8, C.z + fz * 2);
   }
 
   function governor(dt: number) {
