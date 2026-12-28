@@ -16,7 +16,7 @@
         h.paintMat.needsUpdate = true;
       }
     },
-    holding: () => phase === 'countdown',
+    holding: () => phase === 'countdown' || (!mirror && resetHold > 0),
     update,
     hitBot,
     bumpBot,
@@ -27,6 +27,9 @@
         endRace();
       }
     },
+    respawn,
+    penalizeReset,
+    playerLift,
     setRemoteInput,
     setHumanLeft,
     snapshot: buildSnapshot,
