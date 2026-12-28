@@ -1,0 +1,80 @@
+    c.drawImage(nt.image as HTMLCanvasElement, i * cw + 96, 0); // 128x80 centred in the cell
+    nt.dispose();
+    const tt = raceTagTex(s.name, s.num, s.css);
+    c.drawImage(tt.image as HTMLCanvasElement, i * cw, ch + 4); // 320x72 centred in the cell
+    tt.dispose();
+  });
+  const at = new THREE.CanvasTexture(cv);
+  at.colorSpace = THREE.SRGBColorSpace;
+  at.anisotropy = 4;
+  return at;
+}
+
+/**
+ * ONE instanced alpha-card draw for all bot roof numbers and name tags. Each instance
+ * has aCell (atlas cell), aSize (quad size in metres) and aBill:
+ *   0 = flat quad on the roof: local XY maps to XZ, the instance matrix carries car
+ *       heading + position + roof offset (same as the old roof plane);
+ *   1 = camera-facing quad centred on the instance position (name tag).
+ */
+function botCardsMat(atlas: THREE.Texture, cols: number, rows: number): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: { map: { value: atlas }, uInv: { value: new THREE.Vector2(1 / cols, 1 / rows) } },
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    vertexShader: /* glsl */ `
+      attribute vec2 aCell;
+      attribute vec2 aSize;
+      attribute float aBill;
+      uniform vec2 uInv;
+      varying vec2 vUv;
+      void main() {
+        vUv = uv * uInv + aCell;
+        vec4 mv;
+        if (aBill < 0.5) {
+          mv = modelViewMatrix * instanceMatrix * vec4(position.x * aSize.x, 0.0, -position.y * aSize.y, 1.0);
+        } else {
+          mv = modelViewMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+          mv.xy += position.xy * aSize;
+        }
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D map;
+      varying vec2 vUv;
+      void main() {
+        vec4 c = texture2D(map, vUv);
+        if (c.a < 0.02) discard;
+        gl_FragColor = c;
+      }
+    `,
+  });
+}
+
+/**
+ * Merge indexed geometry parts into one indexed buffer. aPart tags every vertex with
+ * its part number, so one instanced draw can hold several shapes: an instance draws
+ * only the part that equals its aKind (other parts are clipped in the vertex shader).
+ * Optional per-vertex uv / colour are carried for the textured checker gate part.
+ */
+function mergeParts(parts: { geo: THREE.BufferGeometry; part: number }[]): THREE.BufferGeometry {
+  let nv = 0;
+  let ni = 0;
+  for (const p of parts) {
+    const n = p.geo.getAttribute('position').count;
+    nv += n;
+    ni += p.geo.index ? p.geo.index.count : n;
+  }
+  const pos = new Float32Array(nv * 3);
+  const sel = new Float32Array(nv);
+  const uv = new Float32Array(nv * 2);
+  const col = new Float32Array(nv * 3).fill(1);
+  const idx = new Uint16Array(ni);
+  let vo = 0;
+  let io = 0;
+  for (const p of parts) {
+    const g = p.geo;
+    const pa = g.getAttribute('position') as THREE.BufferAttribute;
+    pos.set(pa.array as Float32Array, vo * 3);

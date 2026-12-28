@@ -1,0 +1,79 @@
+    for (let i = 0; i < pa.count; i++) sel[vo + i] = p.part;
+    const gu = g.getAttribute('uv');
+    if (gu) uv.set(gu.array as Float32Array, vo * 2);
+    const gc = g.getAttribute('color');
+    if (gc) col.set(gc.array as Float32Array, vo * 3);
+    const gi = g.index;
+    if (gi) {
+      for (let i = 0; i < gi.count; i++) idx[io + i] = gi.getX(i) + vo;
+      io += gi.count;
+    } else {
+      for (let i = 0; i < pa.count; i++) idx[io + i] = vo + i;
+      io += pa.count;
+    }
+    vo += pa.count;
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  out.setAttribute('aPart', new THREE.BufferAttribute(sel, 1));
+  out.setAttribute('aUv', new THREE.BufferAttribute(uv, 2));
+  out.setAttribute('aVCol', new THREE.BufferAttribute(col, 3));
+  out.setIndex(new THREE.BufferAttribute(idx, 1));
+  out.computeBoundingSphere();
+  return out;
+}
+
+/**
+ * Instanced kit material: per-instance aKind (geometry part) and aColor, times the
+ * per-vertex colour. The checker gate part (aKind = SOLID_GATE2) is textured with map;
+ * every other part is flat colour. DoubleSide so the gate banner reads from both ways.
+ */
+function raceSolidMat(map: THREE.Texture): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: { map: { value: map } },
+    side: THREE.DoubleSide,
+    vertexShader: /* glsl */ `
+      attribute float aPart;
+      attribute float aKind;
+      attribute vec3 aColor;
+      attribute vec2 aUv;
+      attribute vec3 aVCol;
+      varying vec3 vCol;
+      varying vec2 vUv2;
+      varying float vGate;
+      void main() {
+        vCol = aColor * aVCol;
+        vUv2 = aUv;
+        vGate = step(4.5, aKind);
+        if (abs(aPart - aKind) > 0.5) {
+          gl_Position = vec4(3.0, 3.0, 3.0, 1.0);
+          return;
+        }
+        gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D map;
+      varying vec3 vCol;
+      varying vec2 vUv2;
+      varying float vGate;
+      void main() {
+        vec4 c = texture2D(map, vUv2);
+        vec3 t = mix(vec3(1.0), c.rgb, vGate);
+        gl_FragColor = vec4(vCol * t, 1.0);
+      }
+    `,
+  });
+}
+
+/** One bot body: paint (tinted to the bot colour) and detail merged into a single geometry. */
+function botBodyGeo(parts: { paint: THREE.BufferGeometry; detail: THREE.BufferGeometry }, hex: number): THREE.BufferGeometry {
+  const tint = new THREE.Color(hex);
+  const pa = parts.paint;
+  const de = parts.detail;
+  const pp = pa.getAttribute('position') as THREE.BufferAttribute;
+  const pn = pa.getAttribute('normal') as THREE.BufferAttribute;
+  const pc = pa.getAttribute('color') as THREE.BufferAttribute;
+  const dp = de.getAttribute('position') as THREE.BufferAttribute;
+  const dn = de.getAttribute('normal') as THREE.BufferAttribute;
+  const dc = de.getAttribute('color') as THREE.BufferAttribute;
