@@ -1,0 +1,64 @@
+  { cell: 'dist:DOWNTOWN', x: 13.5, z: -336, dx: 0, dz: -1, w: 4.0, h: 1.25, y: 3.3 },
+  { cell: 'dist:MARKET', x: 13.5, z: 62, dx: 0, dz: -1, w: 4.0, h: 1.25, y: 3.3 },
+  { cell: 'dist:MARKET', x: -208, z: 141.5, dx: 1, dz: 0, w: 4.0, h: 1.25, y: 3.3 },
+  { cell: 'dist:DOCKS', x: 192, z: 51.5, dx: 1, dz: 0, w: 4.0, h: 1.25, y: 3.3 },
+  { cell: 'dist:PARK', x: -192, z: 28.5, dx: -1, dz: 0, w: 4.0, h: 1.25, y: 3.3 },
+  { cell: 'dist:OUTER RING', x: 512, z: 226.5, dx: 1, dz: 0, w: 4.0, h: 1.25, y: 3.3 },
+  { cell: 'dist:DOCKS', x: 178, z: -336, dx: 0, dz: 1, w: 4.0, h: 1.25, y: 3.3 },
+];
+
+const DIR_BOARDS: BoardSpec[] = [
+  { cell: 'board:0', x: -13.6, z: 20, dx: 0, dz: 1, w: 5.0, h: 2.4, y: 4.6 },
+  { cell: 'board:1', x: -13.6, z: -380, dx: 0, dz: 1, w: 5.0, h: 2.4, y: 4.6 },
+  { cell: 'board:2', x: -13.6, z: 114, dx: 0, dz: 1, w: 5.0, h: 2.4, y: 4.6 },
+  { cell: 'board:3', x: -204, z: -176, dx: 0, dz: 1, w: 5.0, h: 2.4, y: 4.6 },
+  { cell: 'board:4', x: 204, z: -144, dx: 0, dz: -1, w: 5.0, h: 2.4, y: 4.6 },
+  { cell: 'board:5', x: 13.6, z: 56, dx: 0, dz: -1, w: 5.0, h: 2.4, y: 4.6 },
+];
+
+const FRAME: [number, number, number] = [0.06, 0.07, 0.1];
+const POST: [number, number, number] = [0.16, 0.17, 0.2];
+
+/** Backing frame and two posts for a free-standing sign (merged into the district solid props). */
+function postsFor(s: BoardSpec): void {
+  const r = rightYaw(s.dx, s.dz);
+  const rx = Math.cos(r);
+  const rz = -Math.sin(r);
+  const half = s.w / 2 - 0.3;
+  const postH = s.y + s.h / 2 + 0.1;
+  for (const side of [-1, 1]) {
+    const px = s.x + rx * half * side;
+    const pz = s.z + rz * half * side;
+    sbox(px, postH / 2, pz, 0.13, postH, 0.13, 0, POST);
+    col(px, pz, 0.15, 0.15);
+  }
+  sbox(s.x, s.y, s.z, s.w + 0.14, s.h + 0.12, 0.08, r, FRAME);
+}
+
+function buildInstances(): { list: Inst[]; arrows: number; plates: number; districts: number; boards: number } {
+  const list: Inst[] = [];
+  let arrows = 0;
+  for (const j of JUNCTIONS) {
+    const v = j.v;
+    const h = j.h;
+    // Road paint arrows: skip junctions with a tiny side street (alleys).
+    if (v.kind !== 'alley' && h.kind !== 'alley') {
+      for (const [dx, dz] of DIRS) {
+        const axisZ = dx === 0;
+        const road = axisZ ? v : h;
+        const cross = axisZ ? h : v;
+        const lanes = road.lanes;
+        if (lanes.length < 2) continue;
+        // Does the approach arm exist?
+        const arm = axisZ
+          ? dz > 0 ? v.z0 < j.z - (h.half + 6) : v.z1 > j.z + (h.half + 6)
+          : dx > 0 ? h.x0 < j.x - (v.half + 6) : h.x1 > j.x + (v.half + 6);
+        if (!arm) continue;
+        const way = WAY.get(j.id)![dirIdx(dx, dz)];
+        const off = lanes[0]!;
+        const laneW = lanes[1]! - lanes[0]!;
+        const w = Math.min(2.9, laneW * 0.78);
+        const len = w * 3.0;
+        const along = cross.half + 1.6 + len / 2;
+        const x = axisZ ? j.x + dz * off : j.x - dx * along;
+        const z = axisZ ? j.z - dz * along : j.z - dx * off;

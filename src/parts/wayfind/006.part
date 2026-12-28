@@ -1,0 +1,93 @@
+    c.fillStyle = '#0b1220';
+    c.fillRect(0, 0, DIST_W, DIST_H);
+    c.fillStyle = DIST_COL[name] ?? '#ffffff';
+    c.fillRect(0, 0, 14, DIST_H);
+    c.strokeStyle = '#dfeaf5';
+    c.lineWidth = 4;
+    c.strokeRect(6, 6, DIST_W - 12, DIST_H - 12);
+    c.fillStyle = '#f6fbff';
+    c.textAlign = 'left';
+    c.textBaseline = 'middle';
+    const s = fitFont(c, name, 900, 44, DIST_W - 50);
+    c.font = `900 ${s}px Arial, Helvetica, sans-serif`;
+    c.fillText(name, 28, 40);
+    c.fillStyle = DIST_COL[name] ?? '#ffffff';
+    c.font = '700 20px Arial, Helvetica, sans-serif';
+    c.fillText('DISTRICT', 30, 76);
+    c.restore();
+  });
+  const afterDist = afterPlates + Math.ceil(distNames.length / 2) * DIST_H;
+
+  // --- Direction boards (384 x 192): up to three lines, arrow glyphs first.
+  const BOARD_W = 384;
+  const BOARD_H = 192;
+  const boards: string[][] = [
+    ['↑ NEON AVE · DOWNTOWN', '← RING WEST · PARK', 'RING EAST · DOCKS →'],
+    ['↑ NEON AVE · CITY', '← RING WEST', 'RING EAST →'],
+    ['↑ NEON AVE · MARKET', '← UPTOWN CROSS · PARK', 'RING EAST → DOCKS'],
+    ['↑ RING WEST · RING NORTH', '← WEST SIDE · PARK', 'MID CROSS → NEON AVE'],
+    ['↑ RING EAST · DOCKS', '← MID CROSS · NEON AVE', 'RING SOUTH →'],
+    ['↑ MARKET · UPTOWN', '← RING WEST', 'RING EAST →'],
+  ];
+  boards.forEach((lines, i) => {
+    const px = (i % 2) * BOARD_W;
+    const py = afterDist + Math.floor(i / 2) * BOARD_H;
+    rect('board:' + i, px, py, BOARD_W, BOARD_H);
+    c.save();
+    c.translate(px, py);
+    c.fillStyle = '#0b1a30';
+    c.fillRect(0, 0, BOARD_W, BOARD_H);
+    c.strokeStyle = '#e6f1ff';
+    c.lineWidth = 6;
+    c.strokeRect(5, 5, BOARD_W - 10, BOARD_H - 10);
+    c.fillStyle = '#9fe8ff';
+    c.fillRect(12, 12, BOARD_W - 24, 8);
+    c.textAlign = 'left';
+    c.textBaseline = 'middle';
+    lines.forEach((ln, k) => {
+      const y = 46 + k * 50;
+      const s = fitFont(c, ln, 800, 27, BOARD_W - 44);
+      c.font = `800 ${s}px Arial, Helvetica, sans-serif`;
+      c.fillStyle = k === 0 ? '#ffffff' : '#d6e8ff';
+      c.fillText(ln, 22, y);
+    });
+    c.restore();
+  });
+
+  return { canvas: cv, cells };
+}
+
+/* ================================================================== */
+/* 3. Instance list: junction arrows, plates, district signs, boards  */
+/* ================================================================== */
+
+interface Inst {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  w: number;
+  h: number;
+  flat: boolean;
+  cell: string;
+  gain: number;
+}
+
+function rightYaw(dx: number, dz: number): number {
+  // Plane defaul normal is +Z. Face the sign back at the drivers who travel (dx, dz).
+  return Math.atan2(-dx, -dz);
+}
+
+interface BoardSpec {
+  cell: string;
+  x: number;
+  z: number;
+  dx: number;
+  dz: number;
+  w: number;
+  h: number;
+  y: number;
+}
+
+const DISTRICT_SIGNS: BoardSpec[] = [
+  { cell: 'dist:DOWNTOWN', x: -13.5, z: 26, dx: 0, dz: 1, w: 4.0, h: 1.25, y: 3.3 },
