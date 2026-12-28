@@ -1,0 +1,15 @@
+    setBrake(on: boolean) {
+      if (on === brakeOn) return;
+      brakeOn = on;
+      refreshLights();
+    },
+    setBoost(on: boolean) {
+      if (on === boostOn) return;
+      boostOn = on;
+      refreshLights();
+    },
+  };
+  api.setCinematic(true);
+  refreshLights();
+  return api;
+}
