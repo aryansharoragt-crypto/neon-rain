@@ -1,0 +1,78 @@
+  }
+  const p0 = at(i);
+  const p1 = at(j);
+  let l = Math.hypot(p1.x - p0.x, p1.z - p0.z) || 1;
+  dx = ((p1.x - p0.x) / l) * fwd;
+  dz = ((p1.z - p0.z) / l) * fwd;
+  let dist = Math.hypot(p0.x - x, p0.z - z);
+  let k = i;
+  while (dist < 320) {
+    const n = k + fwd * 3;
+    if (n < 0 || n >= P.length) break;
+    const a = at(k);
+    const b = at(n);
+    const dd = Math.hypot(b.x - a.x, b.z - a.z);
+    dist += dd;
+    k = n;
+    const l2 = dd || 1;
+    const ex = ((b.x - a.x) / l2) * fwd;
+    const ez = ((b.z - a.z) / l2) * fwd;
+    const cross = dx * ez - dz * ex;
+    const dot = dx * ex + dz * ez;
+    if (dot < 0.8 && Math.abs(cross) > 0.2) {
+      const tp = at(k);
+      const turn: Turn = cross < 0 ? 'left' : 'right';
+      return {
+        turn, street: 'ALPINE PASS', distM: Math.round(dist),
+        arrowDeg: turn === 'left' ? -90 : 90, bearingDeg: bearingTo(x, z, fx, fz, tp.x, tp.z), target: { x: tp.x, z: tp.z }, current: 'ALPINE PASS', kind: 'alpine',
+      };
+    }
+  }
+  const tp = at(k);
+  return { turn: 'straight', street: 'ALPINE PASS', distM: Math.round(dist), arrowDeg: 0, bearingDeg: bearingTo(x, z, fx, fz, tp.x, tp.z), target: { x: tp.x, z: tp.z }, current: 'ALPINE PASS', kind: 'alpine' };
+}
+
+function bearingTo(x: number, z: number, fx: number, fz: number, tx: number, tz: number): number {
+  const dx = tx - x;
+  const dz = tz - z;
+  const along = dx * fx + dz * fz;
+  const side = dx * -fz + dz * fx;
+  return (Math.atan2(side, along) * 180) / Math.PI;
+}
+
+/** Next turn on the road network for the current heading (free roam, gate run, chase). */
+export function nextCue(x: number, z: number, heading: number): Cue {
+  const fx = -Math.sin(heading);
+  const fz = -Math.cos(heading);
+  if (hwDistance(x, z) < 12) {
+    const towardCity = fz > 0 && z < HW.z1;
+    const tx = towardCity ? hwX(HW.z1) : hwX(HW.z0);
+    const tz = towardCity ? HW.z1 : HW.z0;
+    const dist = Math.abs(tz - z);
+    return {
+      turn: 'straight', street: HW.name, distM: Math.round(dist), arrowDeg: 0, bearingDeg: bearingTo(x, z, fx, fz, tx, tz),
+      target: { x: tx, z: tz }, current: HW.name, kind: 'expressway',
+    };
+  }
+  const hit = roadAt(x, z, fx, fz);
+  if (!hit) {
+    // The Alpine Pass is off the street grid: cue its bends when the car is near it.
+    const an = alpineNearest(x, z);
+    if (an && an.dist < 30) return alpineCue(x, z, fx, fz);
+    // Off the road (yard, plaza, pavement): aim for the nearest junction.
+    let best: Junction | null = null;
+    let bd = 260;
+    for (const j of JUNCTIONS) {
+      const d = Math.hypot(j.x - x, j.z - z);
+      if (d < bd) {
+        bd = d;
+        best = j;
+      }
+    }
+    if (!best) return NONE;
+    const bearing = bearingTo(x, z, fx, fz, best.x, best.z);
+    const br = (bearing * Math.PI) / 180;
+    const turn = turnFromBearing(br);
+    const ox = best.x + fx * 12;
+    const oz = best.z + fz * 12;
+    return {

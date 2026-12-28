@@ -1,0 +1,74 @@
+// Wayfinding (open-city plan, step 3).
+// 1. Road paint arrows at every road junction that show the way on (straight
+//    where the road continues, left/right where it ends).
+// 2. Street-name plates on the junction posts, district entry signs and a few
+//    direction boards at big junctions.
+// 3. The road-network logic for the HUD next-turn cue (heading based, no fixed
+//    route) and for the race route cue.
+// 4. The minimap base drawing (roads around one 300 m tile).
+// All paint, plates and boards are instances of ONE instanced draw ("wayfind"):
+// one atlas texture, per-instance uv rect, tilt and brightness.
+import * as THREE from 'three';
+import {
+  ALPINE_PATH,
+  HROADS,
+  HW,
+  JUNCTIONS,
+  PLAZAS,
+  VROADS,
+  alpineNearest,
+  hwDistance,
+  hwX,
+  type HRoad,
+  type Junction,
+  type VRoad,
+} from './layout';
+import { col, cyl, sbox } from './districtprops';
+import { districtZoneAt } from './districts';
+
+/* ================================================================== */
+/* 1. Road network: the way on at every junction                      */
+/* ================================================================== */
+
+export type Turn = 'straight' | 'left' | 'right';
+export interface WayOn {
+  turn: Turn;
+  onto: string;
+  ontoId: string;
+  tx: number; // travel direction after the junction
+  tz: number;
+}
+
+const DIRS: [number, number][] = [[0, 1], [0, -1], [1, 0], [-1, 0]];
+const dirIdx = (dx: number, dz: number) => (dx === 0 ? (dz > 0 ? 0 : 1) : dx > 0 ? 2 : 3);
+
+function vOpen(v: VRoad, z: number, dirZ: number): boolean {
+  return dirZ > 0 ? v.z1 > z + 3 : v.z0 < z - 3;
+}
+function hOpen(h: HRoad, x: number, dirX: number): boolean {
+  return dirX > 0 ? h.x1 > x + 3 : h.x0 < x - 3;
+}
+function vRemain(v: VRoad, z: number, dirZ: number): number {
+  return Math.max(0, dirZ > 0 ? v.z1 - z : z - v.z0);
+}
+function hRemain(h: HRoad, x: number, dirX: number): number {
+  return Math.max(0, dirX > 0 ? h.x1 - x : x - h.x0);
+}
+
+/** The way on when arriving at junction j with travel direction (dx, dz). Left-hand traffic. */
+function computeWay(j: Junction, dx: number, dz: number): WayOn {
+  if (dx === 0) {
+    if (vOpen(j.v, j.z, dz)) return { turn: 'straight', onto: j.v.name, ontoId: j.v.id, tx: 0, tz: dz };
+    const leftDir = dz; // heading +Z: left is +X
+    const lOk = hOpen(j.h, j.x, leftDir);
+    const rOk = hOpen(j.h, j.x, -leftDir);
+    let d = leftDir;
+    if (lOk && rOk) d = hRemain(j.h, j.x, leftDir) >= hRemain(j.h, j.x, -leftDir) ? leftDir : -leftDir;
+    else if (!lOk && rOk) d = -leftDir;
+    return { turn: d === leftDir ? 'left' : 'right', onto: j.h.name, ontoId: j.h.id, tx: d, tz: 0 };
+  }
+  if (hOpen(j.h, j.x, dx)) return { turn: 'straight', onto: j.h.name, ontoId: j.h.id, tx: dx, tz: 0 };
+  const leftDir = -dx; // heading +X: left is -Z
+  const lOk = vOpen(j.v, j.z, leftDir);
+  const rOk = vOpen(j.v, j.z, -leftDir);
+  let d = leftDir;

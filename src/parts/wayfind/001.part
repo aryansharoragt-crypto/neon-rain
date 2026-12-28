@@ -1,0 +1,83 @@
+  if (lOk && rOk) d = vRemain(j.v, j.z, leftDir) >= vRemain(j.v, j.z, -leftDir) ? leftDir : -leftDir;
+  else if (!lOk && rOk) d = -leftDir;
+  return { turn: d === leftDir ? 'left' : 'right', onto: j.v.name, ontoId: j.v.id, tx: 0, tz: d };
+}
+
+const WAY = new Map<number, [WayOn, WayOn, WayOn, WayOn]>();
+for (const j of JUNCTIONS) {
+  WAY.set(j.id, [0, 1, 2, 3].map((k) => computeWay(j, DIRS[k]![0], DIRS[k]![1])) as [WayOn, WayOn, WayOn, WayOn]);
+}
+
+export interface RoadHit {
+  axis: 'z' | 'x';
+  road: VRoad | HRoad;
+  lateral: number;
+}
+
+/** The road the car is on (or the closest road within `reach` metres). */
+export function roadAt(x: number, z: number, fx: number, fz: number, reach = 2.5): RoadHit | null {
+  let best: RoadHit | null = null;
+  let bestScore = Infinity;
+  for (const v of VROADS) {
+    if (z < v.z0 - 2 || z > v.z1 + 2) continue;
+    const lat = Math.abs(x - v.pos);
+    if (lat > v.half + reach) continue;
+    const score = lat - (Math.abs(fz) >= Math.abs(fx) ? 2.5 : 0);
+    if (score < bestScore) {
+      bestScore = score;
+      best = { axis: 'z', road: v, lateral: lat };
+    }
+  }
+  for (const h of HROADS) {
+    if (x < h.x0 - 2 || x > h.x1 + 2) continue;
+    const lat = Math.abs(z - h.pos);
+    if (lat > h.half + reach) continue;
+    const score = lat - (Math.abs(fx) > Math.abs(fz) ? 2.5 : 0);
+    if (score < bestScore) {
+      bestScore = score;
+      best = { axis: 'x', road: h, lateral: lat };
+    }
+  }
+  return best;
+}
+
+/** Street name at a point, using the road corridors (never "JUNCTION"). */
+export function roadNameAt(x: number, z: number, fx = 0, fz = -1): string {
+  const hit = roadAt(x, z, fx, fz, 6);
+  if (hit) return hit.road.name;
+  if (hwDistance(x, z) < 16) return HW.name;
+  return 'ROAD';
+}
+
+export interface Cue {
+  turn: Turn;
+  street: string; // the street to continue on / turn onto
+  distM: number; // metres to the turn
+  arrowDeg: number; // icon rotation: 0 straight, -90 left, +90 right
+  bearingDeg: number; // angle from car forward to the turn point (positive = right)
+  target: { x: number; z: number } | null;
+  current: string; // street the car is on now
+  kind: 'junction' | 'roadend' | 'expressway' | 'alpine' | 'offroad' | 'route' | 'none';
+}
+
+const NONE: Cue = { turn: 'straight', street: '', distM: 0, arrowDeg: 0, bearingDeg: 0, target: null, current: '', kind: 'none' };
+
+function turnFromBearing(bearingRad: number): Turn {
+  if (Math.abs(bearingRad) < 0.6) return 'straight';
+  return bearingRad > 0 ? 'right' : 'left';
+}
+
+function alpineCue(x: number, z: number, fx: number, fz: number): Cue {
+  const an = alpineNearest(x, z)!;
+  const P = ALPINE_PATH;
+  const fwd = an.tx * fx + an.tz * fz >= 0 ? 1 : -1;
+  let i = an.i;
+  const at = (k: number) => P[Math.max(0, Math.min(P.length - 1, k))]!;
+  // Current travel direction over the next 6 m.
+  let ahead = 0;
+  let j = i;
+  let dx = an.tx * fwd;
+  let dz = an.tz * fwd;
+  while (ahead < 6 && j + fwd >= 0 && j + fwd < P.length) {
+    j += fwd;
+    ahead++;
