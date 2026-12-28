@@ -122,7 +122,7 @@ body.alpine-grade #raceCount {
 }
 
 body.alpine-grade #raceCount.go {
-  text-shadow: 0 6px 20px rgba(0, 44, 24, 0.55);
+  text-shadow: 0 6px 20px rgba(10, 44, 24, 0.55);
 }
 
 /* Lap, sector and best flashes on the snow stage: clean white and warm orange,

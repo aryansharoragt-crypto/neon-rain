@@ -172,6 +172,48 @@
     legX(LOOP.zN, LOOP.rampHi, LOOP.xE + LOOP.half, LOOP.half);
     rampX(-LOOP.rampHi, -LOOP.rampLo, H, 0);
     rampX(LOOP.rampHi, LOOP.rampLo, H, 0);
+    // Under-deck lighting for the outer ring corridor: small amber fixtures go into the same
+    // neon draw (no extra draw call). Ceiling strips hang just under the slab, and each pillar
+    // gets a lamp on its road-facing side, so the road below the loop reads lit.
+    const pil = loopPillars();
+    {
+      const soffitY = H - T - 0.06; // strip centre sits just below the slab underside
+      // West and east legs: strips run along z at the deck centre line.
+      for (const cx of [LOOP.xW, LOOP.xE]) {
+        for (let z = LOOP.zS + LOOP.halfS + 10; z <= LOOP.zN - LOOP.half - 10; z += 16) {
+          addL(neons, cx, soffitY, z, 1.3, 0.09, 3.4, 0);
+        }
+      }
+      // South leg: strips run along x (the deck covers the whole ring south road).
+      for (let x = LOOP.xW - LOOP.half + 14; x <= LOOP.xE + LOOP.half - 14; x += 16) {
+        addL(neons, x, soffitY, LOOP.zS, 3.4, 0.09, 1.3, 0);
+      }
+      // North leg: only the level corner pieces are decked (the ramps are open to the sky).
+      for (let x = LOOP.xW - LOOP.half + 14; x <= -LOOP.rampHi - 4; x += 16) {
+        addL(neons, x, soffitY, LOOP.zN, 3.4, 0.09, 1.3, 0);
+      }
+      for (let x = LOOP.rampHi + 4; x <= LOOP.xE + LOOP.half - 14; x += 16) {
+        addL(neons, x, soffitY, LOOP.zN, 3.4, 0.09, 1.3, 0);
+      }
+      // Pillar lamps: a small box on the pillar face that looks at the road centre line,
+      // just below the pillar cap.
+      for (const p of pil) {
+        const top = loopHeightAt(p.x, p.z) - T;
+        if (top < 3) continue;
+        const ly = top - 1.05;
+        const dxW = p.x - LOOP.xW;
+        const dxE = p.x - LOOP.xE;
+        if (Math.abs(dxW) < 1 || Math.abs(dxE) < 1) {
+          const cx = Math.abs(dxW) < 1 ? LOOP.xW : LOOP.xE;
+          const sgn = p.x >= cx ? -1 : 1;
+          addL(neons, p.x + sgn * 0.62, ly, p.z, 0.14, 0.3, 1.2, 0);
+        } else {
+          const cz = Math.abs(p.z - LOOP.zS) < Math.abs(p.z - LOOP.zN) ? LOOP.zS : LOOP.zN;
+          const sgn = p.z >= cz ? -1 : 1;
+          addL(neons, p.x, ly, p.z + sgn * 0.62, 1.2, 0.3, 0.14, 0);
+        }
+      }
+    }
     const putLoop = (arr: LBox[], mat: THREE.Material, name: string, reflect: boolean) => {
       const m = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), mat, Math.max(1, arr.length));
       arr.forEach((b, i) => {
@@ -195,7 +237,6 @@
     loopMeshes.push(putLoop(neons, loopAmber, 'loop-neon', true));
     loopMeshes.push(putLoop(lines, loopLine, 'loop-lines', false));
     // Pillars stand on the outer ring kerbs (POLES collides with the same spots).
-    const pil = loopPillars();
     const pillars = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), pillarMat, Math.max(1, pil.length * 2));
     let pi = 0;
     for (const p of pil) {
