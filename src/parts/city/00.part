@@ -14,6 +14,9 @@ import {
 } from './shaders';
 import { BUILDINGS, type BuildingSpec, type FacadeDir } from './plan';
 import { GANTRIES, LAMPS, OVERPASSES, RAILS } from './street';
+import { DISTRICT_BUILDINGS } from './districts';
+import { DECALS, EMIT_BOX, POOLS, SOLID_BOX, SOLID_CONE, SOLID_CYL } from './districtprops';
+import './districtprops2';
 
 export interface VolLight {
   pos: THREE.Vector3;
