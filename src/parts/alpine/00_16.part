@@ -1,0 +1,60 @@
+    const straw2 = new THREE.Color(0xc79c48);
+    appendGeo(buf, new THREE.CylinderGeometry(0.62, 0.62, 1.2, 7, 1), (nx, ny, nz, cy) => (Math.abs(cy) < 0.02 ? straw2 : straw));
+    const geo = bufGeo(buf);
+    const spots: { x: number; z: number; yaw: number; y: number }[] = [];
+    for (const c of corners) {
+      if (c.len < 16) continue;
+      for (let s = Math.max(8, c.s + 6); s < Math.min(PATH_LEN - 8, c.s + c.len + 6); s += 24) {
+        if (s > TUN0 - 6 && s < TUN1 + 6) continue;
+        const p = pathAt(s);
+        const side = -c.sign;
+        const off = HALF + 3.2 + rnd() * 0.6;
+        const x = p.x - p.tz * side * off;
+        const z = p.z + p.tx * side * off;
+        const yaw = Math.atan2(-p.tx, -p.tz) + (rnd() > 0.5 ? 0 : Math.PI / 2);
+        spots.push({ x, z, yaw, y: 0.6 });
+        if (rnd() > 0.45) spots.push({ x: x + (rnd() - 0.5) * 0.3, z: z + (rnd() - 0.5) * 0.3, yaw: yaw + (rnd() - 0.5) * 0.4, y: 1.72 });
+      }
+    }
+    for (const cs of CROWD) {
+      for (const d of [-8.5, 8.5]) {
+        const p = pathAt(cs.s + d);
+        const off = HALF + 3.4;
+        spots.push({ x: p.x - p.tz * cs.side * off, z: p.z + p.tx * cs.side * off, yaw: rnd() * 3, y: 0.6 });
+      }
+    }
+    const im = makeInstanced('alpine-hay', geo, FMAT, spots.length);
+    for (let i = 0; i < spots.length; i++) {
+      const a = spots[i]!;
+      dummy.position.set(a.x, a.y, a.z);
+      dummy.rotation.set(Math.PI / 2, 0, a.yaw);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      im.setMatrixAt(i, dummy.matrix);
+      im.setColorAt(i, col.setRGB(1, 1, 1));
+    }
+    if (im.instanceColor) im.instanceColor.needsUpdate = true;
+    group.add(im);
+  }
+
+  /* ---------- Wooden cabins with thick snow roofs (merged, one draw) ---------- */
+  {
+    const buf = newBuf();
+    for (const c of CABINS) {
+      const M = new THREE.Matrix4().makeRotationY(c.yaw).setPosition(c.x, 0, c.z);
+      // Stone footing and log walls.
+      boxAt(buf, 6.2, 0.45, 4.6, 0, 0.22, 0, 0x8b929c, undefined, M);
+      boxAt(buf, 5.7, 2.75, 4.2, 0, 1.82, 0, 0x8a5a36, undefined, M);
+      // Corner posts and a darker log band.
+      boxAt(buf, 5.9, 0.18, 4.4, 0, 2.0, 0, 0x74502f, undefined, M);
+      boxAt(buf, 5.9, 0.18, 4.4, 0, 1.1, 0, 0x74502f, undefined, M);
+      // Gable infill.
+      boxAt(buf, 5.6, 0.75, 3.6, 0, 3.45, 0, 0x7d5232, undefined, M);
+      // Roof: two tilted slabs, wood underneath and thick snow on top.
+      boxAt(buf, 6.6, 0.2, 3.05, 0, 3.6, -1.12, 0x6b452a, { x: -0.6 }, M);
+      boxAt(buf, 6.6, 0.2, 3.05, 0, 3.6, 1.12, 0x6b452a, { x: 0.6 }, M);
+      boxAt(buf, 6.85, 0.34, 3.05, 0, 3.86, -1.14, 0xf3f8fd, { x: -0.6 }, M);
+      boxAt(buf, 6.85, 0.34, 3.05, 0, 3.86, 1.14, 0xf3f8fd, { x: 0.6 }, M);
+      // Chimney with a snow cap.
+      boxAt(buf, 0.62, 1.6, 0.62, 1.7, 4.4, -0.55, 0x7c8590, undefined, M);
+      boxAt(buf, 0.8, 0.16, 0.8, 1.7, 5.26, -0.55, 0xf3f8fd, undefined, M);
