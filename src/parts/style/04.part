@@ -1,0 +1,169 @@
+
+/* ---------------- Race tracks: setup tags, reset, flashes, rush ---------------- */
+.race-track b {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+.race-tag {
+  font: 800 0.56rem/1 var(--font-body);
+  font-style: normal;
+  letter-spacing: 0.16em;
+  padding: 3px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  color: #cfe6f5;
+  background: rgba(255, 255, 255, 0.07);
+}
+.race-tag.easy {
+  color: #8dffb0;
+  border-color: rgba(141, 255, 176, 0.55);
+  background: rgba(60, 200, 110, 0.16);
+}
+.race-tag.medium {
+  color: #ffd160;
+  border-color: rgba(255, 209, 96, 0.55);
+  background: rgba(255, 180, 60, 0.14);
+}
+.race-tag.hard {
+  color: #ff8aa6;
+  border-color: rgba(255, 138, 166, 0.6);
+  background: rgba(255, 80, 120, 0.16);
+}
+
+/* Reset button on the race HUD: tap target even though the HUD ignores pointer events. */
+.race-reset {
+  pointer-events: auto;
+  flex: none;
+  align-self: stretch;
+  min-width: 66px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.42);
+  background: rgba(255, 255, 255, 0.09);
+  color: #fff;
+  font: 800 0.66rem/1 var(--font-body);
+  letter-spacing: 0.16em;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.race-reset span {
+  display: inline-block;
+}
+.race-reset.hidden {
+  display: none;
+}
+.race-reset:hover {
+  border-color: rgba(160, 240, 255, 0.9);
+  color: #fff;
+}
+.race-reset:active {
+  transform: scale(0.96);
+}
+.race-reset.warn {
+  border-color: #ff6b88;
+  background: rgba(255, 90, 122, 0.3);
+  animation: raceResetPulse 0.55s ease-in-out infinite alternate;
+}
+@keyframes raceResetPulse {
+  from {
+    box-shadow: 0 0 0 rgba(255, 90, 122, 0);
+  }
+  to {
+    box-shadow: 0 0 16px rgba(255, 90, 122, 0.95);
+  }
+}
+
+/* Lap, sector and best-lap flashes under the countdown. */
+.race-flash {
+  position: absolute;
+  left: 50%;
+  top: 29%;
+  transform: translate(-50%, -50%) scale(0.86);
+  max-width: calc(100vw - 24px);
+  text-align: center;
+  font: 400 clamp(2rem, 7.5vw, 4.4rem) / 1 var(--font-display);
+  letter-spacing: 0.06em;
+  color: #fff;
+  text-shadow: 0 0 28px rgba(111, 230, 255, 0.9), 0 0 80px rgba(111, 230, 255, 0.45), 0 6px 22px rgba(0, 0, 0, 0.75);
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.16s ease, transform 0.16s ease;
+  z-index: 5;
+}
+.race-flash.show {
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(1);
+}
+.race-flash.lap {
+  color: #c8f2ff;
+}
+.race-flash.sector {
+  top: 33%;
+  font-size: clamp(1.15rem, 4vw, 2.3rem);
+  color: #9fe8ff;
+  text-shadow: 0 0 18px rgba(111, 230, 255, 0.8), 0 4px 16px rgba(0, 0, 0, 0.7);
+}
+.race-flash.best {
+  color: #8dffb0;
+  text-shadow: 0 0 30px rgba(80, 255, 140, 0.95), 0 0 90px rgba(80, 255, 140, 0.55), 0 6px 22px rgba(0, 0, 0, 0.75);
+  animation: raceBestPop 0.42s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+@keyframes raceBestPop {
+  0% {
+    transform: translate(-50%, -50%) scale(1.4);
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+/* Speed feel on the fastest straight: edge streaks and a soft tunnel vignette. */
+body.race-rush::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 3;
+  background:
+    repeating-linear-gradient(90deg, rgba(170, 238, 255, 0) 0 46px, rgba(170, 238, 255, 0.18) 46px 48px),
+    radial-gradient(ellipse at center, rgba(0, 0, 0, 0) 46%, rgba(3, 7, 16, 0.5) 100%);
+  -webkit-mask-image: radial-gradient(ellipse at center, transparent 36%, #000 78%);
+  mask-image: radial-gradient(ellipse at center, transparent 36%, #000 78%);
+  opacity: 0.8;
+  animation: raceRushFlick 0.3s ease-in-out infinite alternate;
+}
+@keyframes raceRushFlick {
+  from {
+    opacity: 0.6;
+  }
+  to {
+    opacity: 0.95;
+  }
+}
+
+@media (max-width: 760px) {
+  .race-reset {
+    min-width: 54px;
+    padding: 0 8px;
+    font-size: 0.58rem;
+    letter-spacing: 0.12em;
+  }
+  .race-flash {
+    top: 25%;
+  }
+  .race-flash.sector {
+    top: 30%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  body.race-rush::after,
+  .race-reset.warn,
+  .race-flash.best {
+    animation: none;
+  }
+}

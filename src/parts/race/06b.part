@@ -180,6 +180,8 @@
       total: bots.length + remotes.length + 1,
       time: +raceTime.toFixed(2),
       len: course ? +course.len.toFixed(1) : 0,
+      sectors: course ? course.sectors.map((v) => +v.toFixed(1)) : [],
+      finishS: course ? +course.finishS.toFixed(1) : 0,
       countdown: +countdown.toFixed(2),
       order: order.map((o) => `${o.name}:${isFinite(o.time) ? o.time.toFixed(2) : '-'}`),
     };
