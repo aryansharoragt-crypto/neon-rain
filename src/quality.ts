@@ -101,8 +101,12 @@ export function detectHardware(): HardwareGuess {
   if (/SwiftShader|llvmpipe|softpipe|Software|Basic Render Driver|Microsoft Basic/i.test(renderer)) {
     weak = true;
     why.push('software-gl');
-  } else if (/Intel/i.test(renderer) && /(HD|UHD|GMA|Iris)/i.test(renderer)) {
-    // Integrated Intel graphics: common on school Chromebooks and cheap laptops.
+  } else if (
+    (/Intel/i.test(renderer) && /(HD|UHD|GMA|Iris|Graphics)/i.test(renderer)) ||
+    /Mali|Adreno|PowerVR|Vivante|VideoCore|MediaTek/i.test(renderer)
+  ) {
+    // Integrated graphics (Intel HD/UHD/Iris/Graphics, or the ARM GPU of a Chromebook):
+    // common on school Chromebooks and cheap laptops.
     weak = true;
     why.push('integrated-gpu');
   }
