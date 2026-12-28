@@ -47,6 +47,56 @@ for (const blk of CITY_BLOCKS) {
   if (rng() < 0.24 && blk.x1 - blk.x0 > 40) busStop(blk.x0 - 0.95, mz + 9, Math.PI / 2);
 }
 
+/* ---------------- Old core (downtown): benches, trees, bins, bus stops and lamp accents ---------------- */
+// The old core has its own buildings and road clutter; these pieces sit in the building-side
+// strip of the wide avenues and ring road, where the road-side clutter (1 m..3.4 m off the
+// kerb) never reaches. Narrow alley sidewalks are left clear.
+let coreOrder = 0;
+for (const blk of CITY_BLOCKS) {
+  const mx = (blk.x0 + blk.x1) / 2;
+  const mz = (blk.z0 + blk.z1) / 2;
+  if (districtZoneAt(mx, mz) !== 'downtown') continue;
+  coreOrder++;
+  const accent = DISTRICT_ACCENT.downtown;
+  const edges = [
+    { road: blk.w, vertical: true, lo: blk.z0, hi: blk.z1, fixed: blk.x0 - 0.85, yaw: Math.PI / 2 },
+    { road: blk.e, vertical: true, lo: blk.z0, hi: blk.z1, fixed: blk.x1 + 0.85, yaw: -Math.PI / 2 },
+    { road: blk.s, vertical: false, lo: blk.x0, hi: blk.x1, fixed: blk.z0 - 0.85, yaw: 0 },
+    { road: blk.n, vertical: false, lo: blk.x0, hi: blk.x1, fixed: blk.z1 + 0.85, yaw: Math.PI },
+  ];
+  for (const e of edges) {
+    if (SIDEWALK[e.road.kind] < 5) continue; // avenue (5.5) and ring (8) only
+    const crossings: { pos: number; half: number }[] = e.vertical
+      ? HROADS.filter((h) => h.x0 <= e.road.pos && e.road.pos <= h.x1)
+      : VROADS.filter((v) => v.z0 <= e.road.pos && e.road.pos <= v.z1);
+    const mid = (e.lo + e.hi) / 2;
+    const isBusEdge = e.road.kind === 'ring';
+    // A bus stop on every other ring edge; the bus itself parks at the kerb when the shoulder fits.
+    const hasStop = isBusEdge && coreOrder % 2 === 0 && !crossings.some((c) => Math.abs(mid - c.pos) < c.half + 11);
+    if (hasStop) busStop(e.vertical ? e.fixed : mid, e.vertical ? mid : e.fixed, e.yaw);
+    for (let a = e.lo + 6.5; a <= e.hi - 6.5; a += 19) {
+      if (crossings.some((c) => Math.abs(a - c.pos) < c.half + 5.2)) continue;
+      if (hasStop && Math.abs(a - mid) < 6.5) continue;
+      const fx = e.vertical ? e.fixed : a;
+      const fz = e.vertical ? a : e.fixed;
+      const r = rng();
+      if (r < 0.34) {
+        bench(fx, fz, e.yaw);
+      } else if (r < 0.6) {
+        tree(fx, fz, 0.76 + rng() * 0.22, rng() < 0.5 ? LEAF_A : LEAF_B);
+      } else if (r < 0.72) {
+        trash(fx, fz);
+      } else if (r < 0.84) {
+        // Lamp accent in the downtown pink: post, glowing head and a ground pool.
+        sbox(fx, 2.2, fz, 0.12, 4.4, 0.12, 0, [0.1, 0.11, 0.13]);
+        ebox(fx, 4.42, fz, 0.42, 0.14, 0.42, 0, accent);
+        pool(fx, fz, 5.5, [accent[0] * 0.2, accent[1] * 0.2, accent[2] * 0.2]);
+        col(fx, fz, 0.14, 0.14);
+      }
+    }
+  }
+}
+
 /* ---------------- Plaza: markings, pools, benches, trees, fountain ---------------- */
 for (const p of PLAZAS) {
   const W: RGB = [0.5, 0.52, 0.54];
