@@ -52,6 +52,8 @@
       for (let i = 0; i < n; i++) {
         time += dt;
         if (mode !== 'title' && mode !== 'paused') simulate(dt);
+        alpineFrame(dt, time, camera, C.x, C.z, C.heading, C.speedF);
+        city.group.visible = !alpineActive();
         if (mode === 'race') {
           raceResetTick(dt);
           const fin = race.update(dt, time, { x: C.x, z: C.z, heading: C.heading, speed: C.speedF });

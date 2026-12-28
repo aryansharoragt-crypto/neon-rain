@@ -245,6 +245,8 @@
     updateCamera(dt);
 
     city.update(dt, time, camera, mode === 'playing' ? run.nextGate : -1);
+    alpineFrame(dt, time, camera, C.x, C.z, C.heading, C.speedF);
+    city.group.visible = !alpineActive(); // the alpine district replaces the city view
     updateVolumetricLights(dt);
 
     // Engine and siren follow the live car state.
