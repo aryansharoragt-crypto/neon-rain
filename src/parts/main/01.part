@@ -63,6 +63,6 @@
           "Motion access was not allowed, so tilt is off. On iPhone, allow Motion & Orientation Access in Settings → Safari, then tap the switch above to try again. The on-screen arrows still work.";
         tone = 'warn';
       } else {
-        text = 'Tilt is off. Tap the switch to turn it on. The on-screen arrows always work.';
+        text = 'Tilt is off. Tap the switch to turn it on. The on-screen arrows still work.';
       }
     } else if (!tiltListening) {
