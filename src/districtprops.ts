@@ -209,7 +209,7 @@ function container(x: number, z: number, yaw: number, c: RGB, hi: boolean) {
   col(x, z, 3.05, 1.25, yaw);
 }
 export function waterTower(x: number, z: number, y: number) {
-  for (const lx of [-0.7, 0.7]) for (const lz of [-0.7, 0.7]) sbox(x + lx, y + 0.8, z + lz, 0.12, 1.6, 0.18, 0, METAL);
+  for (const lx of [-0.7, 0.7]) for (const lz of [-0.7, 0.7]) sbox(x + lx, y + 0.8, z + lz, 0.12, 1.6, 0.12, 0, METAL);
   cyl(x, y + 2.3, z, 0.95, 1.7, [0.27, 0.23, 0.19]);
   cone(x, y + 3.5, z, 1.05, 0.7, [0.15, 0.13, 0.11]);
 }
