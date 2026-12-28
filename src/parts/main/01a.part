@@ -75,7 +75,7 @@
 
   /* ---------------- Car setup + run flow ---------------- */
   function setCarTransform(dt = 1 / 60) {
-    car.root.position.set(C.x, 0, C.z);
+    car.root.position.set(C.x, mode === 'race' ? race.playerLift() : 0, C.z);
     car.root.rotation.y = C.heading;
     // Front wheels steer with the same smooth value the physics uses.
     C.steerVis = damp(C.steerVis, C.steer * 0.46, 12, dt);
