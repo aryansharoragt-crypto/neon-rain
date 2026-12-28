@@ -1,0 +1,78 @@
+  const n = pp.count + dp.count;
+  const pos = new Float32Array(n * 3);
+  const nor = new Float32Array(n * 3);
+  const col = new Float32Array(n * 3);
+  pos.set(pp.array as Float32Array, 0);
+  nor.set(pn.array as Float32Array, 0);
+  for (let i = 0; i < pp.count; i++) {
+    col[i * 3] = pc.getX(i) * tint.r;
+    col[i * 3 + 1] = pc.getY(i) * tint.g;
+    col[i * 3 + 2] = pc.getZ(i) * tint.b;
+  }
+  pos.set(dp.array as Float32Array, pp.count * 3);
+  nor.set(dn.array as Float32Array, pp.count * 3);
+  col.set(dc.array as Float32Array, pp.count * 3);
+  const pi = pa.index!;
+  const di = de.index!;
+  const idx = new Uint32Array(pi.count + di.count);
+  idx.set(pi.array as Uint32Array, 0);
+  for (let i = 0; i < di.count; i++) idx[pi.count + i] = di.getX(i) + pp.count;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  g.setIndex(new THREE.BufferAttribute(idx, 1));
+  g.computeBoundingSphere();
+  return g;
+}
+
+function mergeBoxes(list: { w: number; h: number; d: number; x: number; y: number; z: number }[]): THREE.BufferGeometry {
+  const pos: number[] = [];
+  const nor: number[] = [];
+  for (const b of list) {
+    const g = new THREE.BoxGeometry(b.w, b.h, b.d).translate(b.x, b.y, b.z).toNonIndexed();
+    const p = g.getAttribute('position');
+    const n = g.getAttribute('normal');
+    for (let i = 0; i < p.count; i++) {
+      pos.push(p.getX(i), p.getY(i), p.getZ(i));
+      nor.push(n.getX(i), n.getY(i), n.getZ(i));
+    }
+    g.dispose();
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  out.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  return out;
+}
+
+interface BotVisual {
+  grp: THREE.Group;
+  spec: BotSpec;
+  numY: number; // roof number height (local, above the car origin)
+  numZ: number; // roof number z offset (local)
+  tagY: number; // name tag height (local)
+}
+
+interface HumanVisual {
+  grp: THREE.Group;
+  paintMat: THREE.MeshStandardMaterial;
+  css: string;
+  tagMat: THREE.SpriteMaterial;
+}
+
+interface RaceKit {
+  root: THREE.Group;
+  chev: THREE.InstancedMesh; // racing line + shortcut chevrons in one instanced atlas draw
+  chevMat: THREE.ShaderMaterial;
+  chevTint: { value: THREE.Color };
+  chevAltTint: { value: THREE.Color };
+  // Checkpoint gates, tunnel arches, tunnel neon, ring gates, reactor cores and the
+  // checker start / finish gates: ONE instanced draw (each instance picks its part,
+  // colour and optional checker texture).
+  solid: THREE.InstancedMesh;
+  solidBase: Float32Array; // instance matrices before distance culling
+  ringsPos: { i: number; x: number; z: number }[];
+  coresPos: { i: number; x: number; z: number }[];
+  ramps: THREE.InstancedMesh;
+  board: THREE.Mesh;
+  boardCtx: CanvasRenderingContext2D;

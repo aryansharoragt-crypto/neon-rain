@@ -1,0 +1,22 @@
+  boardTex: THREE.CanvasTexture;
+  boardSub: string;
+  bots: BotVisual[];
+  humans: HumanVisual[];
+  detailMat: THREE.MeshStandardMaterial;
+  dummy: THREE.Object3D;
+  // All bot roof numbers and name tags are ONE instanced draw (shared atlas).
+  cards: THREE.InstancedMesh;
+  gatePostVerts: number; // vertex count of the checker gate posts (tinted on snow)
+  checkerOff: number; // first vertex of the checker gate part in the solid geometry
+  // Track anchors for distance culling of the race kit, filled by dressCourse.
+  anchors: {
+    start: { x: number; z: number };
+    finish: { x: number; z: number } | null;
+    finishIdx: number; // solid instance of the finish gate (-1 on a lap track)
+    tunnel: { x: number; z: number }[];
+    ramps: { x: number; z: number }[];
+    tunFrom: number; // solid instance range of tunnel arches + tunnel neon
+    tunTo: number;
+  };
+  snow: boolean;
+}
