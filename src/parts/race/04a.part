@@ -1,0 +1,215 @@
+/* ------------------------------------------------------------------ */
+/* Race system: start grid, countdown, ranking, finish, bot contacts.  */
+/* Online rooms are host-authoritative: the host simulates every car   */
+/* and guests mirror its snapshots.                                    */
+/* ------------------------------------------------------------------ */
+
+export function createRace(scene: THREE.Scene, onEvent?: (ev: 'count' | 'go' | 'lap') => void): RaceSystem {
+  const kit = buildRaceKit(scene);
+  let course: RaceCourse | null = null;
+  let setup: RaceSetup = { track: 'circuit', bots: 4, difficulty: 'normal' };
+  let phase: RacePhase = 'idle';
+  let countdown = 0;
+  let lastCount = 0;
+  let goT = 0;
+  let raceTime = 0;
+  let bots: BotState[] = [];
+  let vlim: number[] = [];
+  let grid: RaceGridPose[] = [];
+  let lastP: RacePlayerState | null = null;
+  let playerLap = 0;
+  let playerS = 0;
+  let playerPrevS = 0;
+  let playerBest = 0;
+  let playerLapStart = 0;
+  let playerFinished = false;
+  let playerTop = 0;
+  let place = 1;
+  let order: RaceOrderEntry[] = [];
+  let finishInfo: RaceFinishInfo | null = null;
+
+  // Online room state
+  let online = false;
+  let mirror = false;
+  let humanIds: string[] = ['local'];
+  let humanNames: string[] = ['YOU'];
+  let remotes: RemoteCar[] = []; // human racers 1..n-1, simulated on the host
+  let firstFinishAt = 0;
+  let playerFinishAt = 0; // the local racer's own finish time (the race may go on for others)
+  let mirrorState: MirrorState | null = null;
+  let pendingResult: RaceFinishInfo | null = null;
+
+  function playerTotal(): number {
+    const c = course!;
+    if (!c.loop) return playerS;
+    return playerLap === 0 ? playerS - c.len : (playerLap - 1) * c.len + playerS;
+  }
+
+  function updateRanking(): void {
+    const c = course;
+    if (!c) return;
+    const list: { isPlayer: boolean; finished: boolean; time: number; total: number }[] = [
+      { isPlayer: true, finished: playerFinished, time: raceTime, total: playerTotal() },
+    ];
+    for (const h of remotes) list.push({ isPlayer: false, finished: h.finished, time: h.finishTime, total: humanTotal(h, c) });
+    for (const b of bots) list.push({ isPlayer: false, finished: b.finished, time: b.finishTime, total: botTotal(b, c) });
+    list.sort((a, b) => {
+      if (a.finished && b.finished) return a.time - b.time;
+      if (a.finished !== b.finished) return a.finished ? -1 : 1;
+      return b.total - a.total;
+    });
+    place = list.findIndex((e) => e.isPlayer) + 1;
+  }
+
+  /** Mark the local racer as finished. In a solo race this ends the race at once. */
+  function localDone(): void {
+    if (playerFinished || !course) return;
+    playerFinished = true;
+    playerFinishAt = raceTime;
+    if (!firstFinishAt) firstFinishAt = raceTime;
+    if (!online) endRace();
+  }
+
+  /** Close the race and build the full result order (local racer, guests, bots). */
+  function endRace(): void {
+    if (phase === 'done' || !course) return;
+    phase = 'done';
+    type E = RaceOrderEntry & { total: number };
+    const entries: E[] = [];
+    const localBase = online ? (humanNames[0] ?? 'HOST') : 'YOU';
+    entries.push({
+      name: online ? `${localBase} (YOU)` : 'YOU',
+      base: localBase,
+      isPlayer: true,
+      time: playerFinished ? playerFinishAt : Infinity,
+      finished: playerFinished,
+      left: false,
+      id: humanIds[0],
+      bot: false,
+      best: playerBest || undefined,
+      top: playerTop || undefined,
+      total: playerTotal(),
+    });
+    for (let j = 0; j < remotes.length; j++) {
+      const h = remotes[j]!;
+      const base = humanNames[j + 1] ?? 'RACER';
+      entries.push({
+        name: base + (h.left ? ' (LEFT)' : ''),
+        base,
+        isPlayer: false,
+        time: h.finished ? h.finishTime : Infinity,
+        finished: h.finished,
+        left: h.left,
+        id: h.id,
+        bot: false,
+        best: h.bestLap || undefined,
+        top: h.topKmh || undefined,
+        total: humanTotal(h, course),
+      });
+    }
+    for (const b of bots) {
+      const base = RACE_BOTS[b.i]!.name;
+      entries.push({
+        name: base,
+        base,
+        isPlayer: false,
+        time: b.finished ? b.finishTime : Infinity,
+        finished: b.finished,
+        left: false,
+        bot: true,
+        best: b.bestLap || undefined,
+        total: botTotal(b, course),
+      });
+    }
+    const done = entries.filter((e) => e.finished).sort((a, b) => a.time - b.time || (a.isPlayer ? -1 : b.isPlayer ? 1 : 0));
+    const rest = entries.filter((e) => !e.finished).sort((a, b) => b.total - a.total);
+    const strip = (e: E): RaceOrderEntry => ({
+      name: e.name,
+      isPlayer: e.isPlayer,
+      time: e.time,
+      finished: e.finished,
+      left: e.left,
+      base: e.base,
+      id: e.id,
+      bot: e.bot,
+      best: e.best,
+      top: e.top,
+    });
+    order = [...done, ...rest].map(strip);
+    place = order.findIndex((e) => e.isPlayer) + 1;
+    finishInfo = {
+      track: setup.track,
+      difficulty: setup.difficulty,
+      bots: bots.length,
+      place,
+      total: order.length,
+      bestLap: playerBest,
+      totalTime: playerFinished && playerFinishAt ? playerFinishAt : raceTime,
+      topKmh: playerTop,
+      order: order.map((e) => ({ ...e })),
+      online: online || undefined,
+      people: online ? humanIds.length : undefined,
+    };
+  }
+
+  function updatePlayer(p: RacePlayerState, dt: number): void {
+    const c = course!;
+    const L = c.len;
+    let s = playerAlong(p, c);
+    if (c.loop) s = ((s % L) + L) % L;
+    playerS = s;
+    void dt;
+    if (p.speed > 0) playerTop = Math.max(playerTop, p.speed * 3.6);
+    if (playerFinished) return;
+    if (c.loop) {
+      if (playerPrevS > L * 0.7 && s < L * 0.3) {
+        if (playerLap === 0) {
+          playerLap = 1;
+          playerLapStart = raceTime;
+        } else {
+          const lt = raceTime - playerLapStart;
+          if (!playerBest || lt < playerBest) playerBest = lt;
+          playerLap += 1;
+          playerLapStart = raceTime;
+          if (playerLap > c.laps) {
+            playerPrevS = s;
+            localDone();
+            return;
+          }
+          onEvent?.('lap');
+        }
+      } else if (playerPrevS < L * 0.3 && s > L * 0.7) {
+        if (playerLap > 0) playerLap -= 1;
+        playerLapStart = raceTime;
+      }
+    } else if (s >= c.finishS) {
+      playerPrevS = s;
+      localDone();
+      return;
+    }
+    playerPrevS = s;
+  }
+
+  function separateBots(): void {
+    for (let a = 0; a < bots.length; a++) {
+      for (let b = a + 1; b < bots.length; b++) {
+        const A = bots[a]!;
+        const B = bots[b]!;
+        const dx = B.x - A.x;
+        const dz = B.z - A.z;
+        const d = Math.hypot(dx, dz);
+        const min = 2.25;
+        if (d >= min || d < 1e-4) continue;
+        const nx = dx / d;
+        const nz = dz / d;
+        const push = (min - d) / 2;
+        A.x -= nx * push;
+        A.z -= nz * push;
+        B.x += nx * push;
+        B.z += nz * push;
+        if (Math.abs(A.speed - B.speed) > 1.2) {
+          A.speed *= 0.9;
+          B.speed *= 0.9;
+          A.slowT = Math.max(A.slowT, 0.3);
+          B.slowT = Math.max(B.slowT, 0.3);
+        }
