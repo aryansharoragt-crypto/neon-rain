@@ -173,12 +173,11 @@
     els.loading.classList.remove('hidden', 'done');
   });
 
+  // The renderer cannot run on a restored context: start over by itself when the browser brings it back.
+  canvas.addEventListener('webglcontextrestored', () => window.location.reload());
+
   window.addEventListener('resize', () => {
-    const w = window.innerWidth;
-    const h = window.innerHeight;
-    camera.aspect = w / h;
-    camera.updateProjectionMatrix();
-    pipeline.setSize(w, h, dpr);
+    syncViewport();
     updateViewUi();
   });
 
