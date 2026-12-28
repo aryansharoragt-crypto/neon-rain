@@ -1,0 +1,66 @@
+  // no neon strips, and the checker gate posts are plain wood. Other tracks keep the glow.
+  const snow = c.id === 'alpine';
+  kit.snow = snow;
+  kit.anchors.tunnel = [];
+  kit.anchors.ramps = [];
+  kit.chevMat.blending = snow ? THREE.NormalBlending : THREE.AdditiveBlending;
+  kit.chevMat.needsUpdate = true;
+  kit.chevTint.value.setHex(snow ? 0xc9321f : 0xe8fbff);
+  kit.chevAltTint.value.setHex(snow ? 0xc9321f : 0xd8ffe6);
+  const archCol = new THREE.Color(snow ? 0x7b8694 : 0x14223a);
+  // Snow stage: rally red checkpoint gates, the plain snow checker banner and a white ramp deck.
+  const gateGold = new THREE.Color(snow ? 0xd8402a : 0xffc24d);
+  if (snow) {
+    const sm = kit.solid.material as THREE.ShaderMaterial;
+    sm.uniforms.map!.value = raceCheckerSnowTex();
+    const rm = kit.ramps.material as THREE.MeshBasicMaterial;
+    rm.map = raceRampSnowTex();
+    rm.needsUpdate = true;
+  }
+  const solidSort = (i: number, kind: number, col: THREE.Color): void => {
+    kit.solid.geometry.getAttribute('aKind').setX(i, kind);
+    (kit.solid.geometry.getAttribute('aColor') as THREE.BufferAttribute).setXYZ(i, col.r, col.g, col.b);
+  };
+  let sCount = 0;
+  // Checker gate posts: the first gatePostVerts vertices of the checker gate part.
+  const gateCol = kit.solid.geometry.getAttribute('aVCol') as THREE.BufferAttribute;
+  const postTint = new THREE.Color(snow ? 0x8a5a3a : 0x6fe6ff);
+  for (let i = 0; i < kit.gatePostVerts; i++) gateCol.setXYZ(kit.checkerOff + i, postTint.r, postTint.g, postTint.b);
+  gateCol.needsUpdate = true;
+  const gateWhite = new THREE.Color(0xffffff);
+  const N = c.pts.length;
+  const qY = new THREE.Quaternion();
+  const qX = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0));
+  const up = new THREE.Vector3(0, 1, 0);
+  const d = kit.dummy;
+  const headingAt = (i: number) => Math.atan2(-c.dirs[i]!.x, -c.dirs[i]!.z);
+  const pointAt = (s: number) => {
+    let i = Math.round(s / c.step);
+    if (c.loop) i = ((i % N) + N) % N;
+    else i = Math.max(0, Math.min(N - 1, i));
+    return i;
+  };
+
+  // Bright chevrons every 15 m along the racing line, up to the flag.
+  const dress = c.loop ? c.len : c.finishS;
+  const spacing = 15;
+  const count = Math.min(RACE_MAX_CHEV, Math.floor((dress - 6) / spacing));
+  for (let k = 0; k < count; k++) {
+    const i = pointAt(k * spacing + 8);
+    const p = c.pts[i]!;
+    qY.setFromAxisAngle(up, headingAt(i));
+    d.position.set(p.x, 0.08, p.z);
+    d.quaternion.copy(qY).multiply(qX);
+    d.scale.set(1, 1, 1);
+    d.updateMatrix();
+    kit.chev.setMatrixAt(k, d.matrix);
+    kit.chev.geometry.getAttribute('aAlt').setX(k, 0);
+  }
+  kit.chev.instanceMatrix.needsUpdate = true;
+
+  // Green chevrons on every shortcut line.
+  let altCount = 0;
+  for (const a of c.alts) {
+    const ac = a.c;
+    const an = ac.pts.length;
+    for (let s = 6; s < ac.len - 4 && altCount < RACE_MAX_CHEV_ALT; s += 11) {

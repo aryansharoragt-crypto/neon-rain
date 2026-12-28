@@ -1,0 +1,60 @@
+  const sizeA = new Float32Array(nCard * 2);
+  const billA = new Float32Array(nCard);
+  for (let i = 0; i < RACE_BOTS.length; i++) {
+    // number i: row 0, 128x80 art centred in a 320x80 cell -> quad is 2.55 x 0.64 m
+    cellA[i * 2] = i / CARD_COLS;
+    cellA[i * 2 + 1] = 0.5;
+    sizeA[i * 2] = 2.55;
+    sizeA[i * 2 + 1] = 0.64;
+    // tag i: row 1, 320x72 art centred in a 320x80 cell -> quad is 3.0 x 0.75 m
+    const j = RACE_BOTS.length + i;
+    cellA[j * 2] = i / CARD_COLS;
+    cellA[j * 2 + 1] = 0;
+    sizeA[j * 2] = 3.0;
+    sizeA[j * 2 + 1] = 0.75;
+    billA[j] = 1;
+  }
+  cardGeo.setAttribute('aCell', new THREE.InstancedBufferAttribute(cellA, 2));
+  cardGeo.setAttribute('aSize', new THREE.InstancedBufferAttribute(sizeA, 2));
+  cardGeo.setAttribute('aBill', new THREE.InstancedBufferAttribute(billA, 1));
+  const cards = new THREE.InstancedMesh(cardGeo, botCardsMat(botCardsAtlas(), CARD_COLS, 2), nCard);
+  cards.name = 'bot-cards';
+  cards.frustumCulled = false;
+  cards.renderOrder = 6;
+  root.add(cards);
+  const d0 = new THREE.Object3D();
+  d0.position.set(0, -10000, 0);
+  d0.updateMatrix();
+  for (let i = 0; i < nCard; i++) cards.setMatrixAt(i, d0.matrix);
+  // Human racers (online rooms): own paints, name tag above the roof.
+  const humans: HumanVisual[] = RACE_HUMANS.map((spec, j) => {
+    const parts = makeCarParts(spec.shape);
+    const ss = SHAPE_SPEC[spec.shape];
+    const grp = new THREE.Group();
+    grp.name = `race-human-${j}`;
+    grp.visible = false;
+    const paintMat = new THREE.MeshStandardMaterial({ vertexColors: true, color: spec.hex, roughness: 0.4, metalness: 0.45, envMapIntensity: 0.85 });
+    grp.add(new THREE.Mesh(parts.paint, paintMat));
+    grp.add(new THREE.Mesh(parts.detail, detailMat));
+    const tagMat = new THREE.SpriteMaterial({ map: raceNameTex('', spec.css), transparent: true, depthWrite: false, toneMapped: false });
+    const tag = new THREE.Sprite(tagMat);
+    tag.scale.set(3.2, 0.72, 1);
+    tag.position.set(0, ss.roof + 1.0, 0);
+    grp.add(tag);
+    root.add(grp);
+    return { grp, paintMat, css: spec.css, tagMat };
+  });
+  return {
+    root, chev, chevMat, chevTint, chevAltTint,
+    solid, solidBase: new Float32Array(solid.instanceMatrix.array.length), ringsPos: [], coresPos: [],
+    ramps, board, boardCtx, boardTex, boardSub: '',
+    bots, humans, detailMat, dummy: new THREE.Object3D(), cards, gatePostVerts, checkerOff,
+    anchors: { start: { x: 0, z: 0 }, finish: null, finishIdx: -1, tunnel: [], ramps: [], tunFrom: 0, tunTo: 0 },
+    snow: false,
+  };
+}
+
+/** Lay chevrons, gates and the track set pieces along the chosen course. */
+function dressCourse(kit: RaceKit, c: RaceCourse): void {
+  // Alpine Pass is a daylight rally stage, not a neon city: the racing-line chevrons are
+  // dark red paint (normal blending, no glow), the tunnel arches are bare grey rock with
