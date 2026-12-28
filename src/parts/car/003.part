@@ -1,0 +1,57 @@
+  /* ---------------- Rear haunches and deck ---------------- */
+  for (const sx of [-1, 1]) {
+    // Wide rear fender.
+    add(body, rb(0.52, 0.44, 1.62, 0.18, 4), pair.paint, sx * 0.85, 0.78, 1.38);
+    // Black arch lip over the rear wheel.
+    add(body, new THREE.TorusGeometry(0.45, 0.06, 7, 22, Math.PI), pair.trim, sx * 1.11, 0.37, 1.38, 0, Math.PI / 2, 0);
+    // Side intake ahead of the rear wheel.
+    add(body, rb(0.035, 0.16, 0.34, 0.015), pair.trim, sx * 1.115, 0.8, 0.56);
+    // Rear fender vent slats.
+    for (let k = 0; k < 3; k++) add(body, rb(0.03, 0.035, 0.22, 0.01), pair.trim, sx * 1.125, 0.98, 1.86 + k * 0.06);
+  }
+  // Door number "07" on both rear quarters: two quads, one material, one draw.
+  {
+    const numMat = new THREE.MeshBasicMaterial({ map: tex.number07, transparent: true, depthWrite: false });
+    const parts: THREE.BufferGeometry[] = [];
+    for (const sx of [-1, 1]) {
+      const g = new THREE.PlaneGeometry(0.42, 0.42);
+      g.applyMatrix4(new THREE.Matrix4().compose(
+        new THREE.Vector3(sx * 1.121, 0.9, 0.78),
+        new THREE.Quaternion().setFromEuler(new THREE.Euler(0, sx * (Math.PI / 2), 0)),
+        new THREE.Vector3(1, 1, 1),
+      ));
+      parts.push(g.index ? g.toNonIndexed() : g);
+    }
+    const numGeo = mergeGeometries(parts, false)!;
+    for (const g of parts) g.dispose();
+    const numMesh = new THREE.Mesh(numGeo, numMat);
+    numMesh.name = 'car-number';
+    numMesh.renderOrder = 2;
+    body.add(numMesh);
+    swappable.push({ mesh: numMesh, cine: numMat, basic: darkBasic });
+  }
+  // Rear deck / trunk lid with black centre stripe.
+  add(body, rb(1.76, 0.24, 1.2, 0.12), pair.paint, 0, 0.85, 1.62);
+  add(body, rb(0.88, 0.055, 1.28, 0.025), pair.dark, 0, 0.975, 1.6);
+  add(body, rb(0.3, 0.025, 0.36, 0.012), pair.trim, -0.28, 0.995, 1.92);
+  add(body, rb(0.3, 0.025, 0.36, 0.012), pair.trim, 0.28, 0.995, 1.92);
+
+  /* ---------------- Big swan-neck wing ---------------- */
+  // Wing plane, raised rear edge.
+  add(body, rb(1.96, 0.06, 0.44, 0.025, 4), pair.dark, 0, 1.44, 2.04, -0.14);
+  // Endplates.
+  add(body, rb(0.05, 0.26, 0.5, 0.02), pair.dark, -0.98, 1.42, 2.05, -0.08);
+  add(body, rb(0.05, 0.26, 0.5, 0.02), pair.dark, 0.98, 1.42, 2.05, -0.08);
+  // Swan-neck uprights: come up from the deck and reach over the wing.
+  for (const sx of [-1, 1]) {
+    add(body, rb(0.07, 0.44, 0.14, 0.03), pair.dark, sx * 0.54, 1.2, 1.94, 0.16);
+    add(body, rb(0.075, 0.1, 0.34, 0.03), pair.dark, sx * 0.54, 1.43, 2.02);
+  }
+
+  /* ---------------- Rear fascia ---------------- */
+  // Yellow rear bumper mass.
+  add(body, rb(1.98, 0.44, 0.32, 0.12), pair.paint, 0, 0.73, 2.15);
+  // Gloss black panel behind the light bar.
+  add(body, rb(1.88, 0.22, 0.08, 0.035), pair.dark, 0, 0.85, 2.3);
+  // Segmented red LED bar: left and right clusters plus a thin centre section.
+  add(body, new THREE.PlaneGeometry(0.72, 0.135), pair.tail, -0.6, 0.855, 2.347);
