@@ -1,0 +1,79 @@
+      ctx.beginPath();
+      for (let k = 0; k < n; k++) {
+        const a = (k / n) * Math.PI * 2 + rnd() * 0.9;
+        const rr = r * (0.65 + rnd() * 0.55);
+        const px = cx + Math.cos(a) * rr * 1.3;
+        const py = cy + Math.sin(a) * rr * 0.8;
+        if (k === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+    }
+    // Rocky scree patches under the high ground and on the west side.
+    ctx.globalAlpha = 1;
+    for (let i = 0; i < 26; i++) {
+      const cx = rnd() * w;
+      const cy = rnd() * h;
+      const r = 40 + rnd() * 90;
+      const n = 4 + Math.floor(rnd() * 3);
+      ctx.fillStyle = i % 3 === 0 ? '#c3cedb' : i % 3 === 1 ? '#d0d9e3' : '#b7c3d1';
+      ctx.globalAlpha = 0.5;
+      ctx.beginPath();
+      for (let k = 0; k < n; k++) {
+        const a = (k / n) * Math.PI * 2 + rnd() * 0.7;
+        const rr = r * (0.6 + rnd() * 0.5);
+        const px = cx + Math.cos(a) * rr;
+        const py = cy + Math.sin(a) * rr * 0.7;
+        if (k === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    // Ploughed rim and trodden shoulder beside the road.
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    const strokePath = (style: string, widthM: number) => {
+      ctx.strokeStyle = style;
+      ctx.lineWidth = widthM * (sx + sy) * 0.5;
+      ctx.beginPath();
+      for (let i = 0; i < PATH_PTS.length; i += 5) {
+        const p = PATH_PTS[i]!;
+        if (i === 0) ctx.moveTo(tx(p.x), ty(p.z));
+        else ctx.lineTo(tx(p.x), ty(p.z));
+      }
+      ctx.stroke();
+    };
+    strokePath('#d5e1ee', 36);
+    strokePath('#dfe9f4', 27);
+    strokePath('#cdd9e7', 20);
+    // Soft blue dip shadows just off the road edge under the snow banks.
+    strokePath('rgba(120,148,186,0.25)', 17);
+    // Crisp flat cast shadows: pines, rocks, cabins.
+    const shadow = (x: number, z: number, len: number, wid: number, alpha: number) => {
+      const px = -SHZ;
+      const pz = SHX;
+      const x0 = tx(x);
+      const y0 = ty(z);
+      const dx = SHX * sx * len;
+      const dy = SHZ * sy * len;
+      const ox = px * sx * wid * 0.5;
+      const oy = pz * sy * wid * 0.5;
+      const tx0 = dx - px * sx * wid * 0.3;
+      const ty0 = dy - pz * sy * wid * 0.3;
+      const tx1 = dx + px * sx * wid * 0.3;
+      const ty1 = dy + pz * sy * wid * 0.3;
+      ctx.fillStyle = `rgba(56,84,126,${alpha})`;
+      ctx.beginPath();
+      ctx.moveTo(x0 + ox, y0 + oy);
+      ctx.lineTo(x0 - ox, y0 - oy);
+      ctx.lineTo(x0 + tx0, y0 + ty0);
+      ctx.lineTo(x0 + tx1, y0 + ty1);
+      ctx.closePath();
+      ctx.fill();
+    };
+    for (const r of rocks) shadow(r.x, r.z, r.s * 2.4, r.s * 1.6, 0.42);
+    for (const t of trees) shadow(t.x, t.z, 9.2 * t.h * t.s * 1.1, 2.4 * t.s + 1.2, 0.46);
+    for (const b of bares) shadow(b.x, b.z, 7.2 * b.s * 0.8, 1.0, 0.34);

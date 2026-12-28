@@ -1,0 +1,66 @@
+      const z = p.z + p.tz * along + p.tx * side * off;
+      if (x < GX0 + 24 || x > GX1 - 24 || z < GZ0 + 24 || z > GZ1 - 24) continue;
+      const nn = alpineNearest(x, z);
+      if (!nn || nn.dist < 13.2) continue;
+      trees.push({ x, z, s: 0.8 + rnd() * 0.55, h: 0.85 + rnd() * 0.7, rot: rnd() * 6.28, green: rnd() < 0.28 });
+    }
+  }
+
+  interface Bare { x: number; z: number; s: number; rot: number }
+  const bares: Bare[] = [];
+  for (let s = 14; s < PATH_LEN && bares.length < 46; s += 21) {
+    const p = pathAt(s + rnd() * 8);
+    const side = rnd() > 0.5 ? 1 : -1;
+    const off = HALF + 3.6 + rnd() * 12;
+    const x = p.x - p.tz * side * off;
+    const z = p.z + p.tx * side * off;
+    const nn = alpineNearest(x, z);
+    if (!nn || nn.dist < HALF + 3.2) continue;
+    if (x < GX0 + 24 || x > GX1 - 24 || z < GZ0 + 24 || z > GZ1 - 24) continue;
+    bares.push({ x, z, s: 0.8 + rnd() * 0.55, rot: rnd() * 6.28 });
+  }
+
+  interface Rock { x: number; z: number; s: number; ys: number; zs: number; rot: number; rx: number; rz: number }
+  const rocks: Rock[] = [];
+  for (let i = 0; i < 240 && rocks.length < 72; i++) {
+    const p = pathAt(rnd() * PATH_LEN);
+    const side = rnd() > 0.5 ? 1 : -1;
+    const off = HALF + 3.0 + rnd() * 24;
+    const x = p.x - p.tz * side * off;
+    const z = p.z + p.tx * side * off;
+    const nn = alpineNearest(x, z);
+    if (!nn || nn.dist < HALF + 2.8) continue;
+    if (x < GX0 + 24 || x > GX1 - 24 || z < GZ0 + 24 || z > GZ1 - 24) continue;
+    rocks.push({ x, z, s: 0.7 + rnd() * 2.1, ys: 0.55 + rnd() * 0.4, zs: 0.8 + rnd() * 0.4, rot: rnd() * 6.28, rx: (rnd() - 0.5) * 0.5, rz: (rnd() - 0.5) * 0.5 });
+  }
+
+  // Roadside life: spectators behind barriers, plus flags at those spots.
+  const CROWD: { s: number; side: number }[] = [
+    { s: 64, side: 1 },
+    { s: 1000, side: -1 },
+    { s: 1832, side: 1 },
+    { s: 2292, side: 1 },
+  ];
+  const hair = corners.reduce((a, b) => (b.len > a.len ? b : a), { s: 0, len: 0, sign: 1 });
+  const CABINS: { x: number; z: number; yaw: number }[] = [
+    { x: -1100, z: -208, yaw: Math.PI / 2 },
+    { x: -953, z: -438, yaw: -Math.PI / 2 },
+  ];
+
+  /* ---------- Ground: faceted snow patches, ploughed rim, crisp shadows ---------- */
+  const groundTex = canvasTex(2048, 2048, (ctx, w, h) => {
+    const tx = (x: number) => ((x - GX0) / GW) * w;
+    const ty = (z: number) => ((z - GZ0) / GD) * h;
+    const sx = w / GW;
+    const sy = h / GD;
+    ctx.fillStyle = '#eef4fb';
+    ctx.fillRect(0, 0, w, h);
+    // Faceted snow patches: flat polygons in pale blue and bright white.
+    const patchCols = ['#dfeaf7', '#e6eff9', '#f7fbff', '#d6e4f4', '#f2f8fe'];
+    for (let i = 0; i < 220; i++) {
+      const cx = rnd() * w;
+      const cy = rnd() * h;
+      const r = (26 + rnd() * 90) * (0.8 + rnd() * 0.5);
+      const n = 3 + Math.floor(rnd() * 3);
+      ctx.fillStyle = patchCols[i % patchCols.length]!;
+      ctx.globalAlpha = 0.42 + rnd() * 0.4;
