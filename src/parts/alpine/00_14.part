@@ -1,0 +1,72 @@
+      im.setMatrixAt(i, dummy.matrix);
+      im.setColorAt(i, col.setRGB(1, 1, 1));
+    }
+    if (im.instanceColor) im.instanceColor.needsUpdate = true;
+    group.add(im);
+  }
+
+  /* ---------- Red-white striped marker poles along both edges ---------- */
+  {
+    const buf = newBuf();
+    const bands = ['#e23a2c', '#f7f7f4', '#e23a2c', '#f7f7f4', '#e23a2c'];
+    for (let k = 0; k < 5; k++) {
+      appendGeo(buf, new THREE.CylinderGeometry(0.075, 0.075, 0.28, 6, 1, true).translate(0, 0.14 + k * 0.28, 0), new THREE.Color(bands[k]!));
+    }
+    const geo = bufGeo(buf);
+    const spots: { x: number; z: number; sc: number }[] = [];
+    for (let s = 9, k = 0; s < PATH_LEN - 9; s += 19, k++) {
+      if (s > TUN0 - 6 && s < TUN1 + 6) continue;
+      const p = pathAt(s);
+      const side = k % 2 === 0 ? 1 : -1;
+      const off = HALF + 1.35;
+      spots.push({ x: p.x - p.tz * side * off, z: p.z + p.tx * side * off, sc: 1 });
+    }
+    // Tall poles at the outside of the corners.
+    for (const c of corners) {
+      for (const s of [c.s - 6, c.s + c.len * 0.5, c.s + c.len + 4]) {
+        if (s < 4 || s > PATH_LEN - 4) continue;
+        if (s > TUN0 - 6 && s < TUN1 + 6) continue;
+        const p = pathAt(s);
+        const side = -c.sign;
+        const off = HALF + 1.8;
+        spots.push({ x: p.x - p.tz * side * off, z: p.z + p.tx * side * off, sc: 1.25 });
+      }
+    }
+    const im = makeInstanced('alpine-poles', geo, FMAT, spots.length);
+    for (let i = 0; i < spots.length; i++) {
+      const a = spots[i]!;
+      dummy.position.set(a.x, 0, a.z);
+      dummy.rotation.set(0, rnd() * 0.6, 0);
+      dummy.scale.set(1, a.sc, 1);
+      dummy.updateMatrix();
+      im.setMatrixAt(i, dummy.matrix);
+      im.setColorAt(i, col.setRGB(1, 1, 1));
+    }
+    if (im.instanceColor) im.instanceColor.needsUpdate = true;
+    group.add(im);
+  }
+
+  /* ---------- Orange-red barriers: corner outsides and spectator rows ---------- */
+  const barrierSpots: { x: number; z: number; yaw: number }[] = [];
+  {
+    for (const c of corners) {
+      if (c.len < 10) continue;
+      for (let s = Math.max(5, c.s - 8); s < Math.min(PATH_LEN - 5, c.s + c.len + 7); s += 8.6) {
+        if (s > TUN0 - 5 && s < TUN1 + 5) continue;
+        const p = pathAt(s);
+        const side = -c.sign;
+        const off = HALF + 2.15;
+        barrierSpots.push({ x: p.x - p.tz * side * off, z: p.z + p.tx * side * off, yaw: Math.atan2(-p.tx, -p.tz) });
+      }
+    }
+    for (const cs of CROWD) {
+      for (let d = -6; d <= 6; d += 2.4) {
+        const p = pathAt(cs.s + d);
+        const off = HALF + 2.15;
+        barrierSpots.push({ x: p.x - p.tz * cs.side * off, z: p.z + p.tx * cs.side * off, yaw: Math.atan2(-p.tx, -p.tz) });
+      }
+    }
+    const buf = newBuf();
+    const orange = new THREE.Color(0xe2532a);
+    const white = new THREE.Color(0xf4f1ea);
+    // Two posts and a wide orange plank with a white top rail.

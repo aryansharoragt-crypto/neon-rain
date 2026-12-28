@@ -1,0 +1,65 @@
+    appendGeo(buf, new THREE.BoxGeometry(0.12, 1.0, 0.12).translate(-1.05, 0.5, 0), new THREE.Color(0x6a5643));
+    appendGeo(buf, new THREE.BoxGeometry(0.12, 1.0, 0.12).translate(1.05, 0.5, 0), new THREE.Color(0x6a5643));
+    appendGeo(buf, new THREE.BoxGeometry(2.3, 0.42, 0.1).translate(0, 0.62, 0), orange);
+    appendGeo(buf, new THREE.BoxGeometry(2.3, 0.13, 0.12).translate(0, 0.92, 0), white);
+    const geo = bufGeo(buf);
+    const im = makeInstanced('alpine-barriers', geo, FMAT, barrierSpots.length);
+    for (let i = 0; i < barrierSpots.length; i++) {
+      const a = barrierSpots[i]!;
+      dummy.position.set(a.x, 0, a.z);
+      dummy.rotation.set(0, a.yaw, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      im.setMatrixAt(i, dummy.matrix);
+      im.setColorAt(i, col.setRGB(1, 1, 1));
+    }
+    if (im.instanceColor) im.instanceColor.needsUpdate = true;
+    group.add(im);
+  }
+
+  /* ---------- Spectators behind the barriers (low-poly people, one instanced draw) ---------- */
+  {
+    const buf = newBuf();
+    // Legs (dark), torso (tinted per person), head (light).
+    appendGeo(buf, new THREE.BoxGeometry(0.36, 0.85, 0.26).translate(0, 0.425, 0), new THREE.Color(0x2f3642));
+    appendGeo(buf, new THREE.BoxGeometry(0.5, 0.66, 0.32).translate(0, 1.16, 0), new THREE.Color(0xffffff));
+    appendGeo(buf, new THREE.IcosahedronGeometry(0.17, 0).translate(0, 1.66, 0), new THREE.Color(0xf2d5bd));
+    const geo = bufGeo(buf);
+    const spots: { x: number; z: number; yaw: number; c: number }[] = [];
+    const tints: [number, number, number][] = [
+      [1, 0.32, 0.24], [0.2, 0.48, 0.95], [1, 0.76, 0.16], [0.95, 0.95, 0.95], [0.18, 0.7, 0.42], [0.9, 0.36, 0.7], [0.22, 0.24, 0.3],
+    ];
+    for (const cs of CROWD) {
+      const n = 9;
+      for (let k = 0; k < n; k++) {
+        const s = cs.s - 4.4 + (k * 8.8) / (n - 1) + (rnd() - 0.5) * 0.5;
+        const p = pathAt(s);
+        const off = HALF + 3.2 + rnd() * 0.5;
+        spots.push({
+          x: p.x - p.tz * cs.side * off,
+          z: p.z + p.tx * cs.side * off,
+          yaw: Math.atan2(-p.tx, -p.tz) + Math.PI + (rnd() - 0.5) * 0.5,
+          c: Math.floor(rnd() * tints.length),
+        });
+      }
+    }
+    const im = makeInstanced('alpine-people', geo, FMAT, spots.length);
+    for (let i = 0; i < spots.length; i++) {
+      const a = spots[i]!;
+      dummy.position.set(a.x, 0, a.z);
+      dummy.rotation.set(0, a.yaw, 0);
+      const sc = 0.92 + rnd() * 0.16;
+      dummy.scale.set(sc, sc, sc);
+      dummy.updateMatrix();
+      im.setMatrixAt(i, dummy.matrix);
+      const t = tints[a.c]!;
+      im.setColorAt(i, col.setRGB(t[0], t[1], t[2]));
+    }
+    if (im.instanceColor) im.instanceColor.needsUpdate = true;
+    group.add(im);
+  }
+
+  /* ---------- Hay bales: straw cylinders stacked at corner exits and crowd spots ---------- */
+  {
+    const buf = newBuf();
+    const straw = new THREE.Color(0xd9b25c);
