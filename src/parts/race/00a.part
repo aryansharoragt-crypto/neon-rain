@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { alpineSpray } from './alpine';
 import { hwX } from './layout';
 import { SHAPE_SPEC, makeCarParts, type CarShape } from './traffic';
 
@@ -8,7 +9,7 @@ import { SHAPE_SPEC, makeCarParts, type CarShape } from './traffic';
 /* markers never cut through blocks. Forward is -Z, like the car.      */
 /* ------------------------------------------------------------------ */
 
-export type RaceTrackId = 'circuit' | 'sprint' | 'downtown' | 'reactor';
+export type RaceTrackId = 'circuit' | 'sprint' | 'downtown' | 'reactor' | 'alpine';
 export type RaceDifficulty = 'easy' | 'normal' | 'hard';
 export type RacePhase = 'idle' | 'countdown' | 'racing' | 'done';
 export type RaceEvent = 'count' | 'go' | 'lap' | 'sector' | 'best';
@@ -29,10 +30,11 @@ export const RACE_TRACKS: RaceTrackInfo[] = [
   { id: 'sprint', name: 'EXPRESSWAY SPRINT', blurb: 'CHICANE ALLEY, RAMP JUMP & HIGHWAY FINISH', tag: 'MEDIUM', laps: 1, loop: false },
   { id: 'downtown', name: 'DOWNTOWN GRID', blurb: 'TIGHT ALLEYS, CUT-THROUGH & HARD BRAKING', tag: 'HARD', laps: 3, loop: true },
   { id: 'reactor', name: 'REACTOR RUN', blurb: 'LONG HIGHWAY, TUNNEL & ONE BIG JUMP', tag: 'HARD', laps: 1, loop: false },
+  { id: 'alpine', name: 'ALPINE PASS', blurb: 'SNOW FOREST, ROCK ARCH, HAIRPIN & FAST FINISH', tag: 'HARD', laps: 1, loop: false },
 ];
 
 export function raceNormalizeTrack(v: unknown): RaceTrackId {
-  return v === 'sprint' || v === 'downtown' || v === 'reactor' ? v : 'circuit';
+  return v === 'sprint' || v === 'downtown' || v === 'reactor' || v === 'alpine' ? v : 'circuit';
 }
 
 export function raceTrackInfo(id: RaceTrackId): RaceTrackInfo {

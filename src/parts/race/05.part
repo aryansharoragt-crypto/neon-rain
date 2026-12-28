@@ -88,15 +88,17 @@
     let hint = 'STRAIGHT';
     if (c && lastP) {
       const N = c.pts.length;
+      // Alpine Pass has long flowing corners: look one corner ahead so the arrow leads into the turn.
+      const lead = c.id === 'alpine' ? 18 : 7;
       let ti: number;
-      if (phase === 'countdown') ti = Math.min(N - 1, 8);
+      if (phase === 'countdown') ti = Math.min(N - 1, lead + 1);
       else {
         const i = Math.min(N - 1, Math.round(playerS / c.step));
-        ti = c.loop ? (i + 7) % N : Math.min(N - 1, i + 7);
+        ti = c.loop ? (i + lead) % N : Math.min(N - 1, i + lead);
       }
       const tp = c.pts[ti]!;
       arrow = raceWrap(Math.atan2(-(tp.x - lastP.x), -(tp.z - lastP.z)) - lastP.heading);
-      if (Math.abs(arrow) > 0.18) hint = arrow > 0 ? 'TURN LEFT' : 'TURN RIGHT';
+      if (Math.abs(arrow) > (c.id === 'alpine' ? 0.08 : 0.18)) hint = arrow > 0 ? 'TURN LEFT' : 'TURN RIGHT';
       if (hint === 'STRAIGHT' && phase === 'racing') {
         for (const z of c.zones) {
           if (z.k !== 'ramp') continue;
