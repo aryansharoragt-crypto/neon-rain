@@ -69,6 +69,8 @@ import {
 import { createRenderPipeline, setRainSpeed, type RenderPipeline } from './render';
 import { GameAudio } from './audio';
 import { MAX_VOL_LIGHTS } from './shaders';
+import { districtName } from './districts';
+import { DISTRICT_BOXES } from './districtprops';
 
 type Mode = 'title' | 'playing' | 'paused' | 'result' | 'free' | 'chase' | 'race';
 type RunKind = 'gate' | 'free' | 'chase' | 'race';
