@@ -1,0 +1,74 @@
+      // Private mode: the choice lasts for this session.
+    }
+    syncMapUi();
+  }
+
+  document.querySelectorAll<HTMLButtonElement>('.map-chip').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      audio.ensure();
+      setMapOn(btn.dataset.map === 'on');
+      showToast(`<b>MINIMAP</b> · ${mapOn ? 'ON' : 'OFF'}`, 1200);
+      btn.blur();
+    });
+  });
+
+  /** Redraw the base only when the car enters a new 300 m tile; move the dot every frame. */
+  function updateMiniMap(): void {
+    const inGame = mode === 'playing' || mode === 'free' || mode === 'chase' || mode === 'race';
+    if (!mapOn || !inGame) return;
+    const base = document.getElementById('miniBase') as HTMLCanvasElement | null;
+    const top = document.getElementById('miniTop') as HTMLCanvasElement | null;
+    if (!base || !top) return;
+    const bctx = base.getContext('2d');
+    const tctx = top.getContext('2d');
+    if (!bctx || !tctx) return;
+    const tx = Math.floor(C.x / 300);
+    const tz = Math.floor(C.z / 300);
+    const snow = alpineActive();
+    const key = `${tx},${tz}${snow ? 's' : 'n'}`;
+    const ccx = (tx + 0.5) * 300;
+    const ccz = (tz + 0.5) * 300;
+    if (key !== mapTileKey) {
+      mapTileKey = key;
+      drawMinimapBase(bctx, MAP_PX, ccx, ccz, MAP_HALF_M, snow);
+      mapRedraws++;
+    }
+    const sx = (p: number, c: number) => (p - c) * MAP_SCALE + MAP_PX / 2;
+    const px = sx(C.x, ccx);
+    const py = sx(C.z, ccz);
+    mapDotPx = { x: px, y: py };
+    tctx.clearRect(0, 0, MAP_PX, MAP_PX);
+    tctx.drawImage(base, 0, 0);
+
+    // Target marker: next gate (gate run / free roam), next turn (race) or nearest police unit (chase).
+    let tgt: { x: number; z: number; col: string; kind: string } | null = null;
+    if (mode === 'chase') {
+      const near = police.nearest(C.x, C.z);
+      if (near) tgt = { x: near.cop.x, z: near.cop.z, col: '#ff6172', kind: 'cop' };
+      else if (cueNow && cueNow.target) tgt = { x: cueNow.target.x, z: cueNow.target.z, col: '#ffd166', kind: 'turn' };
+    } else if (mode === 'race') {
+      if (cueNow && cueNow.target) tgt = { x: cueNow.target.x, z: cueNow.target.z, col: '#ffd166', kind: 'turn' };
+    } else {
+      const g = city.gates[run.nextGate];
+      if (g && (mode === 'free' || mode === 'playing')) tgt = { x: g.x, z: g.z, col: '#5fe6ff', kind: 'gate' };
+    }
+    mapTargetInfo = null;
+    if (tgt) {
+      if (snow) tgt.col = '#ff8a1e';
+      let mx = sx(tgt.x, ccx);
+      let my = sx(tgt.z, ccz);
+      const lim = MAP_PX / 2 - 9;
+      const dx = mx - MAP_PX / 2;
+      const dy = my - MAP_PX / 2;
+      const m = Math.max(Math.abs(dx), Math.abs(dy));
+      const onMap = m <= lim;
+      if (!onMap) {
+        mx = MAP_PX / 2 + (dx / m) * lim;
+        my = MAP_PX / 2 + (dy / m) * lim;
+      }
+      tctx.fillStyle = tgt.col;
+      tctx.strokeStyle = '#06121c';
+      tctx.lineWidth = 2;
+      if (onMap) {
+        tctx.beginPath();
