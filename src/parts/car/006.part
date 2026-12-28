@@ -1,0 +1,69 @@
+    const dish = new THREE.CylinderGeometry(0.235, 0.235, 0.03, 22);
+    dish.rotateZ(Math.PI / 2);
+    dish.translate(faceX + 0.045, 0, 0);
+    tireParts.push(cleanGeo(dish));
+    const barrel = new THREE.CylinderGeometry(0.255, 0.255, WHEEL_W + 0.012, 22, 1, true);
+    barrel.rotateZ(Math.PI / 2);
+    alloyParts.push(cleanGeo(barrel));
+    const lip = new THREE.TorusGeometry(0.255, 0.022, 7, 24);
+    lip.rotateY(Math.PI / 2);
+    lip.translate(faceX, 0, 0);
+    alloyParts.push(cleanGeo(lip));
+    for (let s = 0; s < 5; s++) {
+      const a = (s / 5) * Math.PI * 2 + 0.25;
+      for (const off of [-0.032, 0.032]) {
+        const spoke = rb(0.03, 0.235, 0.034, 0.012, 2);
+        spoke.rotateX(a + off - Math.PI / 2);
+        spoke.translate(faceX + 0.02, Math.cos(a + off) * 0.12, Math.sin(a + off) * 0.12);
+        alloyParts.push(cleanGeo(spoke));
+      }
+    }
+    const cap = new THREE.CylinderGeometry(0.055, 0.055, 0.035, 14);
+    cap.rotateZ(Math.PI / 2);
+    cap.translate(faceX, 0, 0);
+    alloyParts.push(cleanGeo(cap));
+  }
+  const tireWheelGeo = mergeGeometries(tireParts, false)!;
+  const alloyWheelGeo = mergeGeometries(alloyParts, false)!;
+  for (const g of [...tireParts, ...alloyParts]) g.dispose();
+  const tireMesh = new THREE.InstancedMesh(tireWheelGeo, tireCine, 4);
+  const alloyMesh = new THREE.InstancedMesh(alloyWheelGeo, alloyCine, 4);
+  tireMesh.name = 'car-wheels-tire';
+  alloyMesh.name = 'car-wheels-alloy';
+  tireMesh.frustumCulled = false;
+  alloyMesh.frustumCulled = false;
+  root.add(tireMesh, alloyMesh);
+  swappable.push({ mesh: tireMesh, cine: tireCine, basic: tireBasic }, { mesh: alloyMesh, cine: alloyCine, basic: alloyBasic });
+  const wheelDummy = new THREE.Object3D();
+  wheelDummy.rotation.order = 'YXZ';
+  const wheelDefs: [number, number, number][] = [
+    [-0.88, -1.4, 0],
+    [0.88, -1.4, Math.PI],
+    [-0.93, 1.38, 0],
+    [0.93, 1.38, Math.PI],
+  ];
+  function syncWheels(steer: number, spin: number): void {
+    for (let i = 0; i < 4; i++) {
+      const [wx, wz, sideYaw] = wheelDefs[i]!;
+      wheelDummy.position.set(wx, 0.365, wz);
+      wheelDummy.rotation.set(spin, sideYaw + (i < 2 ? steer : 0), 0);
+      wheelDummy.updateMatrix();
+      tireMesh.setMatrixAt(i, wheelDummy.matrix);
+      alloyMesh.setMatrixAt(i, wheelDummy.matrix);
+    }
+    tireMesh.instanceMatrix.needsUpdate = true;
+    alloyMesh.instanceMatrix.needsUpdate = true;
+  }
+  syncWheels(0, 0);
+
+  /* ---------------- Glow point clouds (replace the per-light sprite draws) ---------------- */
+  const glowMats: THREE.ShaderMaterial[] = [];
+  for (const host of [body, root]) {
+    const recs = glowRecs.filter((r) => r.host === host);
+    if (!recs.length) continue;
+    const g = new THREE.BufferGeometry();
+    const pos = new Float32Array(recs.length * 3);
+    const col = new Float32Array(recs.length * 3);
+    const sz = new Float32Array(recs.length);
+    recs.forEach((r, i) => {
+      pos.set([r.x, r.y, r.z], i * 3);

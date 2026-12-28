@@ -1,0 +1,90 @@
+      col.set([r.color.r, r.color.g, r.color.b], i * 3);
+      sz[i] = r.size;
+    });
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('aColor', new THREE.BufferAttribute(col, 3));
+    g.setAttribute('aSize', new THREE.BufferAttribute(sz, 1));
+    const mat = new THREE.ShaderMaterial({
+      name: 'CarGlow',
+      uniforms: { uMap: { value: tex.glow }, uScale: { value: 600 } },
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: false,
+      vertexShader: /* glsl */ `
+        attribute vec3 aColor;
+        attribute float aSize;
+        uniform float uScale;
+        varying vec3 vColor;
+        void main() {
+          vColor = aColor;
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          gl_PointSize = aSize * uScale / max(0.01, -mv.z);
+          gl_Position = projectionMatrix * mv;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform sampler2D uMap;
+        varying vec3 vColor;
+        void main() {
+          vec4 t = texture2D(uMap, gl_PointCoord);
+          gl_FragColor = vec4(vColor * t.rgb * t.a, t.a);
+        }
+      `,
+    });
+    const pts = new THREE.Points(g, mat);
+    pts.frustumCulled = false;
+    pts.renderOrder = 4;
+    host.add(pts);
+    cineOnly.push(pts);
+    glowPts.push(pts);
+    glowMats.push(mat);
+  }
+
+  /* ---------------- View / env / lights ---------------- */
+  let brakeOn = false;
+  let boostOn = false;
+  let glowOn = true;
+  let cineOn = true;
+  // Plain dark exhaust steel, used instead of the blue glow rings in Alpine daylight.
+  const blueDay = new THREE.MeshStandardMaterial({ color: 0x2f333a, roughness: 0.45, metalness: 0.55 });
+  const applyMats = (): void => {
+    for (const s of swappable) {
+      if (s.cine === blueCine && !glowOn) s.mesh.material = blueDay;
+      else s.mesh.material = cineOn ? s.cine : s.basic;
+    }
+  };
+
+  function refreshLights() {
+    tailCine.color.setRGB(brakeOn ? 3.3 : 2.25, brakeOn ? 0.9 : 0.52, brakeOn ? 0.62 : 0.38);
+    blueCine.color.setRGB(boostOn ? 0.42 : 0.3, boostOn ? 1.5 : 1.15, boostOn ? 3.0 : 2.4);
+    underMatCine.opacity = boostOn ? 0.62 : 0.42;
+    underMatCine.color.setRGB(boostOn ? 0.12 : 0.07, boostOn ? 0.42 : 0.28, boostOn ? 1.05 : 0.72);
+  }
+
+  const api: CarVisual = {
+    root,
+    body,
+    syncWheels,
+    setGlowScale(px: number) {
+      for (const m of glowMats) m.uniforms.uScale!.value = px;
+    },
+    setCinematic(on: boolean) {
+      cineOn = on;
+      applyMats();
+      for (const o of cineOnly) o.visible = on && glowOn;
+      under.visible = glowOn;
+    },
+    setGlow(on: boolean) {
+      if (on === glowOn) return;
+      glowOn = on;
+      applyMats();
+      for (const o of glowPts) o.visible = on && cineOn;
+      under.visible = on;
+    },
+    applyEnvMap(env: THREE.Texture) {
+      for (const m of envMats) {
+        (m as THREE.MeshStandardMaterial).envMap = env;
+        m.needsUpdate = true;
+      }
+    },
