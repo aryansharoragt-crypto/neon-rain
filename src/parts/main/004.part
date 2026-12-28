@@ -85,6 +85,13 @@
           room.roomAcc = 0;
           netRefresh();
         }
+        // A mistyped code never finds a host: stop waiting and say so.
+        if (!room.hostSeen && Net.joined && room.joinAt > 0 && performance.now() - room.joinAt > 7000) {
+          netLeaveSession('quiet');
+          if (netEl.entryMsg) netEl.entryMsg.textContent = 'Room not found. Check the 5-letter code, or create a new room.';
+          showToast('<b>ROOM NOT FOUND</b> · check the code', 2600);
+          return;
+        }
       } else if (room.phase === 'race' && mode === 'race') {
         room.inpAcc += dt;
         if (room.inpAcc >= 0.04) {

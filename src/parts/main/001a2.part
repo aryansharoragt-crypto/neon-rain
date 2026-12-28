@@ -1,3 +1,6 @@
+    // During the countdown the race HUD strip is hidden: it sits on top of the 3D countdown board.
+    const raceHudBox = document.getElementById('raceHud');
+    if (raceHudBox) raceHudBox.classList.toggle('hidden', h.phase === 'countdown');
     const arrow = document.getElementById('raceArrow');
     if (pos) pos.textContent = `${h.place} / ${h.total}`;
     if (lap && lapLabel) {

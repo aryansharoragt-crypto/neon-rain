@@ -29,7 +29,8 @@
 
   /** Host: start the race (first race or rematch) for everyone in the room. */
   function roomStartRace(): void {
-    if (!roomIsHost() || room.phase === 'race') return;
+    // Host may start from the lobby, or restart a race that is still running (pause -> RESTART RUN).
+    if (!roomIsHost()) return;
     const humans = room.humans.filter((h) => h.id === Net.peerId || !room.left.has(h.id)).slice(0, 6);
     room.humans = humans;
     room.left.clear();
@@ -190,7 +191,7 @@
         if (roomIsGuest()) netGuestOnResult(msg);
         break;
       case 'againreq':
-        if (roomIsHost() && room.phase === 'done') roomStartRace();
+        if (roomIsHost() && (room.phase === 'done' || room.phase === 'race')) roomStartRace();
         break;
       case 'leave':
         if (roomIsHost() && from) netGuestLeft(from);

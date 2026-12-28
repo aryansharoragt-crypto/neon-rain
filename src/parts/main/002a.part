@@ -20,6 +20,7 @@
     left: new Set<string>(),
     endInfo: null as RaceFinishInfo | null,
     clock: 0,
+    joinAt: 0, // wall-clock time (performance.now) of the last join attempt, for the not-found timeout
     roomAcc: 0,
     helloAcc: 0,
     snapAcc: 0,

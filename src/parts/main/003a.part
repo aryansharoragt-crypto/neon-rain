@@ -81,6 +81,7 @@
     room.hostSeen = false;
     room.left.clear();
     room.endInfo = null;
+    room.joinAt = performance.now(); // the join timeout counts from here
     room.roomAcc = 0;
     room.helloAcc = 0;
     netRefresh();
@@ -101,6 +102,7 @@
     room.hostId = '';
     room.hostRole = false;
     room.hostSeen = false;
+    room.joinAt = 0;
     netCellCache = '';
     netRefresh();
   }

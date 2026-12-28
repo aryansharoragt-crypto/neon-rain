@@ -72,3 +72,14 @@
     const raceCountEl = document.getElementById('raceCount');
     if (raceCountEl && mode !== 'race') raceCountEl.classList.add('hidden');
     document.body.classList.toggle('chasing', mode === 'chase');
+    // A race leaves speed streaks and FOV rush behind: clear them as soon as the mode changes.
+    if (mode !== 'race') {
+      raceRush = 0;
+      document.body.classList.remove('race-rush');
+    }
+    // The race HUD writes the timer/gate fields directly: forget cached HUD strings so the
+    // next mode always rewrites its own labels (TIME / GATE x / 12 instead of LAP / POS).
+    for (const k in hudCache) delete hudCache[k];
+    // "DRIVE AGAIN" / "PLAY AGAIN" follows the last run, not the title chip.
+    const againLabel = els.againBtn.querySelector('span');
+    if (againLabel) againLabel.textContent = lastRun === 'race' ? 'PLAY AGAIN' : 'DRIVE AGAIN';
