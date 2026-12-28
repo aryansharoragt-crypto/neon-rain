@@ -1,0 +1,73 @@
+  mirror.resize(size.x * dpr0, size.y * dpr0);
+
+  const mobileRain = opts.mobile ? 1100 : 2000;
+  const rain = createRain(mobileRain, new THREE.Vector2(24, 32), 22);
+  rain.layers.set(0);
+  scene.add(rain);
+  const rainTotal = mobileRain;
+  // Current quality preset. HIGH is the default look of the pass.
+  let qState: QualityPreset = { renderScale: 1, maxDpr: 1.5, vol: true, bloomRes: 1, mirror: 1, mirrorDist: 220, rain: 1, maxDprTouch: 1.25 };
+  let lastW = size.x;
+  let lastH = size.y;
+  let lastDpr = dpr0;
+  let alpineDay = false;
+  const applyQualitySizes = () => {
+    vol.enabled = qState.vol && !alpineDay;
+    bloom.enabled = !alpineDay;
+    bloom.setSize(Math.max(2, Math.round(lastW * lastDpr * qState.bloomRes)), Math.max(2, Math.round(lastH * lastDpr * qState.bloomRes)));
+    mirror.resize(lastW * lastDpr, lastH * lastDpr, qState.mirror);
+    rain.geometry.setDrawRange(0, Math.max(2, Math.round(rainTotal * qState.rain)) * 2);
+  };
+
+  let roadMat: THREE.ShaderMaterial | null = null;
+  let speed01 = 0;
+  // Night city post values, restored exactly when the player leaves the Alpine Pass.
+  const NIGHT_EXPOSURE = 0.83;
+  const NIGHT_VIGNETTE = 0.78;
+  const NIGHT_BLOOM = { strength: 0.62, radius: 0.72, threshold: 0.82 };
+  // Daylight rally stage: almost no bloom (snow is white), light haze, clean film grade.
+  const DAY_EXPOSURE = 0.95;
+  const DAY_VIGNETTE = 0.3;
+  const DAY_BLOOM = { strength: 0.05, radius: 0.35, threshold: 1.35 };
+
+  const pipeline: RenderPipeline = {
+    renderer,
+    composer,
+    mirror,
+    rain,
+    bloom,
+    grade,
+    vol,
+    cinematic: true,
+    setCinematic(on: boolean) {
+      pipeline.cinematic = on;
+      rain.visible = on && !alpineDay;
+    },
+    setAlpineDay(on: boolean) {
+      if (on === alpineDay) return;
+      alpineDay = on;
+      const b = on ? DAY_BLOOM : NIGHT_BLOOM;
+      bloom.strength = b.strength;
+      bloom.radius = b.radius;
+      bloom.threshold = b.threshold;
+      // Daylight does not need the bloom or volumetric passes: skip both (cheaper, no glow).
+      bloom.enabled = !on;
+      vol.enabled = qState.vol && !on;
+      vol.uniforms.uDay!.value = on ? 1 : 0;
+      vol.uniforms.uDayHaze!.value = on ? 0.0016 : 0.0021;
+      (vol.uniforms.uHazeColor!.value as THREE.Vector3).set(0.72, 0.83, 0.96);
+      if (!on) (vol.uniforms.uHazeColor!.value as THREE.Vector3).set(0.70, 0.82, 0.95);
+      grade.uniforms.uDay!.value = on ? 1 : 0;
+      grade.uniforms.uExposure!.value = on ? DAY_EXPOSURE : NIGHT_EXPOSURE;
+      grade.uniforms.uVignette!.value = on ? DAY_VIGNETTE : NIGHT_VIGNETTE;
+      // No night rain over the snow; the district has its own light snowfall.
+      rain.visible = on ? false : pipeline.cinematic;
+    },
+    setSize(w: number, h: number, dpr: number) {
+      lastW = w;
+      lastH = h;
+      lastDpr = dpr;
+      renderer.setPixelRatio(dpr);
+      renderer.setSize(w, h, false);
+      composer.setPixelRatio(dpr);
+      composer.setSize(w, h);

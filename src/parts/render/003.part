@@ -1,0 +1,68 @@
+      (grade.uniforms.uResolution!.value as THREE.Vector2).set(w * dpr, h * dpr);
+      // The depth texture stays attached to renderTarget2 and is resized with it.
+      vol.uniforms.tDepth!.value = composer.renderTarget2.depthTexture;
+      applyQualitySizes();
+    },
+    setQuality(q: QualityPreset) {
+      qState = q;
+      applyQualitySizes();
+    },
+    setRoadMaterial(mat: THREE.ShaderMaterial) {
+      roadMat = mat;
+    },
+    captureEnvironment(targetScene: THREE.Scene, carRoot: THREE.Object3D) {
+      const cubeRT = new THREE.WebGLCubeRenderTarget(128, {
+        type: THREE.HalfFloatType,
+        generateMipmaps: true,
+        minFilter: THREE.LinearMipmapLinearFilter,
+      });
+      const cubeCam = new THREE.CubeCamera(0.4, 420, cubeRT);
+      cubeCam.position.set(0, 2.2, 8);
+      for (const c of cubeCam.children) (c as THREE.PerspectiveCamera).layers.set(REFLECT_LAYER);
+      const wasVisible = carRoot.visible;
+      carRoot.visible = false;
+      const prevTarget = renderer.getRenderTarget();
+      const prevAuto = renderer.autoClear;
+      renderer.autoClear = true;
+      cubeCam.update(renderer, targetScene);
+      renderer.setRenderTarget(prevTarget);
+      renderer.autoClear = prevAuto;
+      carRoot.visible = wasVisible;
+      return cubeRT;
+    },
+    startFrame(cam, carPos, carForward, time, speed) {
+      speed01 = speed;
+      cam.updateMatrixWorld();
+      cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
+      // Alpine Pass has no planar road, so the mirror pass is skipped there.
+      if (pipeline.cinematic && !alpineDay) {
+        // Mirror pass sees only near tiles (the city swaps tile visibility around it).
+        pipeline.beforeMirror?.();
+        mirror.render(renderer, scene, cam);
+        pipeline.afterMirror?.();
+        if (roadMat) {
+          roadMat.uniforms.tReflect!.value = mirror.rt.texture;
+          (roadMat.uniforms.uTexMatrix!.value as THREE.Matrix4).copy(mirror.texMatrix);
+          (roadMat.uniforms.uCamPos!.value as THREE.Vector3).copy(cam.position);
+          (roadMat.uniforms.uCarPos!.value as THREE.Vector3).copy(carPos);
+          (roadMat.uniforms.uCarForward!.value as THREE.Vector2).copy(carForward);
+          roadMat.uniforms.uTime!.value = time;
+        }
+      }
+    },
+    setVolLights(pos, color, count) {
+      const up = vol.uniforms.uLightPos!.value as THREE.Vector3[];
+      const uc = vol.uniforms.uLightColor!.value as THREE.Vector3[];
+      const n = Math.min(count, MAX_VOL_LIGHTS);
+      for (let i = 0; i < n; i++) {
+        up[i]!.copy(pos[i]!);
+        uc[i]!.copy(color[i]!);
+      }
+      for (let i = n; i < MAX_VOL_LIGHTS; i++) uc[i]!.set(0, 0, 0);
+      vol.uniforms.uLightCount!.value = n;
+    },
+    render(cam, time, dt) {
+      grade.uniforms.uTime!.value = time;
+      if (pipeline.cinematic) {
+        (vol.uniforms.uProjInv!.value as THREE.Matrix4).copy(cam.projectionMatrixInverse);
+        (vol.uniforms.uCamWorld!.value as THREE.Matrix4).copy(cam.matrixWorld);
