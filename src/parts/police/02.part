@@ -3,9 +3,9 @@
   function roadWaypoint(x: number, z: number, tx: number, tz: number, px: number, pz: number): { x: number; z: number } {
     let best: { axis: 'z' | 'x'; pos: number; half: number; lo: number; hi: number; d: number } | null = null;
     for (const v of VROADS) {
-      if (z < Math.min(v.z0, -360) - 2 || z > Math.max(v.z1, 40) + 2) continue;
+      if (z < v.z0 - 2 || z > v.z1 + 2) continue;
       const d = Math.abs(x - v.pos) - v.half;
-      if (d <= 0.8 && (!best || d < best.d)) best = { axis: 'z', pos: v.pos, half: v.half, lo: v.id === 'main' ? -418 : v.z0, hi: v.id === 'main' ? 50 : v.z1, d };
+      if (d <= 0.8 && (!best || d < best.d)) best = { axis: 'z', pos: v.pos, half: v.half, lo: v.id === 'main' ? -418 : v.z0, hi: v.z1, d };
     }
     for (const h of HROADS) {
       if (x < h.x0 - 2 || x > h.x1 + 2) continue;
