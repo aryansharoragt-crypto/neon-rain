@@ -1,0 +1,74 @@
+  function updateViewUi() {
+    els.viewName.textContent = cinematic ? 'CINEMATIC' : 'BASIC';
+    els.titleViewName.textContent = cinematic ? 'CINEMATIC' : 'BASIC';
+    els.viewBtn.classList.toggle('basic', !cinematic);
+    els.titleViewBtn.classList.toggle('basic', !cinematic);
+    els.fxPanel.classList.toggle('cine', cinematic);
+    els.fxPanel.classList.toggle('basic', !cinematic);
+    els.fxModeNote.classList.toggle('basic', !cinematic);
+    els.fxModeNote.textContent = cinematic ? 'CINEMATIC · ALL ON' : 'BASIC · PLAIN BUILD';
+    els.fxStates.forEach((s) => (s.textContent = cinematic ? 'ON' : 'OFF'));
+  }
+
+  function updateQualityUi() {
+    els.qualityBtns.forEach((b) => b.classList.toggle('active', b.dataset.q === qualityPref));
+  }
+
+  function setView(on: boolean, silent = false) {
+    cinematic = on;
+    city.setCinematic(on);
+    car.setCinematic(on);
+    pipeline.setCinematic(on);
+    applySceneLights(on);
+    updateViewUi();
+    if (!silent && (mode === 'playing' || mode === 'free' || mode === 'chase')) {
+      showToast(
+        on
+          ? '<b>CINEMATIC VIEW</b> · instancing, PBR, reflection, bloom, volume, grade — all on'
+          : '<b>BASIC VIEW</b> · plain low-poly build, same city and same car',
+        2200,
+      );
+    }
+  }
+
+  function toggleView() {
+    setView(!cinematic);
+  }
+
+  function toggleFxPanel() {
+    els.fxPanel.classList.toggle('hidden');
+    updateViewUi();
+  }
+
+  /* ---------------- HUD ---------------- */
+  function showToast(html: string, ms = 1900) {
+    els.toast.innerHTML = html;
+    els.toast.classList.add('show');
+    window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => els.toast.classList.remove('show'), ms);
+  }
+
+  function triggerSpeedFlash() {
+    const el = els.speedLines;
+    if (!el) return;
+    // No speed-streak overlay in the Alpine daylight stage.
+    if (document.body.classList.contains('alpine-grade')) return;
+    el.classList.remove('flash');
+    void el.offsetWidth; // restart the CSS animation on a fast double shift
+    el.classList.add('flash');
+  }
+
+  function syncUiForMode() {
+    const inGame = mode === 'playing' || mode === 'free' || mode === 'chase' || mode === 'race';
+    els.hud.classList.toggle('hidden', !inGame);
+    if (inGame) els.touch.classList.toggle('hidden', !isTouchUi);
+    els.title.classList.toggle('hidden', mode !== 'title');
+    els.paused.classList.toggle('hidden', mode !== 'paused');
+    els.result.classList.toggle('hidden', mode !== 'result');
+    if (els.chaseHud) els.chaseHud.classList.toggle('hidden', mode !== 'chase');
+    syncMapUi();
+    const raceHudEl = document.getElementById('raceHud');
+    if (raceHudEl) raceHudEl.classList.toggle('hidden', mode !== 'race');
+    const raceCountEl = document.getElementById('raceCount');
+    if (raceCountEl && mode !== 'race') raceCountEl.classList.add('hidden');
+    document.body.classList.toggle('chasing', mode === 'chase');

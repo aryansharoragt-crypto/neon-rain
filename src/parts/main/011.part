@@ -1,0 +1,79 @@
+      text = 'Tilt is ready. Tap START ENGINE, then tap Allow if iPhone asks for motion access. You can also hold the phone in your grip here and wait for the first reading.';
+    } else if (tiltRaw === null || tiltStatusKey !== 'active') {
+      text = 'Tilt is on. Hold the phone in your normal grip for a moment. The first reading sets straight ahead.';
+    } else {
+      text = 'Tilt is active. Hold steady: the marker stays in the dead zone near the middle. Tilt about 32° for full lock. Tap CENTRE to set a new straight-ahead grip.';
+      tone = 'ok';
+    }
+    els.tiltStatus.textContent = text;
+    els.tiltStatus.className = tone ? `tilt-status ${tone}` : 'tilt-status';
+    updateTiltDot();
+    updateTitleHint();
+  }
+
+  function openTiltPanel() {
+    if (!isTouchUi || tiltPanelOpen) return;
+    tiltResumeAfter = mode === 'playing' || mode === 'free' || mode === 'chase';
+    if (tiltResumeAfter) {
+      pauseGame();
+      els.paused.classList.add('hidden');
+    } else if (mode === 'paused') {
+      els.paused.classList.add('hidden');
+    }
+    els.fxPanel.classList.add('hidden');
+    els.tiltPanel.classList.remove('hidden');
+    tiltPanelOpen = true;
+    updateTiltUi();
+  }
+
+  function closeTiltPanel() {
+    if (!tiltPanelOpen) return;
+    tiltPanelOpen = false;
+    els.tiltPanel.classList.add('hidden');
+    if (tiltResumeAfter && mode === 'paused') {
+      tiltResumeAfter = false;
+      resumeGame();
+    } else {
+      tiltResumeAfter = false;
+      syncUiForMode();
+    }
+  }
+
+  // Android and other browsers without a permission prompt can start listening
+  // at once. iOS waits for the Start tap so the prompt has a user gesture.
+  if (isTouchUi && tiltEnabled && tiltSupported && !(DOE && typeof DOE.requestPermission === 'function')) {
+    attachTiltListener();
+  }
+
+  const onScreenOrientationChange = () => {
+    if (!tiltListening) return;
+    tiltZero = null;
+    tiltRaw = null;
+    tiltLast = null;
+    tiltTarget = 0;
+    tiltSteer = 0;
+    tiltStatusKey = 'idle';
+    updateTiltUi();
+  };
+  window.addEventListener('orientationchange', onScreenOrientationChange);
+  try {
+    screen.orientation?.addEventListener?.('change', onScreenOrientationChange);
+  } catch {
+    // Older Safari without ScreenOrientation events.
+  }
+
+  /* ---------------- Scene lighting per view ---------------- */
+  function applySceneLights(cine: boolean) {
+    // Cinematic keeps cool blue ambient light. Basic uses neutral warm light so
+    // the blocks keep the plain beige look of the comparison build.
+    hemi.color.setHex(cine ? 0x9fb6e8 : 0xffffff);
+    hemi.groundColor.setHex(cine ? 0x1e1c26 : 0x8c7456);
+    hemi.intensity = cine ? 0.5 : 2.25;
+    moon.color.setHex(cine ? 0xa8c0ff : 0xfff1dc);
+    moon.intensity = cine ? 0.3 : 1.3;
+    pointLights.forEach((l) => {
+      l.intensity = cine ? (l.userData.cineIntensity as number) : 0;
+    });
+  }
+
+  /* ---------------- View toggle + effects panel ---------------- */
