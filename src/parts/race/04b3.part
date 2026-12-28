@@ -1,0 +1,38 @@
+        playerPrevS = playerS;
+        onEvent?.('go');
+        raceDrawBoard(kit, 'GO!', kit.boardSub, true);
+      }
+    } else {
+      raceTime += dt;
+      if (goT > 0) {
+        goT = Math.max(0, goT - dt);
+        if (goT === 0) raceDrawBoard(kit, course.loop ? `LAP 1/${course.laps}` : 'SPRINT', kit.boardSub, false);
+      }
+    }
+    const held = phase === 'countdown';
+    if (!held) steerAroundCars(p, dt);
+    for (const b of bots) advanceBot(b, course, vlim, dt, raceTime, held);
+    if (!held) {
+      for (const h of remotes) stepRemote(h, course, dt, raceTime);
+      remoteContacts();
+      separateBots();
+      updatePlayer(p, dt);
+      // Online: the race ends when every human is done or has left, or 30 s
+      // after the first human finished.
+      if (online && phase === 'racing') {
+        let allDone = playerFinished;
+        for (const h of remotes) if (!h.finished && !h.left) allDone = false;
+        if (firstFinishAt && (allDone || raceTime - firstFinishAt >= 30)) endRace();
+      }
+    }
+    if (finishInfo) {
+      const out = finishInfo;
+      finishInfo = null;
+      syncVisuals(time);
+      return out;
+    }
+    updateRanking();
+    syncVisuals(time);
+    return null;
+  }
+
