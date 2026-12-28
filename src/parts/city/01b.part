@@ -1,0 +1,176 @@
+  /* ---------------- District buildings: the new districts with their own night facade shader ---------------- */
+  {
+    const bPos: number[] = [];
+    const bNor: number[] = [];
+    const bCol: number[] = [];
+    const bInf: number[] = [];
+    const bB: number[] = [];
+    const tri = (a: number[], b: number[], c: number[], n: number[], rgb: number[], info: number[]) => {
+      for (const v of [a, b, c]) {
+        bPos.push(v[0]!, v[1]!, v[2]!);
+        bNor.push(n[0]!, n[1]!, n[2]!);
+        bCol.push(rgb[0]!, rgb[1]!, rgb[2]!);
+        bInf.push(info[0]!, info[1]!, info[2]!, info[3]!);
+        bB.push(v[3]!, v[1]!, v[4]!, info[4]!);
+      }
+    };
+    for (const b of DISTRICT_BUILDINGS) {
+      const hx = b.sx / 2;
+      const hz = b.sz / 2;
+      const x0 = b.cx - hx, x1 = b.cx + hx, z0 = b.cz - hz, z1 = b.cz + hz, h = b.h;
+      const info = [b.seed, b.style, b.lit, b.tone, h];
+      const c = b.c;
+      for (const s of [1, -1]) {
+        // walls along z (normal +-Z): u is the local x
+        const z = s > 0 ? z1 : z0;
+        const n = [0, 0, s];
+        const A = [s > 0 ? x0 : x1, 0, z, -hx, 0];
+        const B = [s > 0 ? x1 : x0, 0, z, hx, 0];
+        const C = [s > 0 ? x1 : x0, h, z, hx, 0];
+        const D = [s > 0 ? x0 : x1, h, z, -hx, 0];
+        tri(A, B, C, n, c, info);
+        tri(A, C, D, n, c, info);
+        // walls along x (normal +-X): u is the local z
+        const x = s > 0 ? x1 : x0;
+        const n2 = [s, 0, 0];
+        const E = [x, 0, s > 0 ? z1 : z0, -hz, 1];
+        const F = [x, 0, s > 0 ? z0 : z1, hz, 1];
+        const G = [x, h, s > 0 ? z0 : z1, hz, 1];
+        const I = [x, h, s > 0 ? z1 : z0, -hz, 1];
+        tri(E, F, G, n2, c, info);
+        tri(E, G, I, n2, c, info);
+      }
+      const roof = [0.022, 0.026, 0.034];
+      const T0 = [x0, h, z1, -hx, 2];
+      const T1 = [x1, h, z1, hx, 2];
+      const T2 = [x1, h, z0, hx, 2];
+      const T3 = [x0, h, z0, -hx, 2];
+      tri(T0, T1, T2, [0, 1, 0], roof, info);
+      tri(T0, T2, T3, [0, 1, 0], roof, info);
+    }
+    const dGeo = new THREE.BufferGeometry();
+    dGeo.setAttribute('position', new THREE.Float32BufferAttribute(bPos, 3));
+    dGeo.setAttribute('normal', new THREE.Float32BufferAttribute(bNor, 3));
+    dGeo.setAttribute('color', new THREE.Float32BufferAttribute(bCol, 3));
+    dGeo.setAttribute('aInfo', new THREE.Float32BufferAttribute(bInf, 4));
+    dGeo.setAttribute('aB', new THREE.Float32BufferAttribute(bB, 4));
+    const dMat = new THREE.ShaderMaterial({
+      vertexColors: true,
+      uniforms: { uFogColor: { value: new THREE.Color(FOG_COLOR) }, uFogDensity: { value: FOG_DENSITY } },
+      vertexShader: /* glsl */ `
+        attribute vec4 aInfo;
+        attribute vec4 aB;
+        varying vec3 vW;
+        varying vec3 vN;
+        varying vec3 vC;
+        varying vec4 vI;
+        varying vec4 vB;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vW = wp.xyz;
+          vN = normalize(mat3(modelMatrix) * normal);
+          vC = color;
+          vI = aInfo;
+          vB = aB;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        precision highp float;
+        uniform vec3 uFogColor;
+        uniform float uFogDensity;
+        varying vec3 vW;
+        varying vec3 vN;
+        varying vec3 vC;
+        varying vec4 vI;
+        varying vec4 vB;
+        float h21(vec2 p) {
+          p = floor(p * 64.0 + 0.5);
+          return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+        }
+        void main() {
+          vec3 n = normalize(vN);
+          float seed = vI.x, style = vI.y, litR = vI.z;
+          float u = vB.x, y = vB.y, face = vB.z, H = vB.w;
+          vec3 col = vC;
+          vec3 emit = vec3(0.0);
+          if (n.y > 0.5) {
+            // flat tar roof
+            col = vC * (0.55 + 0.9 * h21(floor(vW.xz * 0.6)));
+          } else if (style < 0.5) {
+            // MARKET shophouse: brick, big lit shopfront, awning band, small upper windows
+            float sw = 7.5;
+            float fx = u + seed * 9.0 + face * 31.0;
+            float sid = floor(fx / sw), su = fract(fx / sw);
+            float shop = step(0.5, y) * step(y, 2.7) * step(0.07, su) * step(su, 0.93);
+            float sl = step(h21(vec2(sid, seed * 51.0)), 0.2 + litR * 0.95);
+            vec3 shopCol = mix(vec3(1.0, 0.68, 0.36), vec3(1.0, 0.86, 0.62), step(0.55, fract(seed * 5.0 + sid * 0.13)));
+            emit += shopCol * shop * sl * (0.35 + 0.55 * smoothstep(0.6, 2.5, y));
+            col = mix(col, vec3(0.05, 0.04, 0.035), shop);
+            float awn = step(2.85, y) * step(y, 3.4);
+            vec3 ac = mix(vec3(0.5, 0.12, 0.09), vec3(0.1, 0.32, 0.28), step(0.5, fract(seed * 7.0 + sid * 0.37)));
+            col = mix(col, ac, awn * 0.85);
+            float cu = fract((u + seed * 5.0) / 2.4);
+            float rid = floor(y / 3.2), cv = fract(y / 3.2);
+            float cid = floor((u + seed * 5.0) / 2.4) + face * 17.0;
+            float win = step(0.3, cu) * step(cu, 0.7) * step(0.3, cv) * step(cv, 0.74) * step(4.2, y) * step(y, H - 0.8);
+            float wl = step(h21(vec2(cid, rid * 3.1 + seed * 23.0)), litR);
+            emit += mix(vec3(1.0, 0.68, 0.34), vec3(1.0, 0.86, 0.62), step(0.5, fract(seed * 3.0 + cid * 0.13))) * win * wl * 0.9;
+            col = mix(col, vec3(0.03, 0.035, 0.05), win);
+            col *= 0.86 + 0.14 * sin(y * 34.0 + seed * 30.0);
+          } else if (style < 1.5) {
+            // DOCKS warehouse: corrugated ribs, roller doors, high strip windows
+            col *= 0.76 + 0.24 * sin(u * 9.0);
+            float fx = u + seed * 7.0 + face * 23.0;
+            float did = floor(fx / 12.0), du = fract(fx / 12.0);
+            float door = step(0.18, du) * step(du, 0.62) * step(0.0, y) * step(y, 4.6);
+            col = mix(col, vec3(0.11, 0.12, 0.15), door * 0.85);
+            col = mix(col, vec3(0.045, 0.05, 0.065), step(4.6, y) * step(y, 5.05) * step(0.14, du) * step(du, 0.66));
+            float dl = step(0.45, h21(vec2(did, seed * 31.0)) + 0.2);
+            emit += vec3(1.0, 0.6, 0.28) * step(0.18, du) * step(du, 0.62) * step(4.0, y) * step(y, 4.4) * dl * 1.1;
+            emit += vec3(0.32, 0.55, 0.8) * door * step(0.35, du) * step(du, 0.5) * step(0.7, y) * dl * 0.4;
+            float sid = floor((u + seed * 3.0 + face * 11.0) / 2.6);
+            float strip = step(6.4, y) * step(y, 7.3) * step(0.15, fract((u + seed * 3.0 + face * 11.0) / 2.6));
+            col = mix(col, vec3(0.04, 0.05, 0.07), strip);
+            emit += vec3(0.35, 0.55, 0.8) * strip * step(h21(vec2(sid, seed * 9.0 + face)), 0.06 + litR * 3.5) * 0.55;
+          } else if (style < 2.5) {
+            // PARK pavilion: wood slats, warm lantern band under the eaves
+            col *= 0.8 + 0.2 * sin(u * 26.0);
+            col = mix(col, vec3(0.1, 0.08, 0.07), step(H - 0.7, y));
+            float lant = step(H - 1.25, y) * step(y, H - 0.8) * step(0.35, fract((u + seed * 4.0) / 1.7));
+            emit += vec3(1.0, 0.64, 0.3) * lant * 1.15;
+            float op = step(0.55, y) * step(y, 2.6) * step(0.2, fract((u + seed * 2.0 + face * 5.0) / 3.4));
+            emit += vec3(0.9, 0.55, 0.28) * op * 0.45;
+          } else {
+            // OUTER RING shed: concrete panels, loading doors, high strip windows, sodium lamps
+            col *= 0.88 + 0.12 * step(0.5, fract(y / 2.6 + seed));
+            float fx = u + seed * 3.0 + face * 19.0;
+            float did = floor(fx / 15.0), du = fract(fx / 15.0);
+            float door = step(0.2, du) * step(du, 0.58) * step(0.0, y) * step(y, 4.2);
+            col = mix(col, vec3(0.1, 0.11, 0.13), door * 0.85);
+            float sid = floor((u + seed * 2.0 + face * 13.0) / 3.0);
+            float strip = step(5.2, y) * step(y, 5.95) * step(0.1, fract((u + seed * 2.0 + face * 13.0) / 3.0));
+            col = mix(col, vec3(0.04, 0.045, 0.06), strip);
+            float sl = step(h21(vec2(sid, seed * 17.0)), 0.08 + litR * 4.0);
+            emit += mix(vec3(1.0, 0.58, 0.24), vec3(0.72, 0.85, 1.0), step(0.6, fract(seed * 5.0 + sid * 0.3))) * strip * sl * 0.5;
+            emit += vec3(1.0, 0.55, 0.22) * step(0.9, fract(du)) * step(4.2, y) * step(y, 4.5) * 1.3;
+          }
+          vec3 light = vec3(0.1, 0.13, 0.19) + vec3(0.05, 0.06, 0.085) * clamp(n.y, 0.0, 1.0);
+          col = col * light + emit;
+          float d = length(vW - cameraPosition);
+          float f = 1.0 - exp(-uFogDensity * uFogDensity * d * d);
+          col = mix(col, uFogColor, clamp(f, 0.0, 1.0));
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
+    });
+    const dBasic = new THREE.MeshLambertMaterial({ vertexColors: true });
+    const dMesh = new THREE.Mesh(dGeo, dMat);
+    dMesh.name = 'district-buildings';
+    dMesh.frustumCulled = false;
+    dMesh.matrixAutoUpdate = false;
+    dMesh.layers.enable(REFLECT_LAYER);
+    dMesh.userData.cine = dMat;
+    dMesh.userData.basic = dBasic;
+    group.add(dMesh);
+  }
