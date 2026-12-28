@@ -189,10 +189,12 @@
   function trafficHit(index: number, id: number, impact: number) {
     if ((trafficHitCd[id] ?? -1) > time) return;
     trafficHitCd[id] = time + 0.7;
-    const hitCar = traffic.cars[index];
-    if (hitCar) hitCar.slow = 1.2;
     shake = Math.max(shake, 0.22);
     if (impact < 2) return;
+    // Only a real hit (2 m/s closing or more) stops the traffic car. A gentle push from behind
+    // must never re-arm the stop, or the car stays frozen while the player keeps holding the gas.
+    const hitCar = traffic.cars[index];
+    if (hitCar) hitCar.slow = 1.2;
     if (mode === 'playing') {
       run.timeLeft = Math.max(0.3, run.timeLeft - 1.2);
       run.score = Math.max(0, run.score - 60);

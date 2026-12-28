@@ -18,6 +18,7 @@ import {
   hwHeading,
   hwX,
   groundHeightAt,
+  inAlpineZone,
   junctionAt,
   loopWall,
   roadDistance,
