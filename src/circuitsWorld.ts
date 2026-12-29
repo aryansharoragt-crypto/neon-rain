@@ -118,7 +118,7 @@ function canvasTex(w: number, h: number, draw: (ctx: CanvasRenderingContext2D, w
 export function buildCircuitWorld(w: CircuitWorld): void {
   const def = w.def;
   const look = def.look;
-  const p = circuitPath(def.id);
+  const p = circuitPath(def.id, w.layout);
   const M = p.pts.length;
   const half = def.half;
   const B = half + def.runoff;
