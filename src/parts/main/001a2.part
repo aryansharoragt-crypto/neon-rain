@@ -34,7 +34,7 @@
     const rb = document.getElementById('raceResetBtn');
     if (rb) {
       rb.classList.toggle('hidden', race.isMirror() || h.phase === 'done');
-      rb.classList.toggle('warn', roadDistance(C.x, C.z) > 0.6 || h.reset);
+      rb.classList.toggle('warn', (!alpineActive() && !circuitActive() && roadDistance(C.x, C.z) > 0.6) || h.reset);
     }
     updateNetCell();
   }

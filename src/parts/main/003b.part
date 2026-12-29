@@ -94,6 +94,7 @@
     els.fxPanel.classList.add('hidden');
     mode = 'race';
     lastRun = 'race';
+    if (track !== 'alpine') ensureCircuit(track, scene);
     const g = race.startMirror({ track, bots, difficulty, humans, youId: Net.peerId });
     resetCar(g.x, g.z, g.heading);
     syncUiForMode();
