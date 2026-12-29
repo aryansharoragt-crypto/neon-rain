@@ -1,15 +1,16 @@
 import * as THREE from 'three';
 import { alpineSpray } from './alpine';
+import { circuitDef, circuitPts, isCircuitId, type CircuitId } from './circuits';
 import { hwX } from './layout';
 import { SHAPE_SPEC, makeCarParts, type CarShape } from './traffic';
 
 /* ------------------------------------------------------------------ */
-/* Race mode: four tracks on the real streets, up to five bot racers.  */
-/* Track lines sit on the centre lanes of real roads, so bots and the  */
-/* markers never cut through blocks. Forward is -Z, like the car.      */
+/* Race mode: four real daylight circuits (Monza, Spa, Silverstone,    */
+/* Interlagos) in their own worlds, plus the Alpine Pass rally stage,  */
+/* up to five bot racers. Forward is -Z, like the car.                 */
 /* ------------------------------------------------------------------ */
 
-export type RaceTrackId = 'circuit' | 'sprint' | 'downtown' | 'reactor' | 'alpine';
+export type RaceTrackId = CircuitId | 'alpine';
 export type RaceDifficulty = 'easy' | 'normal' | 'hard';
 export type RacePhase = 'idle' | 'countdown' | 'racing' | 'done';
 export type RaceEvent = 'count' | 'go' | 'lap' | 'sector' | 'best';
@@ -24,17 +25,19 @@ export interface RaceTrackInfo {
   loop: boolean;
 }
 
-/** The four race tracks: name, feel, difficulty tag, laps. */
+/** The race tracks: four real circuits (their own daylight worlds) and the Alpine Pass stage. */
+const REAL_TRACK_IDS: CircuitId[] = ['monza', 'spa', 'silverstone', 'interlagos'];
 export const RACE_TRACKS: RaceTrackInfo[] = [
-  { id: 'circuit', name: 'NEON RING CIRCUIT', blurb: 'FAST SWEEPERS, RING TUNNEL & ALLEY HAIRPIN', tag: 'EASY', laps: 2, loop: true },
-  { id: 'sprint', name: 'EXPRESSWAY SPRINT', blurb: 'CHICANE ALLEY, RAMP JUMP & HIGHWAY FINISH', tag: 'MEDIUM', laps: 1, loop: false },
-  { id: 'downtown', name: 'DOWNTOWN GRID', blurb: 'TIGHT ALLEYS, CUT-THROUGH & HARD BRAKING', tag: 'HARD', laps: 3, loop: true },
-  { id: 'reactor', name: 'REACTOR RUN', blurb: 'LONG HIGHWAY, TUNNEL & ONE BIG JUMP', tag: 'HARD', laps: 1, loop: false },
+  ...REAL_TRACK_IDS.map((id): RaceTrackInfo => {
+    const d = circuitDef(id);
+    return { id, name: d.name, blurb: d.blurb, tag: d.tag, laps: d.laps, loop: true };
+  }),
   { id: 'alpine', name: 'ALPINE PASS', blurb: 'SNOW FOREST, ROCK ARCH, HAIRPIN & FAST FINISH', tag: 'HARD', laps: 1, loop: false },
 ];
 
 export function raceNormalizeTrack(v: unknown): RaceTrackId {
-  return v === 'sprint' || v === 'downtown' || v === 'reactor' || v === 'alpine' ? v : 'circuit';
+  if (v === 'alpine') return 'alpine';
+  return isCircuitId(v) ? v : 'monza';
 }
 
 export function raceTrackInfo(id: RaceTrackId): RaceTrackInfo {

@@ -54,7 +54,7 @@ function finishCourse(pts: V2[], step: number, len: number, loop: boolean, laps:
     const ang = Math.abs(Math.atan2(va.x * vb.z - va.z * vb.x, va.x * vb.x + va.z * vb.z));
     return ang / arc;
   });
-  return { pts, dirs, cum, step, len, loop, laps, finishS: len, curvature, id: 'circuit', zones: [], alts: [], sectors: [] };
+  return { pts, dirs, cum, step, len, loop, laps, finishS: len, curvature, id: 'monza', zones: [], alts: [], sectors: [] };
 }
 
 /** Evenly space a dense polyline at RACE_DS metres. */

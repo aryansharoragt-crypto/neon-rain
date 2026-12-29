@@ -40,15 +40,15 @@ function raceTrackBtn(t: RaceTrackInfo): string {
   const snow = t.id === 'alpine';
   const c = courseFor(t.id);
   const km = (Math.max(c.finishS || c.len, 100) / 1000).toFixed(1);
-  const kind = t.loop ? `${t.laps} LAPS` : 'SPRINT';
+  const kind = t.loop ? `${t.laps} ${t.laps === 1 ? 'LAP' : 'LAPS'}` : 'SPRINT';
   return [
-    `<button class="race-opt race-track" type="button" data-track="${t.id}" data-theme="${snow ? 'snow' : 'city'}">`,
+    `<button class="race-opt race-track" type="button" data-track="${t.id}" data-theme="${snow ? 'snow' : 'circuit'}">`,
     '<span class="track-copy">',
     `<b><span>${t.name}</span></b>`,
     `<small>${t.blurb}</small>`,
     `<span class="track-meta"><em class="race-tag ${t.tag.toLowerCase()}">${t.tag}</em><i>${kind} · ${km} KM</i></span>`,
     '</span>',
-    `<span class="track-thumb">${raceTrackMap(t.id)}<i class="track-thumb-tag">${snow ? 'SNOW' : 'CITY'}</i></span>`,
+    `<span class="track-thumb">${raceTrackMap(t.id)}<i class="track-thumb-tag">${snow ? 'SNOW' : 'CIRCUIT'}</i></span>`,
     '</button>',
   ].join('');
 }
@@ -108,7 +108,7 @@ function buildRaceDom(): void {
   setup.setAttribute('aria-labelledby', 'raceSetupTitle');
   setup.innerHTML = [
     '<div class="modal-card race-card">',
-    '<p class="eyebrow">STREET RACE · AGAINST BOTS OR ONLINE</p>',
+    '<p class="eyebrow">CIRCUIT RACE · AGAINST BOTS OR ONLINE</p>',
     '<h2 id="raceSetupTitle">RACE SETUP.</h2>',
     '<p>Pick a track, the number of bots and the difficulty. You start at the back of the grid. Beat them to the flag.</p>',
     '<div class="race-opt-group"><span class="race-opt-label">RACE WITH</span>',

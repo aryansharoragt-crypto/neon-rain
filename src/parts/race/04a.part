@@ -7,7 +7,7 @@
 export function createRace(scene: THREE.Scene, onEvent?: (ev: RaceEvent, msg?: string) => void): RaceSystem {
   const kit = buildRaceKit(scene);
   let course: RaceCourse | null = null;
-  let setup: RaceSetup = { track: 'circuit', bots: 4, difficulty: 'normal' };
+  let setup: RaceSetup = { track: 'monza', bots: 4, difficulty: 'normal' };
   let phase: RacePhase = 'idle';
   let countdown = 0;
   let lastCount = 0;

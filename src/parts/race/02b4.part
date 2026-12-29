@@ -3,10 +3,12 @@
   kit.snow = snow;
   kit.anchors.tunnel = [];
   kit.anchors.ramps = [];
-  kit.chevMat.blending = snow ? THREE.NormalBlending : THREE.AdditiveBlending;
+  // Every race stage is daylight now: painted chevrons (no glow), red on the snow stage,
+  // cream paint on the real circuits.
+  kit.chevMat.blending = THREE.NormalBlending;
   kit.chevMat.needsUpdate = true;
-  kit.chevTint.value.setHex(snow ? 0xc9321f : 0xe8fbff);
-  kit.chevAltTint.value.setHex(snow ? 0xc9321f : 0xd8ffe6);
+  kit.chevTint.value.setHex(snow ? 0xc9321f : 0xfff0c4);
+  kit.chevAltTint.value.setHex(snow ? 0xc9321f : 0xe6f7c8);
   const archCol = new THREE.Color(snow ? 0x7b8694 : 0x14223a);
   // Snow stage: rally red checkpoint gates, the plain snow checker banner and a white ramp deck.
   const gateGold = new THREE.Color(snow ? 0xd8402a : 0xffc24d);
@@ -24,7 +26,7 @@
   let sCount = 0;
   // Checker gate posts: the first gatePostVerts vertices of the checker gate part.
   const gateCol = kit.solid.geometry.getAttribute('aVCol') as THREE.BufferAttribute;
-  const postTint = new THREE.Color(snow ? 0x8a5a3a : 0x6fe6ff);
+  const postTint = new THREE.Color(snow ? 0x8a5a3a : 0xd8dde2);
   for (let i = 0; i < kit.gatePostVerts; i++) gateCol.setXYZ(kit.checkerOff + i, postTint.r, postTint.g, postTint.b);
   gateCol.needsUpdate = true;
   const gateWhite = new THREE.Color(0xffffff);
