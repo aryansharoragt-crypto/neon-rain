@@ -22,6 +22,7 @@
           ? `${trackName} · ${diffName}. You beat ${info.total - 1} bots${isBest ? ' in your best time yet' : ''}. ${podium}.`
           : `${trackName} · ${diffName}. ${winner && !winner.isPlayer ? `${winner.name} took the win. ` : ''}Podium: ${podium}.`;
     }
+    els.resultNote.textContent += ' Press ENTER to retry.';
     els.resL1.textContent = 'PLACE';
     els.resultScore.textContent = `${info.place} / ${info.total}`;
     if (raceTrackInfo(info.track).loop) {

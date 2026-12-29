@@ -8,14 +8,29 @@
     }
     els.payout.textContent = `$${fmt(Math.max(0, Math.round(chase.payout)))}`;
     let note = 'STAY CLEAN';
-    if (near) {
+    if (chase.puncture > 0) note = 'TIRES CUT!';
+    else if (near) {
       if (chase.pinned) note = 'PINNED · MOVE!';
       else if (chase.seen) note = 'IN SIGHT';
       else note = `HIDING · ${Math.max(0, 5 - chase.unseen).toFixed(1)}s`;
     } else if (chase.heat > 0.04) note = 'HEAT COOLING';
     els.evadeNote.textContent = note;
-    els.evadeNote.className = `evade-note${near && chase.seen ? ' seen' : near ? ' hiding' : ''}`;
+    els.evadeNote.className = `evade-note${near && chase.seen ? ' seen' : near ? ' hiding' : ''}${chase.puncture > 0 ? ' seen' : ''}`;
     els.chaseBustFill.style.width = `${Math.round(clamp(chase.bust, 0, 1) * 100)}%`;
+    const bustMeter = els.chaseBustFill.parentElement;
+    if (bustMeter) bustMeter.classList.toggle('hot', chase.pinned || chase.bust > 0.55);
+    const bustPct = document.getElementById('chaseBustPct');
+    if (bustPct) {
+      bustPct.textContent = `${Math.round(clamp(chase.bust, 0, 1) * 100)}%`;
+      bustPct.classList.toggle('hot', chase.pinned || chase.bust > 0.55);
+    }
+    const streakEl = document.getElementById('chaseStreak');
+    if (streakEl) {
+      streakEl.textContent = chase.streak > 0 ? `STREAK ×${chase.streak}` : '';
+      streakEl.classList.toggle('hot', chase.streak >= 2);
+    }
+    const flashEl = document.getElementById('chaseFlash');
+    if (flashEl) flashEl.style.opacity = String(clamp(chase.siren, 0, 1) * 0.9);
     els.chasePayoutBox.classList.toggle('alert', chase.pinned || chase.bust > 0.6);
   }
 
@@ -253,10 +268,12 @@
     audio.chime(cleared ? 'finish' : 'fail');
   }
 
-  function finishChase() {
+  function finishChase(escaped = false) {
     if (mode !== 'chase') return;
     mode = 'result';
     lastRun = 'chase';
+    chase.escaped = escaped;
+    if (escaped) chase.payout += 400; // clean escape bonus
     const payout = Math.max(0, Math.round(chase.payout));
     const isBest = payout > bestChase;
     if (isBest) {
@@ -267,5 +284,5 @@
         // Ignore storage failures.
       }
     }
-    els.resultEyebrow.textContent = 'BUSTED';
-    els.resultTitle.textContent = 'BUSTED.';
+    els.resultEyebrow.textContent = escaped ? 'CLEAN ESCAPE' : 'BUSTED';
+    els.resultTitle.textContent = escaped ? 'ESCAPED.' : 'BUSTED.';
