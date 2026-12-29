@@ -4,7 +4,7 @@
   const MAP_SCALE = MAP_PX / (2 * MAP_HALF_M);
   let mapOn = true;
   try {
-    mapOn = localStorage.getItem('neonRainMap') !== '0';
+    mapOn = localStorage.getItem('neonRainMap2') !== '0';
   } catch {
     mapOn = true;
   }
@@ -21,6 +21,22 @@
   let cueStreetShown = '';
   let cueDistShown = '';
   let cueArrowShown = 0;
+
+  // MAP button in the top-right HUD row: shows or hides the minimap (default: shown).
+  (() => {
+    const actions = document.querySelector('.hud-actions');
+    const mute = document.getElementById('muteBtn');
+    if (!actions || !mute || document.getElementById('mapBtn')) return;
+    const btn = document.createElement('button');
+    btn.id = 'mapBtn';
+    btn.className = 'pill map-pill on';
+    btn.type = 'button';
+    btn.textContent = 'MAP';
+    btn.title = 'Hide the minimap';
+    btn.setAttribute('aria-label', 'Show or hide the minimap');
+    btn.setAttribute('aria-pressed', 'true');
+    actions.insertBefore(btn, mute);
+  })();
 
   function computeCueNow(): Cue {
     if (mode === 'free') {
@@ -43,6 +59,7 @@
     if (!el) return;
     const inGame = mode === 'playing' || mode === 'free' || mode === 'chase' || mode === 'race';
     el.classList.toggle('hidden', !inGame);
+    mapGuard();
     if (!inGame) {
       cueNow = null;
       return;
@@ -70,6 +87,12 @@
     const inGame = mode === 'playing' || mode === 'free' || mode === 'chase' || mode === 'race';
     if (m) m.classList.toggle('hidden', !mapOn || !inGame);
     document.querySelectorAll<HTMLButtonElement>('.map-chip').forEach((b) => b.classList.toggle('active', (b.dataset.map === 'on') === mapOn));
+    const mb = document.getElementById('mapBtn');
+    if (mb) {
+      mb.classList.toggle('on', mapOn);
+      mb.setAttribute('aria-pressed', mapOn ? 'true' : 'false');
+      mb.title = mapOn ? 'Hide the minimap' : 'Show the minimap';
+    }
     mapTileKey = ''; // redraw the base when the map shows again
     mapRouteAt = -9;
   }
@@ -77,5 +100,5 @@
   function setMapOn(on: boolean): void {
     mapOn = on;
     try {
-      localStorage.setItem('neonRainMap', on ? '1' : '0');
+      localStorage.setItem('neonRainMap2', on ? '1' : '0');
     } catch {
