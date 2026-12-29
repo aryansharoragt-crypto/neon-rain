@@ -77,7 +77,7 @@
       hudText(els.score, 'score', `$${fmt(Math.max(0, Math.round(chase.payout)))}`);
       hudText(els.bestMini, 'bestMini', `BEST $${fmt(bestChase)}`);
     } else if (mode === 'free') {
-      hudText(els.score, 'score', pad6(Math.floor(run.dist) + run.gatesDone * 250));
+      hudText(els.score, 'score', pad6(Math.floor(run.dist) + run.gatesDone * 250 + (run.bonus ?? 0)));
       hudText(els.bestMini, 'bestMini', `BEST ${fmt(bestFree)} M`);
     } else {
       hudText(els.score, 'score', pad6(run.score));
@@ -290,7 +290,10 @@
     mode = 'result';
     lastRun = 'chase';
     chase.escaped = escaped;
-    if (escaped) chase.payout += 400; // clean escape bonus
+    // Escape bonus: $400 for every escape. Extra $500 when the run was clean:
+    // no traffic car hits and no spike strip hits on the way to the target.
+    chase.cleanBonus = escaped && chase.carHits === 0 && chase.spikeHits === 0 ? 500 : 0;
+    if (escaped) chase.payout += 400 + chase.cleanBonus;
     const payout = Math.max(0, Math.round(chase.payout));
     const isBest = payout > bestChase;
     if (isBest) {
