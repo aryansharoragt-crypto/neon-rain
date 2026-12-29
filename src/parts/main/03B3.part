@@ -89,28 +89,123 @@
   spikeStrip.name = 'spike-strip';
   spikeStrip.visible = false;
   {
-    const barMat = new THREE.MeshBasicMaterial({ toneMapped: false, fog: false });
-    barMat.color.setRGB(2.6, 0.55, 0.16);
-    const bar = new THREE.Mesh(new THREE.BoxGeometry(1, 0.16, 0.62), barMat);
-    bar.position.y = 0.09;
-    spikeStrip.add(bar);
-    const spikeMat = new THREE.MeshBasicMaterial({ toneMapped: false, fog: false });
-    spikeMat.color.setRGB(1.6, 1.6, 1.7);
-    const spikeGeo = new THREE.ConeGeometry(0.12, 0.34, 4);
-    for (let i = 0; i < 9; i++) {
-      const sp = new THREE.Mesh(spikeGeo, spikeMat);
-      sp.position.set(i / 8 - 0.5, 0.26, 0);
-      spikeStrip.add(sp);
+    // Hazard stripes (orange on dark) for the bar and the upright warning board.
+    const hc = document.createElement('canvas');
+    hc.width = 128;
+    hc.height = 32;
+    const hx = hc.getContext('2d')!;
+    hx.fillStyle = '#140b04';
+    hx.fillRect(0, 0, 128, 32);
+    hx.fillStyle = '#ffb02e';
+    for (let i = -64; i < 160; i += 32) {
+      hx.beginPath();
+      hx.moveTo(i, 32);
+      hx.lineTo(i + 14, 32);
+      hx.lineTo(i + 30, 0);
+      hx.lineTo(i + 16, 0);
+      hx.closePath();
+      hx.fill();
     }
+    const stripeTex = new THREE.CanvasTexture(hc);
+    stripeTex.wrapS = THREE.RepeatWrapping;
+    stripeTex.anisotropy = 4;
+    // Bar across the road: thicker and striped so it reads from the chase camera.
+    const barMat = new THREE.MeshBasicMaterial({ map: stripeTex, toneMapped: false, fog: false });
+    barMat.color.setRGB(0.95, 0.5, 0.18);
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(1, 0.32, 0.8), barMat);
+    bar.position.y = 0.2;
+    spikeStrip.add(bar);
+    // Spikes in one InstancedMesh: 13 cones, one draw call.
+    const spikeMat = new THREE.MeshBasicMaterial({ toneMapped: false, fog: false });
+    spikeMat.color.setRGB(1.1, 1.1, 1.2);
+    const spikeGeo = new THREE.ConeGeometry(0.15, 0.5, 4);
+    const spikes = new THREE.InstancedMesh(spikeGeo, spikeMat, 13);
+    const sm = new THREE.Matrix4();
+    for (let i = 0; i < 13; i++) {
+      sm.makeTranslation(i / 12 - 0.5, 0.46, 0);
+      spikes.setMatrixAt(i, sm);
+    }
+    spikes.instanceMatrix.needsUpdate = true;
+    spikes.frustumCulled = false;
+    spikeStrip.add(spikes);
+    // Upright hazard board: as wide as the strip, 0.9 m tall, striped both ways along the road.
+    // Normal blending (not additive) keeps the orange and dark stripes readable at night.
+    const boardMat = new THREE.MeshBasicMaterial({
+      map: stripeTex,
+      transparent: true,
+      opacity: 0.92,
+      toneMapped: false,
+      fog: false,
+      side: THREE.DoubleSide,
+    });
+    boardMat.color.setRGB(0.6, 0.34, 0.11);
+    const board = new THREE.Mesh(new THREE.PlaneGeometry(1, 1.15), boardMat);
+    board.position.y = 0.62;
+    spikeStrip.add(board);
+    // Soft amber glow on the road under the strip.
+    const glowMat = new THREE.MeshBasicMaterial({
+      map: tex.glow,
+      color: 0xcc5511,
+      transparent: true,
+      opacity: 0.16,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: false,
+      fog: false,
+    });
+    const glow = new THREE.Mesh(new THREE.PlaneGeometry(1.35, 2.6), glowMat);
+    glow.rotation.x = -Math.PI / 2;
+    glow.position.y = 0.035;
+    spikeStrip.add(glow);
   }
   scene.add(spikeStrip);
+
+  // Two amber beacon posts with halos at the strip ends: they mark the open side from 80 m away.
+  const spikeEnds: THREE.Group[] = [];
+  {
+    const postMat = new THREE.MeshBasicMaterial({ toneMapped: false, fog: false });
+    postMat.color.setRGB(1.7, 0.75, 0.16);
+    const haloMat = new THREE.MeshBasicMaterial({
+      map: tex.glow,
+      color: 0xffa030,
+      transparent: true,
+      opacity: 0.85,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: false,
+      fog: false,
+      side: THREE.DoubleSide,
+    });
+    const postGeo = new THREE.BoxGeometry(0.24, 2.2, 0.24);
+    const haloGeo = new THREE.PlaneGeometry(1.6, 1.6);
+    for (let i = 0; i < 2; i++) {
+      const g = new THREE.Group();
+      const post = new THREE.Mesh(postGeo, postMat);
+      post.position.y = 1.1;
+      g.add(post);
+      const halo = new THREE.Mesh(haloGeo, haloMat);
+      halo.position.y = 2.15;
+      g.add(halo);
+      g.visible = false;
+      scene.add(g);
+      spikeEnds.push(g);
+    }
+  }
 
   function syncSpikeStrip(): void {
     const on = mode === 'chase' && chase.spikeT > 0;
     spikeStrip.visible = on;
+    for (const g of spikeEnds) g.visible = on;
     if (!on) return;
     spikeStrip.position.set(chase.spikeX, 0.02, chase.spikeZ);
     spikeStrip.rotation.y = chase.spikeYaw;
     spikeStrip.scale.set(Math.max(3, chase.spikeW), 1, 1);
+    const hx = Math.max(1.5, chase.spikeW * 0.5 + 0.45);
+    const dx = Math.cos(chase.spikeYaw) * hx;
+    const dz = -Math.sin(chase.spikeYaw) * hx;
+    spikeEnds[0]!.position.set(chase.spikeX + dx, 0.02, chase.spikeZ + dz);
+    spikeEnds[1]!.position.set(chase.spikeX - dx, 0.02, chase.spikeZ - dz);
+    spikeEnds[0]!.rotation.y = chase.spikeYaw;
+    spikeEnds[1]!.rotation.y = chase.spikeYaw;
   }
 

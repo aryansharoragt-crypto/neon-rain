@@ -183,3 +183,33 @@ body:is(.alpine-grade, .circuit-day).racing #mapBtn {
     font-size: 0.52rem;
   }
 }
+
+/* Near miss: light gold flash on the score in city modes (static glow, no animation cost). */
+#score.nm {
+  color: #ffe9a0;
+  text-shadow: 0 0 18px rgba(255, 209, 96, 0.95), 0 0 4px rgba(255, 255, 255, 0.9);
+}
+/* GAP cell: next car ahead and next car behind, two small lines inside the current cell. */
+#raceGap {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  line-height: 1.05;
+}
+#raceGap i {
+  font-style: normal;
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+#raceGap .gap-a {
+  color: #ffd160;
+}
+#raceGap .gap-b {
+  color: #9fe8ff;
+}
+@media (max-width: 760px) {
+  #raceGap i {
+    font-size: 0.62rem;
+  }
+}

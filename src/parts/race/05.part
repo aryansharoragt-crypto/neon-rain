@@ -44,6 +44,11 @@
     }
   }
 
+  /** The local car touched a wall or barrier: the current corner no longer earns a clean boost. */
+  function noteWallHit(): void {
+    if (phase === 'racing' && !mirror) cornerHit = true;
+  }
+
   /** Reset helper: the racing-line point at the car's current distance, facing down the course. */
   function respawn(): RaceGridPose | null {
     const c = course;
@@ -113,21 +118,27 @@
     }
     const count = phase === 'countdown' ? String(Math.max(1, Math.ceil(countdown))) : phase === 'racing' && goT > 0 ? 'GO!' : '';
     const lapNow = c && c.loop ? Math.max(1, Math.min(c.laps, playerLap === 0 ? 1 : playerLap)) : 0;
-    // Gap to the car directly ahead, and a light slipstream when tucked in behind a car.
+    // Gap to the car directly ahead and to the car directly behind, and a light slipstream
+    // when tucked in behind a car.
     let gapAhead = 0;
+    let gapBehind = 0;
     let draft = false;
     if (c && lastP && phase === 'racing') {
       const pt = playerTotal();
       let bestGap = Infinity;
+      let bestBehind = Infinity;
       for (const b of bots) {
         const t = botTotal(b, c);
         if (t > pt && t - pt < bestGap) bestGap = t - pt;
+        if (t < pt && pt - t < bestBehind) bestBehind = pt - t;
       }
       for (const h of remotes) {
         const t = humanTotal(h, c);
         if (t > pt && t - pt < bestGap) bestGap = t - pt;
+        if (t < pt && pt - t < bestBehind) bestBehind = pt - t;
       }
       if (isFinite(bestGap)) gapAhead = bestGap;
+      if (isFinite(bestBehind)) gapBehind = bestBehind;
       const fx = -Math.sin(lastP.heading);
       const fz = -Math.cos(lastP.heading);
       const rx = -fz;
@@ -142,7 +153,9 @@
       for (const b of bots) if (!b.finished) checkDraft(b.x, b.z);
       for (const h of remotes) if (!h.finished) checkDraft(h.x, h.z);
     }
-    const gapTime = gapAhead > 0 ? gapAhead / Math.max(8, Math.abs(lastP?.speed ?? 0)) : 0;
+    const pace = Math.max(8, Math.abs(lastP?.speed ?? 0));
+    const gapTime = gapAhead > 0 ? gapAhead / pace : 0;
+    const gapBehindTime = gapBehind > 0 ? gapBehind / pace : 0;
     return {
       phase,
       track: setup.track,
@@ -162,6 +175,8 @@
       reset: resetHold > 0,
       gapAhead: +gapAhead.toFixed(1),
       gapTime: +gapTime.toFixed(2),
+      gapBehind: +gapBehind.toFixed(1),
+      gapBehindTime: +gapBehindTime.toFixed(2),
       draft,
       boost: Math.min(1, playerBoost / 0.9),
       clean: Math.min(1, cornerRun / 0.55),
