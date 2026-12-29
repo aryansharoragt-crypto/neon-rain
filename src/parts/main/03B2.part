@@ -15,22 +15,56 @@
       mapTargetInfo = { x: mx, y: my, worldX: tgt.x, worldZ: tgt.z, kind: tgt.kind, onMap };
     }
 
-    // Player arrow, rotated to the heading (forward = up on the map).
+    // Player arrow, rotated to the heading (forward = up on the map), on a dark disc so it pops.
     tctx.save();
     tctx.translate(px, py);
+    tctx.fillStyle = 'rgba(4,8,14,0.72)';
+    tctx.beginPath();
+    tctx.arc(0, 0, 12, 0, Math.PI * 2);
+    tctx.fill();
     tctx.rotate(-C.heading);
     tctx.fillStyle = snow ? '#ffffff' : '#ffe27a';
     tctx.strokeStyle = snow ? '#12304f' : '#1a1206';
-    tctx.lineWidth = snow ? 2.4 : 1.8;
+    tctx.lineWidth = snow ? 2.6 : 2.2;
     tctx.beginPath();
-    tctx.moveTo(0, -9.5);
-    tctx.lineTo(6.4, 6.2);
-    tctx.lineTo(0, 2.9);
-    tctx.lineTo(-6.4, 6.2);
+    tctx.moveTo(0, -11.5);
+    tctx.lineTo(7.8, 7.4);
+    tctx.lineTo(0, 3.6);
+    tctx.lineTo(-7.8, 7.4);
     tctx.closePath();
     tctx.fill();
     tctx.stroke();
     tctx.restore();
+  }
+
+  let mapGuardFrame = 0;
+  let mapGuardAt = 0;
+  let mapGuardLogs = 0;
+  /** Safety net: while the map should show, it must be on screen with a real size. If not, repair it and log it. */
+  function mapGuard(): void {
+    mapGuardFrame++;
+    if (mapGuardFrame - mapGuardAt < 2) return;
+    mapGuardAt = mapGuardFrame;
+    const inGame = mode === 'playing' || mode === 'free' || mode === 'chase' || mode === 'race';
+    if (!mapOn || !inGame) return;
+    const m = document.getElementById('miniMap');
+    if (!m) return;
+    const cs = getComputedStyle(m);
+    const b = m.getBoundingClientRect();
+    if (cs.display !== 'none' && cs.visibility !== 'hidden' && b.width >= 8 && b.height >= 8) return;
+    // Repair: show the map again and give it a real size.
+    m.classList.remove('hidden');
+    m.style.display = '';
+    m.style.visibility = '';
+    if (m.getBoundingClientRect().width < 8) {
+      m.style.width = '176px';
+      m.style.height = '176px';
+    }
+    mapTileKey = '';
+    if (mapGuardLogs < 3) {
+      mapGuardLogs++;
+      console.warn('[minimap] guard: the map was hidden or had zero size, so it was shown and sized again', { display: cs.display, visibility: cs.visibility, w: b.width, h: b.height });
+    }
   }
 
   function cueInfoNow(): Record<string, unknown> {
