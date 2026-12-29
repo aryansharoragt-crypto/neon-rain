@@ -1,0 +1,427 @@
+  /* ---------------- Turn guide arrows on the road (free roam, gate run, chase, race) ---------------- */
+  // A short chain of flat arrows on the asphalt ahead of the car, pointing to the next turn.
+  // Race: along the track route. Free roam, gate run and chase: along the lane of the road under
+  // the car, then onto the outgoing lane after the junction. One instanced mesh: one draw call.
+  // HIGH: 5 arrows. LOW: 3 arrows with a simpler chevron shape. No arrows on the Alpine Pass, and
+  // none in a race stretch that turns more than 60 degrees within the next 34 m (hairpins, chicanes).
+  let guideOn = true;
+  try {
+    guideOn = localStorage.getItem('neonRainGuide') !== '0';
+  } catch {
+    guideOn = true;
+  }
+  const GUIDE_NEAR = 12; // first arrow, metres ahead of the car
+  const GUIDE_SPAN = 5; // metres between arrows on HIGH
+  const GUIDE_Y = 0.12; // above the road surface
+  const GUIDE_TURN_LIMIT = (60 * Math.PI) / 180; // race: hide in a stretch that turns more than this within 34 m
+  const GUIDE_STEPS_HIGH = [12, 17, 22, 27, 32];
+  const GUIDE_STEPS_LOW = [12, 18.5, 25];
+  const GUIDE_SCALES_HIGH = [1.0, 0.86, 0.74, 0.63, 0.53];
+  const GUIDE_SCALES_LOW = [0.95, 0.76, 0.6];
+
+  // HIGH: full arrow (head and stem). LOW: a simple chevron band, two triangles fewer.
+  const guideHighGeo = (() => {
+    const s = new THREE.Shape();
+    s.moveTo(0, 1.3);
+    s.lineTo(1.05, 0.22);
+    s.lineTo(0.42, 0.22);
+    s.lineTo(0.42, -1.2);
+    s.lineTo(-0.42, -1.2);
+    s.lineTo(-0.42, 0.22);
+    s.lineTo(-1.05, 0.22);
+    s.closePath();
+    return new THREE.ShapeGeometry(s).rotateX(-Math.PI / 2);
+  })();
+  const guideLowGeo = (() => {
+    const s = new THREE.Shape();
+    s.moveTo(0, 1.15);
+    s.lineTo(1.2, -0.35);
+    s.lineTo(1.2, -0.9);
+    s.lineTo(0, 0.32);
+    s.lineTo(-1.2, -0.9);
+    s.lineTo(-1.2, -0.35);
+    s.closePath();
+    return new THREE.ShapeGeometry(s).rotateX(-Math.PI / 2);
+  })();
+  // Normal blending keeps the arrows cyan on the wet night road (additive washed out to white
+  // under the bloom). The colour sits just above the bloom line, so they glow like the lane paint.
+  const guideMat = new THREE.MeshBasicMaterial({
+    transparent: true,
+    opacity: 0.92,
+    depthWrite: false,
+    toneMapped: false,
+    fog: false,
+    side: THREE.DoubleSide,
+    blending: THREE.NormalBlending,
+  });
+  guideMat.color.setRGB(0.06, 0.86, 1.12);
+  const guideMesh = new THREE.InstancedMesh(guideHighGeo, guideMat, GUIDE_STEPS_HIGH.length);
+  guideMesh.name = 'road-guide';
+  guideMesh.count = 0;
+  guideMesh.visible = false;
+  guideMesh.frustumCulled = false;
+  guideMesh.renderOrder = 5;
+  guideMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  scene.add(guideMesh);
+
+  const guideDummy = new THREE.Object3D();
+  const guideDbg = GUIDE_STEPS_HIGH.map(() => ({ x: 0, z: 0, d: 0, yaw: 0, scale: 0 }));
+  let guideShown = false;
+  let guideWhy = 'off';
+  let guideFade = 0;
+  let guideRendered = 0;
+  let guideLastCount = 0;
+  let guideLowQ = false;
+  let guideDay: boolean | null = null;
+  let guideBaseOpacity = 0.95;
+  let guideRacePts: { x: number; z: number }[] = [];
+  let guideRaceAt = -9;
+  let guideRaceStep = 4;
+  const guideTmp = { x: 0, z: 0, dx: 0, dz: 0 };
+
+  function guideSyncUi(): void {
+    const b = document.getElementById('guideBtn');
+    if (!b) return;
+    b.classList.toggle('on', guideOn);
+    b.setAttribute('aria-pressed', guideOn ? 'true' : 'false');
+    b.title = guideOn ? 'Hide the turn arrows' : 'Show the turn arrows';
+  }
+
+  function setGuideOn(on: boolean): void {
+    guideOn = on;
+    try {
+      localStorage.setItem('neonRainGuide', on ? '1' : '0');
+    } catch {
+      // Private mode: the choice lasts for this session.
+    }
+    guideSyncUi();
+  }
+
+  // ARROWS button in the top-right HUD row, right after MAP (default: on).
+  (() => {
+    const actions = document.querySelector('.hud-actions');
+    const mute = document.getElementById('muteBtn');
+    if (!actions || !mute || document.getElementById('guideBtn')) return;
+    const btn = document.createElement('button');
+    btn.id = 'guideBtn';
+    btn.className = 'pill map-pill on';
+    btn.type = 'button';
+    btn.textContent = 'ARROWS';
+    btn.title = 'Hide the turn arrows';
+    btn.setAttribute('aria-label', 'Show or hide the turn arrows on the road');
+    btn.setAttribute('aria-pressed', 'true');
+    actions.insertBefore(btn, mute);
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      audio.ensure();
+      setGuideOn(!guideOn);
+      showToast(`<b>TURN ARROWS</b> · ${guideOn ? 'ON' : 'OFF'}`, 1200);
+      btn.blur();
+    });
+    guideSyncUi();
+  })();
+
+  /** Put arrow i into the instanced mesh and keep a copy for the debug hook. */
+  function guidePut(i: number, x: number, z: number, dx: number, dz: number, scale: number, d: number): void {
+    const yaw = Math.atan2(-dx, -dz);
+    guideDummy.position.set(x, C.y + GUIDE_Y, z);
+    guideDummy.rotation.set(0, yaw, 0);
+    guideDummy.scale.set(scale, 1, scale);
+    guideDummy.updateMatrix();
+    guideMesh.setMatrixAt(i, guideDummy.matrix);
+    const g = guideDbg[i]!;
+    g.x = x;
+    g.z = z;
+    g.d = d;
+    g.yaw = yaw;
+    g.scale = scale;
+  }
+
+  /** City point at arc distance s ahead: the lane of the road under the car, then the outgoing lane. */
+  function guideCitySample(cue: Cue, fx: number, fz: number, s: number, out: { x: number; z: number; dx: number; dz: number }): boolean {
+    const t = cue.target;
+    if (!t) {
+      out.x = C.x + fx * s;
+      out.z = C.z + fz * s;
+      out.dx = fx;
+      out.dz = fz;
+      return true;
+    }
+    if (cue.kind === 'expressway') {
+      // Follow the curve of the expressway, keeping the lane offset the car has now.
+      const dirZ = t.z >= C.z ? 1 : -1;
+      const lat = C.x - hwX(C.z);
+      const z = C.z + dirZ * s;
+      const x = hwX(z) + lat;
+      const x2 = hwX(z + dirZ * 1.5) + lat;
+      const dx = x2 - x;
+      const dz = dirZ * 1.5;
+      const l = Math.hypot(dx, dz) || 1;
+      out.x = x;
+      out.z = z;
+      out.dx = dx / l;
+      out.dz = dz / l;
+      return true;
+    }
+    const ex = t.x - C.x;
+    const ez = t.z - C.z;
+    const el = Math.hypot(ex, ez);
+    if (el < 0.5) {
+      out.x = C.x + fx * s;
+      out.z = C.z + fz * s;
+      out.dx = fx;
+      out.dz = fz;
+      return true;
+    }
+    // Incoming direction: the road under the car, or straight at the target.
+    const inD = cue.inDir ?? { x: ex / el, z: ez / el };
+    if (cue.kind !== 'junction' || !cue.out) {
+      // Road end or open target: straight along the road, and stop the chain at the target.
+      if (s > el + 4) return false;
+      out.x = C.x + inD.x * s;
+      out.z = C.z + inD.z * s;
+      out.dx = inD.x;
+      out.dz = inD.z;
+      return true;
+    }
+    const ox = cue.out.x;
+    const oz = cue.out.z;
+    const d1 = ex * inD.x + ez * inD.z; // along distance from the car to the junction
+    if (d1 <= 1) {
+      out.x = C.x + ox * s;
+      out.z = C.z + oz * s;
+      out.dx = ox;
+      out.dz = oz;
+      return true;
+    }
+    if (s <= d1) {
+      out.x = C.x + inD.x * s;
+      out.z = C.z + inD.z * s;
+      out.dx = inD.x;
+      out.dz = inD.z;
+      return true;
+    }
+    // Corner where the car's lane meets the left lane of the new road (left-hand traffic).
+    const lx = oz;
+    const lz = -ox; // left of the outgoing direction
+    const laneOff = 2.0;
+    const bx = t.x + lx * laneOff - C.x;
+    const bz = t.z + lz * laneOff - C.z;
+    const den = inD.x * oz - inD.z * ox; // cross(inD, out)
+    let u = d1;
+    if (Math.abs(den) > 0.15) u = (bx * oz - bz * ox) / den; // cross(B - C, out) / cross(inD, out)
+    if (u < 1) u = 1;
+    if (u > d1 + 6) u = d1 + 6;
+    if (s <= u) {
+      out.x = C.x + inD.x * s;
+      out.z = C.z + inD.z * s;
+      out.dx = inD.x;
+      out.dz = inD.z;
+      return true;
+    }
+    out.x = C.x + inD.x * u + ox * (s - u);
+    out.z = C.z + inD.z * u + oz * (s - u);
+    out.dx = ox;
+    out.dz = oz;
+    return true;
+  }
+
+  /** Race: drop the arrows along the cached track route. Returns the count, or corner = true in a drift-heavy corner. */
+  function guideFromRace(steps: number[], scales: number[]): { count: number; corner: boolean } {
+    const pts = guideRacePts;
+    const total = pts.length;
+    if (total < 8) return { count: 0, corner: false };
+    let k = 0;
+    let bd = Infinity;
+    for (let i = 0; i < total; i++) {
+      const dx = pts[i]!.x - C.x;
+      const dz = pts[i]!.z - C.z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < bd) {
+        bd = d2;
+        k = i;
+      }
+    }
+    const at = (i: number) => pts[((i % total) + total) % total]!;
+    const ang = (j: number) => {
+      const a = at(j - 1);
+      const b = at(j + 1);
+      return Math.atan2(b.x - a.x, b.z - a.z);
+    };
+    // Drift-heavy corner: the route turns more than the limit within the next 34 m.
+    const span = Math.max(2, Math.round(34 / Math.max(1, guideRaceStep)));
+    let sum = 0;
+    let prev = ang(k);
+    for (let j = 1; j <= span; j++) {
+      const cur = ang(k + j);
+      let d = cur - prev;
+      while (d > Math.PI) d -= 2 * Math.PI;
+      while (d < -Math.PI) d += 2 * Math.PI;
+      sum += Math.abs(d);
+      prev = cur;
+      if (sum > GUIDE_TURN_LIMIT) return { count: 0, corner: true };
+    }
+    // Walk forward along the route from the nearest point and place one arrow per step.
+    const d0 = Math.sqrt(bd);
+    let j = k;
+    let acc = 0;
+    let count = 0;
+    for (let i = 0; i < steps.length; i++) {
+      const arc = steps[i]! - d0;
+      let guard = 0;
+      while (guard++ < total) {
+        const a = at(j);
+        const b = at(j + 1);
+        const sl = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+        if (acc + sl >= arc) break;
+        acc += sl;
+        j++;
+      }
+      const a = at(j);
+      const b = at(j + 1);
+      const sl = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+      const t = clamp((arc - acc) / sl, 0, 1);
+      const x = a.x + (b.x - a.x) * t;
+      const z = a.z + (b.z - a.z) * t;
+      const ta = at(j - 1);
+      const tb = at(j + 2);
+      let dx = tb.x - ta.x;
+      let dz = tb.z - ta.z;
+      const l = Math.hypot(dx, dz) || 1;
+      dx /= l;
+      dz /= l;
+      guidePut(count, x, z, dx, dz, scales[i]!, steps[i]!);
+      count++;
+    }
+    return { count, corner: false };
+  }
+
+  function updateRoadGuide(): void {
+    const inGame = mode === 'playing' || mode === 'free' || mode === 'chase' || mode === 'race';
+    const lowQ = quality === 'low';
+    if (guideLowQ !== lowQ) {
+      guideLowQ = lowQ;
+      guideMesh.geometry = lowQ ? guideLowGeo : guideHighGeo;
+    }
+    // Night streets: bright cyan glow, just over the bloom line. Daylight circuits: painted cyan.
+    const day = circuitActive() !== null;
+    if (guideDay !== day) {
+      guideDay = day;
+      if (day) guideMat.color.setRGB(0.03, 0.5, 0.82);
+      else guideMat.color.setRGB(0.06, 0.86, 1.12);
+      guideBaseOpacity = 0.92;
+      guideMat.needsUpdate = true;
+    }
+    let why = '';
+    if (!guideOn) why = 'off';
+    else if (!inGame) why = 'not-in-game';
+    else if (alpineActive() || (mode === 'race' && C.x < -650)) why = 'alpine';
+    const steps = lowQ ? GUIDE_STEPS_LOW : GUIDE_STEPS_HIGH;
+    const scales = lowQ ? GUIDE_SCALES_LOW : GUIDE_SCALES_HIGH;
+    let count = 0;
+    if (!why) {
+      if (mode === 'race') {
+        if (guideRacePts.length === 0 || time - guideRaceAt > 1.0) {
+          const r = race.route();
+          if (r.length > 8) {
+            let len = 0;
+            for (let i = 1; i <= r.length; i++) {
+              const a = r[i - 1]!;
+              const b = r[i % r.length]!;
+              len += Math.hypot(b.x - a.x, b.z - a.z);
+            }
+            guideRacePts = r;
+            guideRaceStep = Math.max(1, len / r.length);
+            guideRaceAt = time;
+          } else {
+            why = 'no-route';
+          }
+        }
+        if (!why) {
+          const res = guideFromRace(steps, scales);
+          if (res.corner) why = 'drift-corner';
+          else if (res.count === 0) why = 'no-route';
+          else count = res.count;
+        }
+      } else {
+        if (guideRacePts.length) guideRacePts = [];
+        const fx = -Math.sin(C.heading);
+        const fz = -Math.cos(C.heading);
+        const cue = cueNow ?? nextCue(C.x, C.z, C.heading);
+        for (let i = 0; i < steps.length; i++) {
+          if (!guideCitySample(cue, fx, fz, steps[i]!, guideTmp)) break;
+          guidePut(count, guideTmp.x, guideTmp.z, guideTmp.dx, guideTmp.dz, scales[i]!, steps[i]!);
+          count++;
+        }
+        if (count === 0) why = 'no-route';
+      }
+    } else if (guideRacePts.length && mode !== 'race') {
+      guideRacePts = [];
+    }
+    // Shown arrows; a drift-heavy corner fades them out and back in (about 0.15 s each way).
+    let render = 0;
+    if (!why) {
+      guideFade = Math.min(1, guideFade + 0.105);
+      render = count;
+      if (count > 0) guideLastCount = count;
+    } else if (why === 'drift-corner') {
+      guideFade = Math.max(0, guideFade - 0.105);
+      render = guideFade > 0.02 ? guideLastCount : 0;
+      if (render === 0) guideLastCount = 0;
+    } else {
+      guideFade = 0;
+      guideLastCount = 0;
+    }
+    if (render > 0) {
+      guideMesh.count = render;
+      guideMesh.instanceMatrix.needsUpdate = true;
+      guideMesh.visible = true;
+      guideMat.opacity = guideBaseOpacity * guideFade;
+    } else {
+      guideMesh.visible = false;
+      guideMesh.count = 0;
+    }
+    guideShown = render > 0;
+    guideRendered = render;
+    guideWhy = why || (render > 0 ? '' : 'fade');
+  }
+
+  function roadGuideInfo(): Record<string, unknown> {
+    const arrows: { d: number; x: number; z: number; yaw: number; scale: number }[] = [];
+    for (let i = 0; i < guideRendered && i < guideDbg.length; i++) {
+      const a = guideDbg[i]!;
+      arrows.push({ d: a.d, x: +a.x.toFixed(1), z: +a.z.toFixed(1), yaw: +a.yaw.toFixed(2), scale: +a.scale.toFixed(2) });
+    }
+    const btn = document.getElementById('guideBtn');
+    return {
+      on: guideOn,
+      shown: guideShown,
+      why: guideWhy,
+      mode,
+      quality,
+      shape: guideLowQ ? 'chevron' : 'arrow',
+      blend: guideMat.blending === THREE.AdditiveBlending ? 'additive' : 'normal',
+      color: '#' + guideMat.color.getHexString(),
+      opacity: +guideMat.opacity.toFixed(2),
+      fade: +guideFade.toFixed(2),
+      near: GUIDE_NEAR,
+      span: GUIDE_SPAN,
+      y: +(C.y + GUIDE_Y).toFixed(2),
+      turnLimitDeg: 60,
+      arrows,
+      mesh: guideMesh.name,
+      visible: guideMesh.visible,
+      drawCount: guideMesh.count,
+      btn: !!btn,
+      btnText: btn ? btn.textContent : '',
+      btnOn: !!btn && btn.classList.contains('on'),
+      stored: (() => {
+        try {
+          return localStorage.getItem('neonRainGuide');
+        } catch {
+          return null;
+        }
+      })(),
+    };
+  }
+

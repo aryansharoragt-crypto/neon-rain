@@ -13,6 +13,7 @@
     updateHud(dt);
     updateMiniMap();
     updateRingGuide();
+    updateRoadGuide();
     syncSpikeStrip();
     if (mode === 'race') {
       raceResetTick(dt);
