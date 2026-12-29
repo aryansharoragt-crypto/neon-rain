@@ -4,6 +4,7 @@
   let raceFlashT = 0;
   let raceStuckT = 0;
   let raceBoostT = 0; // short launch / clean-corner boost seconds left
+  let raceGoKick = 0; // 1 at GO, decays: FOV punch off the line
   let raceDraft = false; // tucked behind a car ahead: light slipstream
 
   function clock(t: number): string {
@@ -41,9 +42,10 @@
     }
     if (ev === 'go') {
       // Launch boost: hold the gas through the end of the countdown and the car springs forward.
+      raceGoKick = 1;
       const gasHeld = keys.has('KeyW') || keys.has('ArrowUp') || touchState.gas;
       if (gasHeld) {
-        raceBoostT = 1.3;
+        raceBoostT = 1.6;
         raceDraft = false;
         showToast('<b>LAUNCH BOOST</b> · perfect start', 1100);
       }
@@ -51,7 +53,7 @@
       return;
     }
     if (ev === 'boost') {
-      raceBoostT = Math.max(raceBoostT, 0.9);
+      raceBoostT = Math.max(raceBoostT, 1.1);
       C.nitro = Math.min(1, C.nitro + 0.1);
       raceFlash('BOOST!', 'best');
       audio.chime('gate');
