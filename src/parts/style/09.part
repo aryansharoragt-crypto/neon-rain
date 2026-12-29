@@ -145,3 +145,41 @@ body:is(.alpine-grade, .circuit-day).racing #mapBtn {
     position: static;
   }
 }
+
+/* Race HUD readability: bigger position and timers on a stronger glass plate. */
+.race-hud {
+  background: rgba(6, 10, 20, 0.84);
+  border-color: rgba(130, 236, 255, 0.6);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+}
+.race-cell span {
+  color: #b9c6da;
+  font-size: 0.6rem;
+}
+.race-cell b {
+  font-size: 1.08rem;
+}
+#racePos {
+  font-size: 1.55rem;
+  line-height: 1;
+  text-shadow: 0 0 14px rgba(255, 209, 96, 0.55);
+}
+#raceTime,
+#raceLap {
+  font-size: 1.22rem;
+}
+@media (max-width: 760px) {
+  #racePos {
+    font-size: 1.2rem;
+  }
+  #raceTime,
+  #raceLap {
+    font-size: 0.95rem;
+  }
+  .race-cell b {
+    font-size: 0.9rem;
+  }
+  .race-cell span {
+    font-size: 0.52rem;
+  }
+}
