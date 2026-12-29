@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { alpineSpray } from './alpine';
-import { circuitDef, circuitPts, isCircuitId, type CircuitId } from './circuits';
+import { circuitDef, circuitLayoutInfo, circuitPts, isCircuitId, setCircuitLayout, type CircuitId } from './circuits';
 import { hwX } from './layout';
 import { SHAPE_SPEC, makeCarParts, type CarShape } from './traffic';
 
@@ -11,6 +11,12 @@ import { SHAPE_SPEC, makeCarParts, type CarShape } from './traffic';
 /* ------------------------------------------------------------------ */
 
 export type RaceTrackId = CircuitId | 'alpine';
+/** Lap length option for the four real circuits: the full lap or the short lap. */
+export type RaceLayout = 'full' | 'short';
+/** Short lap is the default race choice; an old or unknown value means short as well. */
+export function raceNormalizeLayout(v: unknown): RaceLayout {
+  return v === 'full' ? 'full' : 'short';
+}
 export type RaceDifficulty = 'easy' | 'normal' | 'hard';
 export type RacePhase = 'idle' | 'countdown' | 'racing' | 'done';
 export type RaceEvent = 'count' | 'go' | 'lap' | 'sector' | 'best' | 'boost';
@@ -48,6 +54,7 @@ export interface RaceSetup {
   track: RaceTrackId;
   bots: number;
   difficulty: RaceDifficulty;
+  layout?: RaceLayout; // circuits only: 'short' (default) or 'full'
   online?: boolean;
   humans?: RaceHuman[]; // >1 entry only for online rooms; default is one local player
 }
@@ -80,6 +87,7 @@ export interface RaceOrderEntry {
 export interface RaceFinishInfo {
   track: RaceTrackId;
   difficulty: RaceDifficulty;
+  layout?: RaceLayout;
   bots: number;
   place: number;
   total: number;
@@ -175,7 +183,7 @@ export interface RaceSystem {
   noteWallHit(): void;
   hud(): RaceHudState;
   finishPlayerNow(): void;
-  /** Reset helper: nearest race-line point facing the right way, or null when there is no race / guest mirror. */
+  /** Reset helper: nearest route point facing the right way, or null when there is no race / guest mirror. */
   respawn(): RaceGridPose | null;
   /** Start the short reset hold: the car is pinned for a moment, then drives again. */
   penalizeReset(): void;
@@ -190,7 +198,7 @@ export interface RaceSystem {
   /** Online guest: true when this race is a mirror of the host's race. */
   isMirror(): boolean;
   /** Online guest: join a race the host runs. */
-  startMirror(setup: { track: RaceTrackId; bots: number; difficulty: RaceDifficulty; humans: RaceHuman[]; youId: string }): RaceGridPose;
+  startMirror(setup: { track: RaceTrackId; bots: number; difficulty: RaceDifficulty; humans: RaceHuman[]; youId: string; layout?: RaceLayout }): RaceGridPose;
   /** Online guest: newest snapshot from the host. */
   applySnapshot(s: RaceSnapshot): void;
   /** Online guest: final order from the host. */

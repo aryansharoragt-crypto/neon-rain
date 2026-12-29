@@ -1,5 +1,5 @@
     }
-    const trackName = raceTrackInfo(info.track).name;
+    const trackName = raceTrackInfo(info.track).name + (info.track !== 'alpine' && info.layout === 'short' ? ' SHORT' : '');
     const diffName = info.difficulty.toUpperCase();
     const winner = info.order[0];
     const me = info.order.find((o) => o.isPlayer);
@@ -44,10 +44,31 @@
     audio.chime(info.place === 1 ? 'finish' : 'gate');
   }
 
-  document.querySelectorAll<HTMLButtonElement>('#raceTrackOpts .race-opt').forEach((b) => {
+  // Delegated: the track cards are rebuilt when the lap length changes (FULL / SHORT).
+  document.getElementById('raceTrackOpts')?.addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>('.race-track');
+    if (!b || !b.dataset.track) return;
+    raceChoice.track = raceNormalizeTrack(b.dataset.track);
+    raceRefreshSetupUi();
+    if (roomIsHost() && room.phase === 'lobby') {
+      netSendRoom();
+      netRefresh();
+    }
+    b.blur();
+  });
+  document.querySelectorAll<HTMLButtonElement>('#raceLapOpts .race-opt').forEach((b) => {
     b.addEventListener('click', () => {
-      raceChoice.track = raceNormalizeTrack(b.dataset.track);
+      raceChoice.layout = raceNormalizeLayout(b.dataset.lap);
+      try {
+        localStorage.setItem(RACE_LAYOUT_KEY, raceChoice.layout);
+      } catch {
+        // Storage off: the choice still holds for this session.
+      }
       raceRefreshSetupUi();
+      if (roomIsHost() && room.phase === 'lobby') {
+        netSendRoom();
+        netRefresh();
+      }
       b.blur();
     });
   });

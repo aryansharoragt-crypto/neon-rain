@@ -6,6 +6,7 @@
       hostId: Net.peerId,
       humans: room.humans.map((h) => ({ id: h.id, name: h.name })),
       track: raceChoice.track,
+      layout: raceNormalizeLayout(raceChoice.layout),
       diff: raceChoice.difficulty,
       bots: roomBotCount(),
       open: room.phase === 'lobby',
@@ -214,3 +215,4 @@
       } else if (room.hostSeen) {
         netHostLeft('The host left the room.');
       }
+    }

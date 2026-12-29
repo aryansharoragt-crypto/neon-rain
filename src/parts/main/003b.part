@@ -22,6 +22,7 @@
     room.humans = hs.slice(0, 6).map((h) => ({ id: String(h.id), name: roomName(String(h.name || 'RACER')) }));
     if (typeof msg.hostId === 'string' && msg.hostId) room.hostId = msg.hostId;
     room.gTrack = raceNormalizeTrack(msg.track);
+    room.gLayout = raceNormalizeLayout(msg.layout);
     room.gDiff = msg.diff === 'easy' || msg.diff === 'hard' ? msg.diff : 'normal';
     room.gBots = Math.max(0, Math.min(6, Math.round(Number(msg.bots) || 0)));
     if (room.phase === 'lobby') netRefresh();
@@ -35,10 +36,11 @@
     room.humans = humans;
     room.left.clear();
     const bots = roomBotCount();
-    const setup: RaceSetup = { track: raceChoice.track, bots, difficulty: raceChoice.difficulty, online: true, humans };
+    const layout = raceNormalizeLayout(raceChoice.layout);
+    const setup: RaceSetup = { track: raceChoice.track, layout, bots, difficulty: raceChoice.difficulty, online: true, humans };
     room.phase = 'race';
     room.endInfo = null;
-    netSend({ t: 'start', humans, setup: { track: raceChoice.track, bots, difficulty: raceChoice.difficulty } });
+    netSend({ t: 'start', humans, setup: { track: raceChoice.track, layout, bots, difficulty: raceChoice.difficulty } });
     startOnlineRace(setup);
   }
 
@@ -70,7 +72,7 @@
 
   /** Guest: the host started a race (or a rematch). */
   function netGuestOnStart(msg: NetWire): void {
-    const su = (msg.setup ?? null) as { track?: unknown; bots?: unknown; difficulty?: unknown } | null;
+    const su = (msg.setup ?? null) as { track?: unknown; layout?: unknown; bots?: unknown; difficulty?: unknown } | null;
     if (!su) return;
     const rawHumans = Array.isArray(msg.humans) ? (msg.humans as RaceHuman[]) : room.humans;
     const humans = rawHumans.slice(0, 6).map((h) => ({ id: String(h.id), name: roomName(String(h.name || 'RACER')) }));
@@ -81,6 +83,8 @@
     room.endInfo = null;
     room.phase = 'race';
     const track: RaceTrackId = raceNormalizeTrack(su.track);
+    const layout: RaceLayout = raceNormalizeLayout(su.layout);
+    room.gLayout = layout;
     const difficulty: RaceDifficulty = su.difficulty === 'easy' || su.difficulty === 'hard' ? su.difficulty : 'normal';
     const bots = Math.max(0, Math.min(5, Math.round(Number(su.bots) || 0), 6 - humans.length));
     audio.ensure();
@@ -94,8 +98,11 @@
     els.fxPanel.classList.add('hidden');
     mode = 'race';
     lastRun = 'race';
-    if (track !== 'alpine') ensureCircuit(track, scene);
-    const g = race.startMirror({ track, bots, difficulty, humans, youId: Net.peerId });
+    if (track !== 'alpine') {
+      setCircuitLayout(layout);
+      ensureCircuit(track, scene);
+    }
+    const g = race.startMirror({ track, layout, bots, difficulty, humans, youId: Net.peerId });
     resetCar(g.x, g.z, g.heading);
     syncUiForMode();
     snapChase();
@@ -135,6 +142,7 @@
     const at = order.findIndex((o) => o.isPlayer);
     const res: RaceFinishInfo = {
       track: raceNormalizeTrack(info.track),
+      layout: raceNormalizeLayout(info.layout),
       difficulty: info.difficulty === 'easy' || info.difficulty === 'hard' ? info.difficulty : 'normal',
       bots: Math.max(0, Number(info.bots) || 0),
       place: at >= 0 ? at + 1 : order.length,
