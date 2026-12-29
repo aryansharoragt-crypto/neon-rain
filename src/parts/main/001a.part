@@ -78,11 +78,13 @@
       return;
     }
     // Off the road (stuck on the pavement) only counts inside the city: the Alpine Pass and the
-    // real circuits have no city streets under the car.
-    const offRoad = !alpineActive() && !circuitActive() && roadDistance(C.x, C.z) > 0.6;
-    if (offRoad && Math.abs(C.speedF) < 1.2 && !race.holding()) raceStuckT += dt;
+    // real circuits have no city streets under the car. On a real circuit, a car that sits still
+    // (beached in gravel or against a barrier) for a few seconds is lifted back to the racing line.
+    const onCircuit = circuitActive() !== null;
+    const offRoad = !alpineActive() && !onCircuit && roadDistance(C.x, C.z) > 0.6;
+    if ((offRoad || onCircuit) && Math.abs(C.speedF) < 1.2 && !race.holding()) raceStuckT += dt;
     else raceStuckT = Math.max(0, raceStuckT - dt * 2);
-    if (raceStuckT > 3.2) {
+    if (raceStuckT > (onCircuit ? 4.5 : 3.2)) {
       raceStuckT = 0;
       resetRaceCar(true);
     }
