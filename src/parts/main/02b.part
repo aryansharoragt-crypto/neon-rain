@@ -288,6 +288,22 @@
       }
     }
 
+    // Real circuits: the barriers keep the car inside the track and its run-off.
+    const cw = circuitWall(C.x, C.z);
+    if (cw) {
+      C.x += cw.nx * cw.pen;
+      C.z += cw.nz * cw.pen;
+      const vn = vx * cw.nx + vz * cw.nz;
+      if (vn < 0) {
+        wallImpact = Math.max(wallImpact, -vn * 0.8);
+        vx -= cw.nx * vn * 1.15;
+        vz -= cw.nz * vn * 1.15;
+        vx *= 0.86;
+        vz *= 0.86;
+        C.scrape = Math.max(C.scrape, 0.4);
+      }
+    }
+
     // ---- raised loop: deck walls keep the car on the deck, and the car follows the ramp height ----
     for (let k = 0; k < 2; k++) {
       const lw = loopWall(C.x, C.z, C.y);
