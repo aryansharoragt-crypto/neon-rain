@@ -14,7 +14,7 @@
     hostSeen: false,
     botsAuto: true,
     botsN: 4,
-    gTrack: 'circuit' as RaceTrackId,
+    gTrack: 'monza' as RaceTrackId,
     gDiff: 'normal' as RaceDifficulty,
     gBots: 0,
     left: new Set<string>(),
