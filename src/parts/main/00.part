@@ -234,6 +234,9 @@ interface RunState {
   dist: number; // metres driven in free roam
 }
 
+/** Payout a run must reach before shaking every unit off counts as a clean escape. */
+const CHASE_TARGET = 30000;
+
 interface ChaseState {
   heat: number; // stars, 0..5 (float; stars are ceil(heat))
   stars: number;
@@ -262,11 +265,13 @@ interface ChaseState {
   puncture: number;
   escapeT: number;
   escaped: boolean;
+  goalHit: boolean; // payout reached the escape target
+  lowPayNote: boolean; // the "not enough payout" message was already shown for this cool-down
 }
 
 const newChase = (): ChaseState => ({
   heat: 0, stars: 0, peakStars: 0, payout: 0, time: 0, shaken: 0, unseen: 0, copTimer: 0, bust: 0, redNode: -1, wallCd: 0, seen: false, pinned: false, siren: 0,
-  streak: 0, streakT: 0, nearMisses: 0, spikeCd: 8, spikeT: 0, spikeX: 0, spikeZ: 0, spikeYaw: 0, spikeW: 0, puncture: 0, escapeT: 0, escaped: false,
+  streak: 0, streakT: 0, nearMisses: 0, spikeCd: 8, spikeT: 0, spikeX: 0, spikeZ: 0, spikeYaw: 0, spikeW: 0, puncture: 0, escapeT: 0, escaped: false, goalHit: false, lowPayNote: false,
 });
 
 async function boot() {
@@ -402,6 +407,17 @@ async function boot() {
       streak.className = 'chase-streak';
       row.insertBefore(pct, payoutBox);
       row.insertBefore(streak, payoutBox);
+    }
+    // Escape goal: payout earned against the $30,000 needed for a clean escape.
+    const chud = document.getElementById('chaseHud');
+    if (chud && !document.getElementById('chaseGoal')) {
+      const goal = document.createElement('div');
+      goal.id = 'chaseGoal';
+      goal.className = 'chase-goal';
+      goal.innerHTML =
+        '<div class="chase-goal-head"><span id="chaseGoalLabel">ESCAPE TARGET</span><b id="chaseGoalText">$0 / $30,000</b></div>' +
+        '<div class="chase-goal-bar"><i id="chaseGoalFill"></i></div>';
+      chud.appendChild(goal);
     }
   })();
 
