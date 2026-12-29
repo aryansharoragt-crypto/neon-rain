@@ -139,16 +139,18 @@
       pushMul = 1 + GEAR_PUSH_GAIN * (C.shiftT / GEAR_PUSH_TIME);
     }
     // Race mode: launch boost off the line and the clean-corner boost, plus a light slipstream.
-    if (mode === 'race' && raceBoostT > 0) raceBoostT = Math.max(0, raceBoostT - dt);
-    const raceBoost = mode === 'race' && gas && raceBoostT > 0;
-    const draft = mode === 'race' && gas && raceDraft && speedF > 12;
-    const maxF = boosting ? 62 : raceBoost ? 55 : punctured ? 34 : 48;
+    // Race cars run hotter than the street car: a higher top end and a harder launch feel fast.
+    const raceMode = mode === 'race';
+    if (raceMode && raceBoostT > 0) raceBoostT = Math.max(0, raceBoostT - dt);
+    const raceBoost = raceMode && gas && raceBoostT > 0;
+    const draft = raceMode && gas && raceDraft && speedF > 12;
+    const maxF = boosting ? (raceMode ? 72 : 62) : raceBoost ? (raceMode ? 66 : 55) : punctured ? 34 : raceMode ? 56 : 48;
     let accel = 0;
     if (gas) {
       if (speedF < -0.4) accel += 26;
-      else accel += (boosting ? 29 : 22) * (offKind === 'gravel' ? 0.3 : offKind === 'grass' ? 0.55 : 1) * Math.pow(Math.max(0.04, 1 - speedF / maxF), 0.7) * pushMul;
-      if (raceBoost) accel += 11;
-      if (draft) accel += 1.5;
+      else accel += (boosting ? (raceMode ? 37 : 29) : (raceMode ? 31 : 22)) * (offKind === 'gravel' ? 0.3 : offKind === 'grass' ? 0.55 : 1) * Math.pow(Math.max(0.04, 1 - speedF / maxF), 0.7) * pushMul;
+      if (raceBoost) accel += raceMode ? 15 : 11;
+      if (draft) accel += raceMode ? 2.6 : 1.5;
     }
     if (brake) {
       if (speedF > 0.6) accel -= 31;
@@ -258,8 +260,6 @@
           }
           const nx = nlx * c + nlz * s;
           const nz = -nlx * s + nlz * c;
-          C.x += nx * pen;
-          C.z += nz * pen;
           const vn = vx * nx + vz * nz;
           if (vn < 0) {
             wallImpact = Math.max(wallImpact, -vn);
@@ -269,6 +269,8 @@
             vz *= 0.86;
             C.scrape = Math.max(C.scrape, 0.6);
           }
+          C.x += nx * pen;
+          C.z += nz * pen;
         }
       }
       // Poles: lamp posts, signal poles, overpass pillars and loop pillars. The car slides around them.
@@ -286,8 +288,6 @@
           const nx = d > 1e-4 ? dx / d : 1;
           const nz = d > 1e-4 ? dz / d : 0;
           const pen = rr - d;
-          C.x += nx * pen;
-          C.z += nz * pen;
           const vn = vx * nx + vz * nz;
           if (vn < 0) {
             wallImpact = Math.max(wallImpact, -vn * 0.8);
@@ -297,6 +297,8 @@
             vz *= 0.8;
             C.scrape = Math.max(C.scrape, 0.5);
           }
+          C.x += nx * pen;
+          C.z += nz * pen;
         }
       }
     }
