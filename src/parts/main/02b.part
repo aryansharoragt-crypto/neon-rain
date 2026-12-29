@@ -93,6 +93,8 @@
     // Real circuits: what the tyres are on right now (tarmac, kerb, gravel or grass).
     const surf = mode === 'race' && circuitActive() ? circuitSurface(C.x, C.z) : null;
     const offKind: 'gravel' | 'grass' | null = surf && (surf.surface === 'gravel' || surf.surface === 'grass') ? surf.surface : null;
+    // Police chase: cut tyres from a spike strip drag the car down for a few seconds.
+    const punctured = mode === 'chase' && chase.puncture > 0;
 
     const beforeX = C.x;
     const beforeZ = C.z;
@@ -136,11 +138,17 @@
     if (gas && speedF > 0.2 && C.shiftT > 0) {
       pushMul = 1 + GEAR_PUSH_GAIN * (C.shiftT / GEAR_PUSH_TIME);
     }
-    const maxF = boosting ? 62 : 48;
+    // Race mode: launch boost off the line and the clean-corner boost, plus a light slipstream.
+    if (mode === 'race' && raceBoostT > 0) raceBoostT = Math.max(0, raceBoostT - dt);
+    const raceBoost = mode === 'race' && gas && raceBoostT > 0;
+    const draft = mode === 'race' && gas && raceDraft && speedF > 12;
+    const maxF = boosting ? 62 : raceBoost ? 55 : punctured ? 34 : 48;
     let accel = 0;
     if (gas) {
       if (speedF < -0.4) accel += 26;
       else accel += (boosting ? 29 : 22) * (offKind === 'gravel' ? 0.3 : offKind === 'grass' ? 0.55 : 1) * Math.pow(Math.max(0.04, 1 - speedF / maxF), 0.7) * pushMul;
+      if (raceBoost) accel += 11;
+      if (draft) accel += 1.5;
     }
     if (brake) {
       if (speedF > 0.6) accel -= 31;
@@ -156,6 +164,10 @@
       const cst = offKind === 'gravel' ? 4.0 : 3.2;
       accel -= speedF * lin + Math.sign(speedF) * cst;
       if (Math.abs(speedF) > 6) shake = Math.max(shake, offKind === 'gravel' ? 0.3 : 0.16);
+    }
+    if (punctured) {
+      accel -= speedF * 0.24 + Math.sign(speedF) * 2.2;
+      if (Math.abs(speedF) > 5) shake = Math.max(shake, 0.2);
     }
 
     speedF += accel * dt;
