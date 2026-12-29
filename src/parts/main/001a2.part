@@ -51,7 +51,7 @@
     document.body.classList.remove('race-rush');
     roomOnRaceEnd(info);
     const ord = (n: number) => (n === 1 ? '1ST' : n === 2 ? '2ND' : n === 3 ? '3RD' : `${n}TH`);
-    const key = raceBestKey(info.track, info.difficulty);
+    const key = raceBestKey(info.track, info.difficulty, info.layout);
     let bestPrev = 0;
     try {
       bestPrev = Number(localStorage.getItem(key) || 0) || 0;

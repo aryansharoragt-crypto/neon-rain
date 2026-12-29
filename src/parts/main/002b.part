@@ -84,14 +84,7 @@
       b.blur();
     });
   });
-  document.querySelectorAll<HTMLButtonElement>('#raceTrackOpts .race-opt').forEach((b) => {
-    b.addEventListener('click', () => {
-      if (roomIsHost() && room.phase === 'lobby') {
-        netSendRoom();
-        netRefresh();
-      }
-    });
-  });
+  // Track and lap-length clicks are handled by the delegated listeners (001b); they send the room state.
   document.querySelectorAll<HTMLButtonElement>('#raceDiffOpts .race-opt').forEach((b) => {
     b.addEventListener('click', () => {
       if (roomIsHost() && room.phase === 'lobby') {

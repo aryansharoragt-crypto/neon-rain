@@ -22,6 +22,7 @@ interface RaceCourse {
   len: number;
   loop: boolean;
   laps: number;
+  layout?: RaceLayout; // circuits: 'full' or 'short'
   finishS: number; // distance along the course where the race ends (the sprint runs on past the flag)
   curvature: number[]; // 1 / radius (1/m) at each point, 0 on straights
   id: RaceTrackId;

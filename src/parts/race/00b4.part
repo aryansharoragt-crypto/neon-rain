@@ -27,9 +27,9 @@ function courseAlpine(): RaceCourse {
   return c;
 }
 
-function courseFor(id: RaceTrackId): RaceCourse {
+function courseFor(id: RaceTrackId, layout: RaceLayout = 'full'): RaceCourse {
   if (id === 'alpine') return courseAlpine();
-  return courseCircuit(id);
+  return courseCircuit(id, layout);
 }
 
 /** Six grid boxes behind the start line, two columns, pointing down the course. */

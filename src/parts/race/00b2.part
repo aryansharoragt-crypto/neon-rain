@@ -24,12 +24,13 @@ function courseAlt(c: RaceCourse, from: V2, to: V2, segs: Seg[]): RaceAlt {
   return { fromS: courseSNear(c, from.x, from.z), toS: courseSNear(c, to.x, to.z), c: ac };
 }
 
-/** A real circuit: the closed spline layout of the circuit, at its real lap length, starting at the line. */
-function courseCircuit(id: CircuitId): RaceCourse {
-  const def = circuitDef(id);
-  const raw = circuitPts(id).map((q) => ({ x: q.x, z: q.z }));
-  const c = resampleCourse(raw, true, def.laps);
+/** A real circuit: the closed spline layout of the circuit for the chosen lap length, starting at the line. */
+function courseCircuit(id: CircuitId, layout: RaceLayout): RaceCourse {
+  const info = circuitLayoutInfo(id, layout);
+  const raw = circuitPts(id, layout).map((q) => ({ x: q.x, z: q.z }));
+  const c = resampleCourse(raw, true, info.laps);
   c.id = id;
+  c.layout = layout;
   c.zones = [];
   c.alts = [];
   return c;

@@ -39,6 +39,8 @@
 
   function start(next: RaceSetup): RaceGridPose {
     const track: RaceTrackId = raceNormalizeTrack(next.track);
+    // Alpine is a snow sprint: the lap length option does not apply to it.
+    const layout: RaceLayout = track === 'alpine' ? 'full' : raceNormalizeLayout(next.layout);
     const difficulty: RaceDifficulty = next.difficulty === 'easy' || next.difficulty === 'hard' ? next.difficulty : 'normal';
     const hs = (next.humans && next.humans.length ? next.humans : [{ id: 'local', name: 'YOU' }]).slice(0, 6);
     online = !!next.online;
@@ -50,8 +52,10 @@
     const n = online
       ? Math.max(0, Math.min(5, Math.round(Number(next.bots) || 0), 6 - hs.length))
       : Math.max(3, Math.min(5, Math.round(Number(next.bots) || 4)));
-    setup = { track, bots: n, difficulty, online, humans: hs };
-    const c = courseFor(track);
+    setup = { track, layout, bots: n, difficulty, online, humans: hs };
+    // The circuit zone, surface and wall checks must use the same layout as the course.
+    if (track !== 'alpine') setCircuitLayout(layout);
+    const c = courseFor(track, layout);
     course = c;
     const tune = RACE_TUNE[difficulty];
     vlim = limitSpeeds(c, tune.latAccel);

@@ -23,12 +23,16 @@
     if (roomActive()) netLeaveIfActive();
     if (over) raceChoice = { ...raceChoice, ...over };
     raceChoice.track = raceNormalizeTrack(raceChoice.track);
+    raceChoice.layout = raceNormalizeLayout(raceChoice.layout);
     if (raceChoice.difficulty !== 'easy' && raceChoice.difficulty !== 'normal' && raceChoice.difficulty !== 'hard') {
       raceChoice.difficulty = 'normal';
     }
     raceChoice.bots = Math.max(3, Math.min(5, Math.round(Number(raceChoice.bots) || 4)));
     // A real circuit world is built here, before the countdown: the first frame already shows it.
-    if (raceChoice.track !== 'alpine') ensureCircuit(raceChoice.track, scene);
+    if (raceChoice.track !== 'alpine') {
+      setCircuitLayout(raceChoice.layout);
+      ensureCircuit(raceChoice.track, scene);
+    }
     audio.ensure();
     closeRaceSetup();
     city.setGatesVisible(false);
@@ -56,8 +60,10 @@
     updateRaceHud();
     const ti = raceTrackInfo(raceChoice.track);
     const h = race.hud();
-    const lenTxt = ti.loop ? `${ti.laps} laps` : `${h.distLenKm.toFixed(1)} km`;
-    showToast(`<b>${ti.name}</b> · ${lenTxt} · ${raceChoice.bots} bots · ${raceChoice.difficulty.toUpperCase()} · ${ti.blurb.toLowerCase()}`, 3600);
+    const info = raceChoice.track !== 'alpine' ? circuitLayoutInfo(raceChoice.track, raceChoice.layout) : null;
+    const lenTxt = info ? `${raceChoice.layout === 'short' ? 'SHORT' : 'FULL'} · ${info.laps} laps` : `${h.distLenKm.toFixed(1)} km`;
+    const blurb = (info ? info.blurb : ti.blurb).toLowerCase();
+    showToast(`<b>${ti.name}</b> · ${lenTxt} · ${raceChoice.bots} bots · ${raceChoice.difficulty.toUpperCase()} · ${blurb}`, 3600);
   }
 
   function updateRaceHud() {
