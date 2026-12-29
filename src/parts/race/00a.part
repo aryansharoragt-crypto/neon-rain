@@ -210,9 +210,9 @@ export interface RaceTune {
 }
 
 export const RACE_TUNE: Record<RaceDifficulty, RaceTune> = {
-  easy: { top: 32, accel: 9, brake: 12, latAccel: 8.0, spread: 0.05 },
-  normal: { top: 43, accel: 15, brake: 20, latAccel: 12.8, spread: 0.04 },
-  hard: { top: 46, accel: 18.5, brake: 23, latAccel: 16.5, spread: 0.03 },
+  easy: { top: 45, accel: 16, brake: 20, latAccel: 12.0, spread: 0.05 },
+  normal: { top: 54, accel: 23, brake: 27, latAccel: 19.5, spread: 0.04 },
+  hard: { top: 58, accel: 27, brake: 30, latAccel: 22.0, spread: 0.03 },
 };
 
 interface V2 {
