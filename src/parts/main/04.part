@@ -54,10 +54,14 @@
         if (mode !== 'title' && mode !== 'paused') simulate(dt);
         if (inAlpineZone(C.x, C.z)) ensureAlpine();
         alpineFrame(dt, time, camera, C.x, C.z, C.heading, C.speedF);
-        city.group.visible = !alpineActive();
-        pipeline.setAlpineDay(alpineActive());
-        scene.fog = alpineActive() || !cinematic ? null : nightFog;
-        car.setGlow(!alpineActive());
+        const cz = circuitZoneAt(C.x, C.z);
+        if (cz) ensureCircuit(cz, scene);
+        circuitFrame(dt, time, camera);
+        const dayStage = alpineActive() || circuitActive() !== null;
+        city.group.visible = !dayStage;
+        pipeline.setAlpineDay(dayStage);
+        scene.fog = dayStage || !cinematic ? null : nightFog;
+        car.setGlow(!dayStage);
         if (mode === 'race') {
           raceResetTick(dt);
           const fin = race.update(dt, time, { x: C.x, z: C.z, heading: C.heading, speed: C.speedF });
@@ -172,6 +176,7 @@
       resetCar(x, z, heading);
       snapChase();
     },
+    circuit: () => circuitDebug(),
     three: { scene, camera, renderer, pipeline, city, car },
   };
 
