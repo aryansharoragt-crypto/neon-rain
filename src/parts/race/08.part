@@ -16,6 +16,7 @@
     update,
     hitBot,
     bumpBot,
+    noteWallHit,
     hud,
     finishPlayerNow: () => {
       if (course && phase === 'racing') {

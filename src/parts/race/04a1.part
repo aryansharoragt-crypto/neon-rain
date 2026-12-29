@@ -1,4 +1,6 @@
   // Clean corner reward and light rubber band state (set up here, before the race loop uses it).
   let playerBoost = 0; // seconds of clean-corner boost left
   let cornerRun = 0; // seconds spent clean in the current corner
+  let cornerHit = false; // the car touched a wall during the current corner
+  let cornerCd = 0; // seconds before another clean-corner boost can fire (earned, not automatic)
   let botBaseTop: number[] = []; // each bot's own top speed before the light rubber band
