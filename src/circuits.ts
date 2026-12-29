@@ -12,6 +12,17 @@ import { buildCircuitWorld } from './circuitsWorld';
 /* ------------------------------------------------------------------ */
 
 export type CircuitId = 'monza' | 'spa' | 'silverstone' | 'interlagos';
+/** A circuit has two layouts: the full lap and a short lap that keeps the best real corners. */
+export type CircuitLayout = 'full' | 'short';
+
+export interface ShortLayout {
+  length: number; // metres of the shortened loop
+  laps: number; // laps in a short-lap race
+  blurb: string; // setup card line: the corners this short lap keeps
+  keeps: string; // corner names kept, for the setup note
+  drops: string; // corner names left out, for the setup note
+  ctrl: [number, number][]; // control points, start/finish first, in driving order
+}
 
 interface Look {
   skyTop: string;
@@ -115,7 +126,7 @@ const INTERLAGOS_LOOK: Look = {
   groundBase: '#6a8f3a', groundStripe: '#779c42', groundPatch: '#5d8132',
 };
 
-/** The circuits: compact layouts that keep each track's famous corners. */
+/** The circuits: real layouts (clockwise unless noted), real lap lengths. */
 export const CIRCUITS: CircuitDef[] = [
   {
     id: 'monza',
@@ -263,6 +274,107 @@ export const CIRCUITS: CircuitDef[] = [
   },
 ];
 
+/* ------------------------------------------------------------------ */
+/* Short layouts: a shortened loop in the same circuit area that keeps  */
+/* real corners of the full lap (same control points), one long straight */
+/* and at least two tight corners where the clean-corner boost can fire. */
+/* Each loop closes with a new link road, so it never uses missing tarmac.*/
+/* ------------------------------------------------------------------ */
+export const SHORT_LAYOUTS: Record<CircuitId, ShortLayout> = {
+  monza: {
+    length: 1375,
+    laps: 2,
+    blurb: 'RETTIFILO, CURVA GRANDE, ROGGIA, LESMO 1 & 2, NEW BACK STRAIGHT & FINAL LEFT',
+    keeps: 'Variante del Rettifilo, Curva Grande, Variante della Roggia, Lesmo 1, Lesmo 2',
+    drops: 'Serraglio, Variante Ascari, Curva Parabolica',
+    ctrl: [
+      [-40, -160], [60, -160], [150, -160],
+      // Variante del Rettifilo (right-left chicane)
+      [170, -160], [192, -154], [202, -140], [204, -124], [216, -112], [236, -108],
+      // Curva Grande (long right sweeper)
+      [260, -98], [284, -76], [295, -42], [298, -6], [290, 28],
+      // Variante della Roggia (left-right)
+      [268, 46], [246, 52], [236, 68], [246, 88], [270, 95],
+      // Lesmo 1 and Lesmo 2 (rights)
+      [292, 112], [304, 138], [292, 164], [262, 178],
+      // New back straight from Lesmo 2 to a new final left onto the main straight
+      [232, 172], [170, 130], [100, 78], [30, 24], [-40, -30], [-98, -76], [-130, -112],
+      [-138, -140], [-118, -158], [-82, -163],
+    ],
+  },
+  spa: {
+    length: 1835,
+    laps: 2,
+    blurb: 'LA SOURCE, EAU ROUGE, RAIDILLON, KEMMEL, LES COMBES, NEW HAIRPIN, BUS STOP',
+    keeps: 'La Source, Eau Rouge, Raidillon, Kemmel straight, Les Combes, Bus Stop',
+    drops: 'Malmedy, Rivage, Pouhon, Fagnes, Stavelot, Blanchimont',
+    ctrl: [
+      // start/finish straight (north along the west side)
+      [-430, 60], [-430, 0],
+      // La Source hairpin (right)
+      [-434, -44], [-428, -74], [-404, -92], [-378, -80], [-364, -52],
+      // downhill to Eau Rouge (left) and Raidillon (right)
+      [-344, -20], [-314, -2], [-304, 22], [-306, 44], [-282, 54],
+      // Kemmel straight (east)
+      [-200, 54], [-80, 50], [40, 42], [120, 36],
+      // Les Combes (right-left)
+      [164, 28], [194, 34], [202, 58], [226, 70],
+      // New hairpin at the end of Kemmel, then the new return straight west
+      [248, 84], [262, 110], [255, 138], [232, 156],
+      [170, 162], [80, 164], [-20, 166], [-120, 168], [-220, 170], [-310, 170],
+      // Bus Stop chicane onto the start straight
+      [-356, 176], [-396, 180], [-426, 170], [-438, 148], [-414, 128], [-418, 106], [-438, 92],
+    ],
+  },
+  silverstone: {
+    length: 1504,
+    laps: 2,
+    blurb: 'ABBEY, FARM, VILLAGE, AINTREE, COPSE, MAGGOTTS-BECKETTS-CHAPEL, NEW FINAL RIGHT',
+    keeps: 'Abbey, Farm, Village, Aintree, Copse, Maggotts, Becketts, Chapel',
+    drops: 'Wellington straight, Brooklands, Hangar straight, Stowe, Vale, Club (a new slow final right takes its place)',
+    ctrl: [
+      // start/finish straight (west along the south side)
+      [60, 150], [-20, 150], [-100, 150], [-152, 148],
+      // Abbey (right) into Farm (left), heading north
+      [-186, 138], [-212, 116], [-224, 86], [-230, 58], [-256, 40],
+      // Village right bulb, then Aintree left (a slow arc), heading north
+      [-288, 36], [-316, 26], [-334, 2], [-330, -24], [-304, -38],
+      [-280, -40], [-254, -40], [-244.8, -41.8], [-237, -47], [-231.8, -54.8], [-230, -64],
+      // New link north to the top sweep (in place of Wellington and Brooklands)
+      [-226, -92], [-212, -114], [-190, -128], [-160, -134],
+      // Top sweep into Copse and the Maggotts-Becketts-Chapel esses
+      [-126, -154], [-86, -160],
+      [-46, -152], [-10, -140], [30, -148], [70, -164], [112, -158], [150, -138], [178, -106],
+      // New east sweep into a new slow final right onto the pit straight (in place of Hangar, Stowe, Vale, Club)
+      [208, -84], [228, -54], [236, -20], [230, 14], [212, 46], [196, 68], [178, 86], [164, 104], [155, 112],
+      [150, 128], [148, 137], [143, 144], [136, 148], [128, 150], [100, 150],
+    ],
+  },
+  interlagos: {
+    length: 1656,
+    laps: 2,
+    blurb: 'SENNA S, CURVA DO SOL, RETA OPOSTA, NEW HAIRPIN, PINHEIRINHO, MERGULHO, JUNÇÃO',
+    keeps: 'Senna S, Curva do Sol, Reta Oposta, Pinheirinho, Mergulho, Junção',
+    drops: 'Descida do Lago, Ferradura',
+    ctrl: [
+      // start/finish straight heading north along the west, then Senna S (left-right)
+      [-360, 60], [-358, 0], [-348, -50],
+      [-330, -96], [-298, -122], [-264, -112], [-244, -78],
+      // Curva do Sol (long left) heading east
+      [-216, -38], [-176, -8], [-118, 8], [-40, 10],
+      // Reta Oposta (long straight east)
+      [60, 10], [160, 6], [250, 2],
+      // New right hairpin at the end of Reta Oposta (in place of Descida do Lago and Ferradura)
+      [286, 8], [310, 24], [316, 48], [302, 70], [276, 82], [252, 90],
+      // Pinheirinho, Mergulho and Junção (left), back west along the bottom
+      [206, 92], [150, 104],
+      [80, 114], [0, 118], [-100, 114], [-200, 116],
+      // back up to the pit straight
+      [-280, 120], [-330, 112], [-354, 92],
+    ],
+  },
+};
+
 export function circuitDef(id: CircuitId): CircuitDef {
   return CIRCUITS.find((c) => c.id === id) ?? CIRCUITS[0]!;
 }
@@ -360,12 +472,51 @@ function buildPath(def: CircuitDef): PathData {
   return { pts, dirs, curv, len: def.length, step, bbox: { x0, x1, z0, z1 } };
 }
 
-const PATHS = new Map<CircuitId, PathData>();
-function pathOf(id: CircuitId): PathData {
-  let p = PATHS.get(id);
+const PATHS = new Map<string, PathData>();
+
+/** Key of one layout's path data and world (for example 'monza' or 'monza:short'). */
+export function layoutKey(id: CircuitId, layout: CircuitLayout = 'full'): string {
+  return layout === 'short' ? `${id}:short` : id;
+}
+
+/** The definition (path points, length, laps, blurb) of one layout of a circuit. */
+function layoutDef(id: CircuitId, layout: CircuitLayout): CircuitDef {
+  const base = circuitDef(id);
+  if (layout !== 'short') return base;
+  const s = SHORT_LAYOUTS[id];
+  return { ...base, ctrl: s.ctrl, length: s.length, laps: s.laps, blurb: s.blurb, trees: Math.round(base.trees * 0.62) };
+}
+
+/** Lap count, length, blurb and corner names of a layout, for the race setup sheet. */
+export function circuitLayoutInfo(
+  id: CircuitId,
+  layout: CircuitLayout = 'full',
+): { id: CircuitId; layout: CircuitLayout; name: string; blurb: string; laps: number; length: number; keeps: string; drops: string } {
+  const d = circuitDef(id);
+  if (layout !== 'short') return { id, layout: 'full', name: d.name, blurb: d.blurb, laps: d.laps, length: d.length, keeps: d.blurb, drops: '' };
+  const s = SHORT_LAYOUTS[id];
+  return { id, layout: 'short', name: d.name, blurb: s.blurb, laps: s.laps, length: s.length, keeps: s.keeps, drops: s.drops };
+}
+
+// The layout chosen for the current race: the circuit zone, surface and wall checks follow it.
+let selectedLayout: CircuitLayout = 'full';
+
+/** Pick the layout the circuit checks use (called when a race is set up). */
+export function setCircuitLayout(layout: CircuitLayout): void {
+  selectedLayout = layout === 'short' ? 'short' : 'full';
+}
+
+/** The layout in use right now: 'full' or 'short'. */
+export function circuitLayout(): CircuitLayout {
+  return selectedLayout;
+}
+
+function pathOf(id: CircuitId, layout: CircuitLayout = selectedLayout): PathData {
+  const key = layoutKey(id, layout);
+  let p = PATHS.get(key);
   if (!p) {
-    p = buildPath(circuitDef(id));
-    PATHS.set(id, p);
+    p = buildPath(layoutDef(id, layout));
+    PATHS.set(key, p);
   }
   return p;
 }
@@ -432,21 +583,26 @@ export function nearestOn(p: PathData, x: number, z: number): Nearest | null {
   return { i: best, dist, lat: tx * (z - qz) - tz * (x - qx), qx, qz, tx, tz };
 }
 
-/** Full path data of a circuit (points, directions, curvature, bounding box). */
-export function circuitPath(id: CircuitId): PathData {
-  return pathOf(id);
+/** Full path data of a circuit layout (points, directions, curvature, bounding box). */
+export function circuitPath(id: CircuitId, layout?: CircuitLayout): PathData {
+  return pathOf(id, layout);
 }
 
-/** World route of a circuit, one point every ~2.5 m, closed loop (start/finish first). */
-export function circuitPts(id: CircuitId): { x: number; z: number }[] {
-  return pathOf(id).pts;
+/** World route of a circuit layout, one point every ~2.5 m, closed loop (start/finish first). */
+export function circuitPts(id: CircuitId, layout?: CircuitLayout): { x: number; z: number }[] {
+  return pathOf(id, layout).pts;
 }
 
 /** The circuit zone under a world point, or null. */
 export function circuitZoneAt(x: number, z: number): CircuitId | null {
   for (const def of CIRCUITS) {
-    const p = pathOf(def.id);
-    if (x >= p.bbox.x0 - 140 && x <= p.bbox.x1 + 140 && z >= p.bbox.z0 - 140 && z <= p.bbox.z1 + 140) return def.id;
+    const id = def.id;
+    const p = pathOf(id);
+    if (x >= p.bbox.x0 - 140 && x <= p.bbox.x1 + 140 && z >= p.bbox.z0 - 140 && z <= p.bbox.z1 + 140) {
+      // Both layouts of a circuit share the same area: a point inside the full track's box but
+      // far from the short loop still belongs to the circuit (grass around the short loop).
+      return id;
+    }
   }
   return null;
 }
@@ -494,6 +650,8 @@ export function circuitWall(x: number, z: number): { nx: number; nz: number; pen
 
 export interface CircuitWorld {
   def: CircuitDef;
+  layout: CircuitLayout; // the layout this world is built for
+  key: string; // layoutKey(def.id, layout)
   group: THREE.Group;
   sky: THREE.Mesh;
   sun: THREE.Sprite | null;
@@ -502,8 +660,9 @@ export interface CircuitWorld {
   stands: { x: number; z: number; r: number }[]; // grandstand footprints (no trees inside)
 }
 
-const WORLDS = new Map<CircuitId, CircuitWorld>();
+const WORLDS = new Map<string, CircuitWorld>();
 let active: CircuitId | null = null;
+let activeKey: string | null = null;
 let activeWorld: CircuitWorld | null = null;
 
 /** The circuit the camera is in right now (the city and Alpine are hidden then), or null. */
@@ -511,33 +670,37 @@ export function circuitActive(): CircuitId | null {
   return active;
 }
 
-function mkWorld(id: CircuitId, scene: THREE.Scene): CircuitWorld {
+function mkWorld(id: CircuitId, layout: CircuitLayout, scene: THREE.Scene): CircuitWorld {
   const group = new THREE.Group();
-  group.name = `circuit-${id}`;
+  const key = layoutKey(id, layout);
+  group.name = `circuit-${key}`;
   group.visible = false;
   scene.add(group);
-  const w: CircuitWorld = { def: circuitDef(id), group, sky: null as unknown as THREE.Mesh, sun: null, built: false, hills: [], stands: [] };
-  WORLDS.set(id, w);
+  const w: CircuitWorld = { def: layoutDef(id, layout), layout, key, group, sky: null as unknown as THREE.Mesh, sun: null, built: false, hills: [], stands: [] };
+  WORLDS.set(key, w);
   return w;
 }
 
-/** Build a circuit world (idempotent). Heavy: call it before the race needs it. */
-export function ensureCircuit(id: CircuitId, scene: THREE.Scene): void {
-  let w = WORLDS.get(id);
-  if (!w) w = mkWorld(id, scene);
+/** Build a circuit world for the selected layout (idempotent). Heavy: call it before the race needs it. */
+export function ensureCircuit(id: CircuitId, scene: THREE.Scene, layout: CircuitLayout = selectedLayout): void {
+  const key = layoutKey(id, layout);
+  let w = WORLDS.get(key);
+  if (!w) w = mkWorld(id, layout, scene);
   if (w.built) return;
   w.built = true;
   buildCircuitWorld(w);
 }
 
-/** Per-frame: show the circuit the camera is in, move its sky with the camera. */
+/** Per-frame: show the circuit world the camera is in (for the selected layout), move its sky with the camera. */
 export function circuitFrame(_dt: number, _time: number, camera: THREE.Camera): void {
   const cam = camera.position;
   const id = circuitZoneAt(cam.x, cam.z);
-  if (id !== active) {
+  const key = id ? layoutKey(id, selectedLayout) : null;
+  if (id !== active || key !== activeKey) {
     active = id;
-    activeWorld = id ? (WORLDS.get(id) ?? null) : null;
-    for (const w of WORLDS.values()) w.group.visible = w.def.id === id;
+    activeKey = key;
+    activeWorld = key ? (WORLDS.get(key) ?? null) : null;
+    for (const w of WORLDS.values()) w.group.visible = w.key === key;
     document.body.classList.toggle('circuit-day', id !== null);
   }
   const w = activeWorld;
@@ -555,8 +718,10 @@ export function circuitFrame(_dt: number, _time: number, camera: THREE.Camera): 
 export function circuitDebug(): unknown {
   return {
     active,
-    built: [...WORLDS.values()].filter((w) => w.built).map((w) => w.def.id),
-    defs: CIRCUITS.map((d) => ({ id: d.id, name: d.name, len: d.length, origin: d.origin })),
+    layout: selectedLayout,
+    built: [...WORLDS.values()].filter((w) => w.built).map((w) => w.key),
+    defs: CIRCUITS.map((d) => ({ id: d.id, name: d.name, len: d.length, origin: d.origin, shortLen: SHORT_LAYOUTS[d.id].length, shortLaps: SHORT_LAYOUTS[d.id].laps })),
+    pathLen: active ? pathOf(active).len : 0,
     hills: activeWorld ? activeWorld.hills : [],
     stands: activeWorld ? activeWorld.stands : [],
   };
