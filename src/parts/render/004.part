@@ -3,8 +3,8 @@
         // frame. The composer swaps its two buffers, so renderTarget2 is not always that one;
         // sampling the wrong one is a WebGL feedback loop and the whole view goes black.
         vol.uniforms.tDepth!.value = composer.readBuffer.depthTexture;
-        // No radial speed blur in the Alpine daylight stage.
-        grade.uniforms.uSpeed!.value = alpineDay ? 0 : speed01;
+        // No radial speed blur in the Alpine daylight stage, except in a race on MEDIUM/HIGH.
+        grade.uniforms.uSpeed!.value = alpineDay && !pipeline.daySpeedFx ? 0 : speed01;
         composer.render(dt);
       } else {
         renderer.setRenderTarget(null);

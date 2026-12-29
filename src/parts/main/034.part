@@ -1,7 +1,9 @@
-    audio.update(clamp(Math.abs(C.speedF) / 58, 0, 1), throttle, C.boosting);
+    audio.update(clamp(Math.abs(C.speedF) / (mode === 'race' ? 55 : 58), 0, 1), throttle, C.boosting);
     audio.setSiren(mode === 'chase' && !document.hidden ? chase.siren : 0);
 
     const speed01 = clamp(Math.abs(C.speedF) / 58, 0, 1);
+    // Races get the speed blur in daylight too, on MEDIUM and HIGH only.
+    pipeline.daySpeedFx = mode === 'race' && quality !== 'low' && cinematic;
     if (cinematic) setRainSpeed(pipeline, speed01, camera, time);
     fwd2.copy(lastForward);
     pipeline.startFrame(camera, car.root.position, fwd2, time, speed01);
