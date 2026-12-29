@@ -74,7 +74,7 @@ import { MAX_VOL_LIGHTS } from './shaders';
 import { districtName } from './districts';
 import { DISTRICT_BOXES } from './districtprops';
 import { QUALITY, QUALITY_LABEL, detectHardware, isQualityPref, loadQualityPref, qualityDpr, saveQualityPref, type QualityId, type QualityPref } from './quality';
-import { drawMinimapBase, junctionWays, nextCue, routeCue, wayfindInstances, type Cue } from './wayfind';
+import { drawMinimapBase, junctionWays, minimapFit, nextCue, routeCue, wayfindInstances, type Cue } from './wayfind';
 
 type Mode = 'title' | 'playing' | 'paused' | 'result' | 'free' | 'chase' | 'race';
 type RunKind = 'gate' | 'free' | 'chase' | 'race';
@@ -235,7 +235,7 @@ interface RunState {
 }
 
 interface ChaseState {
-  heat: number; // stars, 0..5 (float; stars = ceil(heat))
+  heat: number; // stars, 0..5 (float; stars are ceil(heat))
   stars: number;
   peakStars: number;
   payout: number;
@@ -249,10 +249,24 @@ interface ChaseState {
   seen: boolean;
   pinned: boolean;
   siren: number;
+  // Chase fun: near-miss streak, spike strips, cut tyres and a clean-escape finish.
+  streak: number;
+  streakT: number;
+  nearMisses: number;
+  spikeCd: number;
+  spikeT: number;
+  spikeX: number;
+  spikeZ: number;
+  spikeYaw: number;
+  spikeW: number;
+  puncture: number;
+  escapeT: number;
+  escaped: boolean;
 }
 
 const newChase = (): ChaseState => ({
   heat: 0, stars: 0, peakStars: 0, payout: 0, time: 0, shaken: 0, unseen: 0, copTimer: 0, bust: 0, redNode: -1, wallCd: 0, seen: false, pinned: false, siren: 0,
+  streak: 0, streakT: 0, nearMisses: 0, spikeCd: 8, spikeT: 0, spikeX: 0, spikeZ: 0, spikeYaw: 0, spikeW: 0, puncture: 0, escapeT: 0, escaped: false,
 });
 
 async function boot() {
@@ -366,3 +380,31 @@ async function boot() {
   pipeline.setCinematic(true);
   // Night fog object (the city switches it on in Cinematic view); Alpine daylight runs without it.
   const nightFog = scene.fog;
+  // ---- Extra chase UI (built here so the page markup stays untouched) ----
+  // Screen-edge patrol strobe, bust percentage and near-miss streak label.
+  (() => {
+    const hud = document.getElementById('hud');
+    if (hud && !document.getElementById('chaseFlash')) {
+      const flash = document.createElement('div');
+      flash.id = 'chaseFlash';
+      flash.setAttribute('aria-hidden', 'true');
+      hud.appendChild(flash);
+    }
+    const payoutBox = document.getElementById('chasePayoutBox');
+    const row = payoutBox?.parentElement;
+    if (row && !document.getElementById('chaseBustPct')) {
+      const pct = document.createElement('span');
+      pct.id = 'chaseBustPct';
+      pct.className = 'chase-bust-pct';
+      pct.textContent = '0%';
+      const streak = document.createElement('span');
+      streak.id = 'chaseStreak';
+      streak.className = 'chase-streak';
+      row.insertBefore(pct, payoutBox);
+      row.insertBefore(streak, payoutBox);
+    }
+  })();
+
+  // Near-miss bookkeeping for the police chase (reset with every new chase).
+  let nearMissCd: Record<number, number> = {};
+  let nearMissGlobalCd = 0;
