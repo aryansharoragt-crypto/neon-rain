@@ -7,6 +7,7 @@
     if (cinematic) setRainSpeed(pipeline, speed01, camera, time);
     fwd2.copy(lastForward);
     pipeline.startFrame(camera, car.root.position, fwd2, time, speed01);
+    sceneryFrame(dt, time, dayStage); // landmarks, skyline, searchlights and fireworks
     pipeline.render(camera, time, dt);
 
     updateHud(dt);
