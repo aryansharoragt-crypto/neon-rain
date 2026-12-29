@@ -1,0 +1,135 @@
+  /* ---------------- Night scenery: Ferris wheel and observation tower ---------------- */
+  // Both landmarks stand outside the playable world edge (WORLD maxZ 433 / maxX 633), so no
+  // landmark can ever sit on a lane, a race line or a gate. They use fog-free glow so they
+  // read from far away through the city haze.
+  const scenRoot = new THREE.Group();
+  scenRoot.name = 'night-scenery';
+  scene.add(scenRoot);
+  const scenDummy = new THREE.Object3D();
+  let scenSeed = 20260;
+  const srand = () => {
+    scenSeed = (scenSeed * 1664525 + 1013904223) >>> 0;
+    return scenSeed / 4294967296;
+  };
+
+  // Ferris wheel: north of the outer ring, on the ring west street axis, so it fills the street-end vista.
+  const WHEEL = { x: -190, z: 614, r: 56, hub: 64 };
+  const wheelBase = new THREE.Group();
+  wheelBase.position.set(WHEEL.x, 0, WHEEL.z);
+  scenRoot.add(wheelBase);
+  const wheelRot = new THREE.Group();
+  wheelRot.position.set(0, WHEEL.hub, 0);
+  wheelBase.add(wheelRot);
+  const wheelSolid = new THREE.MeshBasicMaterial({ color: 0x1d2c4a, fog: false });
+  const wheelRim = new THREE.Mesh(new THREE.TorusGeometry(WHEEL.r, 0.55, 6, 72), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 0.45, 1.45), toneMapped: false, fog: false }));
+  wheelRot.add(wheelRim);
+  const wheelRim2 = new THREE.Mesh(new THREE.TorusGeometry(WHEEL.r - 11, 0.32, 5, 56), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.35, 1.3, 1.9), toneMapped: false, fog: false }));
+  wheelRot.add(wheelRim2);
+  {
+    const pts: number[] = [];
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * Math.PI * 2;
+      pts.push(Math.cos(a) * 2.2, Math.sin(a) * 2.2, 0, Math.cos(a) * (WHEEL.r - 0.4), Math.sin(a) * (WHEEL.r - 0.4), 0);
+    }
+    const sg = new THREE.BufferGeometry();
+    sg.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+    const spokes = new THREE.LineSegments(sg, new THREE.LineBasicMaterial({ color: 0x8fa9dc, fog: false, transparent: true, opacity: 0.85 }));
+    spokes.frustumCulled = false;
+    wheelRot.add(spokes);
+  }
+  {
+    // Four support legs (A-frame both sides) as one instanced draw.
+    const legs = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), wheelSolid, 4);
+    const legLen = Math.hypot(34, WHEEL.hub);
+    const legAng = Math.atan2(34, WHEEL.hub);
+    let li = 0;
+    for (const side of [-1, 1]) {
+      for (const zs of [-5, 5]) {
+        scenDummy.position.set(side * 17, WHEEL.hub / 2, zs);
+        scenDummy.rotation.set(0, 0, side * legAng);
+        scenDummy.scale.set(1.5, legLen, 1.5);
+        scenDummy.updateMatrix();
+        legs.setMatrixAt(li++, scenDummy.matrix);
+      }
+    }
+    legs.frustumCulled = false;
+    wheelBase.add(legs);
+  }
+  // Cabins ride the rim and stay upright (updated in sceneryFrame).
+  const CABIN_N = 20;
+  const cabins = new THREE.InstancedMesh(new THREE.BoxGeometry(5.4, 4.0, 4.2), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false, fog: false }), CABIN_N);
+  {
+    const cabinCols = [new THREE.Color(2.6, 1.55, 0.45), new THREE.Color(2.6, 0.5, 1.4), new THREE.Color(0.45, 1.7, 2.3), new THREE.Color(2.6, 2.0, 1.6)];
+    for (let i = 0; i < CABIN_N; i++) cabins.setColorAt(i, cabinCols[i % cabinCols.length]!);
+    if (cabins.instanceColor) cabins.instanceColor.needsUpdate = true;
+    cabins.frustumCulled = false;
+    wheelBase.add(cabins);
+  }
+  // Rim, inner ring and hub bulbs: one additive point cloud, reflected in the wet road.
+  const wheelBulbs = (() => {
+    const pos: number[] = [];
+    const col: number[] = [];
+    const palette = [[2.6, 0.5, 1.5], [0.4, 1.6, 2.3], [2.6, 1.7, 0.5], [2.4, 1.5, 2.2]];
+    const add = (r: number, n: number, z: number, k: number, phase: number) => {
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2 + phase;
+        pos.push(Math.cos(a) * r, Math.sin(a) * r, z);
+        const c = palette[(i + phase) % palette.length]!;
+        col.push(c[0]! * k, c[1]! * k, c[2]! * k);
+      }
+    };
+    add(WHEEL.r, 96, 0.5, 1, 0);
+    add(WHEEL.r - 11, 40, 0.5, 0.8, 1);
+    add(2.6, 8, 0.9, 1, 2);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    const m = new THREE.PointsMaterial({ size: 9, map: tex.glow, vertexColors: true, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true, toneMapped: false, fog: false });
+    const p = new THREE.Points(g, m);
+    p.frustumCulled = false;
+    p.layers.enable(REFLECT_LAYER);
+    wheelRot.add(p);
+    return p;
+  })();
+
+  // Observation tower north of the outer ring road, on the skyline side.
+  const TOWER = { x: 196, z: 620, h: 220 };
+  const towerBase = new THREE.Group();
+  towerBase.position.set(TOWER.x, 0, TOWER.z);
+  scenRoot.add(towerBase);
+  const towerMat = new THREE.MeshBasicMaterial({ color: 0x1b2a48, fog: false });
+  const towerShaft = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 9, TOWER.h, 10, 1, true), towerMat);
+  towerShaft.position.y = TOWER.h / 2;
+  towerBase.add(towerShaft);
+  {
+    const ringGeo = new THREE.TorusGeometry(1, 0.11, 6, 28);
+    ringGeo.rotateX(Math.PI / 2);
+    const rings = new THREE.InstancedMesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false, fog: false }), 8);
+    const rc = [new THREE.Color(0.4, 1.6, 2.3), new THREE.Color(2.6, 0.5, 1.5), new THREE.Color(2.6, 1.6, 0.5)];
+    for (let i = 0; i < 8; i++) {
+      const y = 60 + i * 20;
+      const rr = 9 - (y / TOWER.h) * 6.4 + 0.5;
+      scenDummy.position.set(0, y, 0);
+      scenDummy.rotation.set(0, 0, 0);
+      scenDummy.scale.set(rr, 1, rr);
+      scenDummy.updateMatrix();
+      rings.setMatrixAt(i, scenDummy.matrix);
+      rings.setColorAt(i, rc[i % 3]!);
+    }
+    if (rings.instanceColor) rings.instanceColor.needsUpdate = true;
+    rings.frustumCulled = false;
+    towerBase.add(rings);
+    const pod = new THREE.Mesh(new THREE.CylinderGeometry(8.6, 7, 7, 12), towerMat);
+    pod.position.y = TOWER.h - 34;
+    towerBase.add(pod);
+  }
+  const towerBeacon = (() => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute([0, TOWER.h + 3, 0, 0, TOWER.h - 34, 0], 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute([2.9, 0.5, 0.4, 2.8, 2.1, 1.4], 3));
+    const m = new THREE.PointsMaterial({ size: 12, map: tex.glow, vertexColors: true, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true, toneMapped: false, fog: false });
+    const p = new THREE.Points(g, m);
+    p.frustumCulled = false;
+    towerBase.add(p);
+    return p;
+  })();
