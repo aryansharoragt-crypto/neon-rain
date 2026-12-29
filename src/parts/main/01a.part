@@ -55,7 +55,7 @@
     }
     const kmh = Math.round(Math.abs(C.speedF) * 3.6);
     hudText(els.speed, 'speed', String(kmh));
-    hudWidth(els.speedFill, 'speedW', `${clamp((kmh / 230) * 100, 0, 100)}%`);
+    hudWidth(els.speedFill, 'speedW', `${clamp((kmh / 260) * 100, 0, 100)}%`);
     hudWidth(els.nitroFill, 'nitroW', `${Math.round(C.nitro * 100)}%`);
     hudText(els.gear, 'gear', String(C.gear));
     if (mode === 'chase') {
@@ -160,11 +160,13 @@
     const rz = fx;
     // Low, close chase camera: the coupe fills the lower centre of the frame
     // with the wing and tail bar in view, the street rising behind it.
-    const back = 7.0 + s01 * 2.2;
-    const height = 2.5 + s01 * 0.42;
+    // A race camera pulls back a little more and drops lower at speed for a faster feel.
+    const raceCam = mode === 'race' ? 1 : 0;
+    const back = 7.0 + s01 * 2.2 + raceCam * s01 * 1.35;
+    const height = 2.5 + s01 * 0.42 - raceCam * s01 * 0.28;
     const lat = clamp(-C.speedR * 0.085, -0.95, 0.95);
     camPos.set(C.x - fx * back + rx * lat, C.y + height, C.z - fz * back + rz * lat);
-    const lookAhead = 10 + s01 * 12;
+    const lookAhead = 10 + s01 * 12 + raceCam * s01 * 4;
     camLook.set(C.x + fx * lookAhead, C.y + 0.95, C.z + fz * lookAhead);
   }
 
