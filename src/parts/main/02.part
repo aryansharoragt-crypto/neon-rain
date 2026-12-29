@@ -1,6 +1,6 @@
     els.resultNote.textContent = chase.escaped
-      ? `You hit the $30,000 target and lost every unit after ${chase.time.toFixed(1)} seconds at ${chase.peakStars} of 5 stars. Clean escape bonus +$400. ${isBest ? 'New best chase payout.' : 'Go again for a bigger payday.'}`
-      : `The units boxed you in after ${chase.time.toFixed(1)} seconds at ${chase.peakStars} of 5 stars with $${fmt(Math.max(0, payout - 400))} of the $30,000 escape target. ${isBest ? 'New best chase payout.' : 'Push your luck again: break line of sight to shake them off.'}`;
+      ? `You hit the $30,000 target and lost every unit after ${chase.time.toFixed(1)} seconds at ${chase.peakStars} of 5 stars. Escape bonus +$400. ${chase.cleanBonus > 0 ? `Clean run bonus +$${chase.cleanBonus}: no car hits, no spike strips.` : `No clean bonus: car hits ${chase.carHits}, spike strips ${chase.spikeHits}.`} ${isBest ? 'New best chase payout.' : 'Go again for a bigger payday.'}`
+      : `The units boxed you in after ${chase.time.toFixed(1)} seconds at ${chase.peakStars} of 5 stars with $${fmt(Math.max(0, payout - 400 - chase.cleanBonus))} of the $30,000 escape target. ${isBest ? 'New best chase payout.' : 'Push your luck again: break line of sight to shake them off.'}`;
     els.resL1.textContent = 'PAYOUT';
     els.resL2.textContent = 'SHAKEN OFF';
     els.resL3.textContent = 'TOP SPEED';
@@ -22,7 +22,7 @@
     mode = 'result';
     lastRun = 'free';
     const distM = Math.round(run.dist);
-    const score = Math.floor(run.dist) + run.gatesDone * 250;
+    const score = Math.floor(run.dist) + run.gatesDone * 250 + (run.bonus ?? 0);
     const isBest = distM > bestFree;
     if (isBest) {
       bestFree = distM;
@@ -202,6 +202,7 @@
       run.score = Math.max(0, run.score - 60);
       showToast('<b>TRAFFIC HIT</b> · −1.2 s · −60 score', 1500);
     } else if (mode === 'chase') {
+      chase.carHits += 1;
       chase.heat = Math.min(5, chase.heat + 0.5);
       chase.payout = Math.max(0, chase.payout - 70);
       chase.streak = 0;
@@ -245,22 +246,40 @@
     }
   }
 
-  /** Put a spike strip across the road ahead of the car at high heat. */
+  /** Put a spike strip on the player's side of the road ahead at high heat. The other side stays open. */
   function deploySpike(p: { x: number; z: number; heading: number }): void {
     const fx = -Math.sin(p.heading);
     const fz = -Math.cos(p.heading);
-    const ax = p.x + fx * 62;
-    const az = p.z + fz * 62;
+    const ahead = 80; // far enough to read it and steer around it
+    const ax = p.x + fx * ahead;
+    const az = p.z + fz * ahead;
+    // Only the road the car is driving along: a cross street at a junction must never grab the strip.
+    const alongZ = Math.abs(fz) > Math.abs(fx); // heading is mostly north/south: a vertical road
     let best: { x: number; z: number; yaw: number; w: number; d: number } | null = null;
-    for (const v of VROADS) {
-      if (az < v.z0 - 4 || az > v.z1 + 4) continue;
-      const d = Math.abs(ax - v.pos);
-      if (d <= 9 && (!best || d < best.d)) best = { x: v.pos, z: az, yaw: 0, w: Math.min(v.half * 1.9, 22), d };
-    }
-    for (const h of HROADS) {
-      if (ax < h.x0 - 4 || ax > h.x1 + 4) continue;
-      const d = Math.abs(az - h.pos);
-      if (d <= 9 && (!best || d < best.d)) best = { x: ax, z: h.pos, yaw: Math.PI / 2, w: Math.min(h.half * 1.9, 22), d };
+    if (alongZ) {
+      for (const v of VROADS) {
+        if (Math.abs(p.x - v.pos) > v.half || p.z < v.z0 || p.z > v.z1) continue;
+        if (az < v.z0 + 8 || az > v.z1 - 8) continue;
+        if (Math.abs(ax - v.pos) > v.half) continue;
+        const d = Math.abs(ax - v.pos);
+        const w = clamp(v.half * 0.9, 4.5, 7.5); // about 45% of the road: a clear side stays open
+        const lat = p.x - v.pos;
+        const side = lat >= 0.8 ? 1 : lat <= -0.8 ? -1 : 1;
+        const cx = v.pos + side * (v.half - w * 0.5 - 0.7);
+        if (!best || d < best.d) best = { x: cx, z: az, yaw: 0, w, d };
+      }
+    } else {
+      for (const h of HROADS) {
+        if (Math.abs(p.z - h.pos) > h.half || p.x < h.x0 || p.x > h.x1) continue;
+        if (ax < h.x0 + 8 || ax > h.x1 - 8) continue;
+        if (Math.abs(az - h.pos) > h.half) continue;
+        const d = Math.abs(az - h.pos);
+        const w = clamp(h.half * 0.9, 4.5, 7.5);
+        const lat = p.z - h.pos;
+        const side = lat >= 0.8 ? 1 : lat <= -0.8 ? -1 : 1;
+        const cz = h.pos + side * (h.half - w * 0.5 - 0.7);
+        if (!best || d < best.d) best = { x: ax, z: cz, yaw: Math.PI / 2, w, d };
+      }
     }
     if (!best) {
       chase.spikeCd = 1.5;
@@ -272,8 +291,60 @@
     chase.spikeW = best.w;
     chase.spikeT = 16;
     chase.spikeCd = 13;
-    showToast('<b>SPIKE STRIP AHEAD</b> · stay off the strip', 1800);
+    showToast('<b>SPIKE STRIP AHEAD</b> · move to the open side', 1900);
     audio.chime('start');
+  }
+
+  /** Light HUD flash: a gold pulse on the score and a short note. */
+  function nearFlash(html: string): void {
+    if (els.score) {
+      els.score.classList.remove('nm');
+      void els.score.offsetWidth;
+      els.score.classList.add('nm');
+      window.clearTimeout(nearFlashT);
+      nearFlashT = window.setTimeout(() => els.score?.classList.remove('nm'), 1150);
+    }
+    showToast(html, 1300);
+  }
+
+  /** City near miss (gate run and free roam): passing traffic or a wall at speed pays a little. */
+  function updateCityNearMiss(dt: number, p: { x: number; z: number }, speedAbs: number, wallClear: number): void {
+    nearMissGlobalCd = Math.max(0, nearMissGlobalCd - dt);
+    wallNearCd = Math.max(0, wallNearCd - dt);
+    if (speedAbs < NM_MIN_SPEED) return;
+    if (nearMissGlobalCd <= 0) {
+      const lim = NM_TRAFFIC_DIST * NM_TRAFFIC_DIST;
+      for (const tc of traffic.cars) {
+        const ndx = tc.x - p.x;
+        const ndz = tc.z - p.z;
+        if (ndx * ndx + ndz * ndz > lim) continue;
+        if ((nearMissCd[tc.id] ?? 0) > time) continue;
+        if ((trafficHitCd[tc.id] ?? -1) > time) continue;
+        nearMissCd[tc.id] = time + NM_CAR_CD;
+        nearMissGlobalCd = NM_GLOBAL_CD;
+        cityNearCount += 1;
+        cityNearMiss('traffic');
+        return;
+      }
+    }
+    // A wall miss: body close to a building or pole, moving fast, not touching it.
+    if (wallNearCd <= 0 && wallClear >= 0 && wallClear < NM_WALL_CLEAR && speedAbs > 14) {
+      wallNearCd = 1.8;
+      wallNearCount += 1;
+      cityNearMiss('wall');
+    }
+  }
+
+  function cityNearMiss(kind: 'traffic' | 'wall'): void {
+    const pts = kind === 'traffic' ? NM_TRAFFIC_REWARD : NM_WALL_REWARD;
+    if (mode === 'playing') {
+      run.score += pts;
+    } else {
+      run.bonus = (run.bonus ?? 0) + pts;
+    }
+    shake = Math.max(shake, 0.05);
+    audio.chime('gate');
+    nearFlash(kind === 'traffic' ? `<b>NEAR MISS</b> · +${pts}` : `<b>WALL MISS</b> · +${pts}`);
   }
 
   function updateChaseLogic(
@@ -281,6 +352,7 @@
     p: { x: number; z: number; vx: number; vz: number; heading: number; speed: number },
     speedAbs: number,
     wallImpact: number,
+    wallClear: number,
   ) {
     if (mode !== 'chase') return;
     chase.time += dt;
@@ -299,12 +371,13 @@
     chase.spikeCd = Math.max(0, chase.spikeCd - dt);
     chase.spikeT = Math.max(0, chase.spikeT - dt);
     nearMissGlobalCd = Math.max(0, nearMissGlobalCd - dt);
+    wallNearCd = Math.max(0, wallNearCd - dt);
     // Near miss: squeeze past a traffic car at speed without touching it.
     if (speedAbs > 12 && nearMissGlobalCd <= 0) {
       for (const tc of traffic.cars) {
         const ndx = tc.x - p.x;
         const ndz = tc.z - p.z;
-        if (ndx * ndx + ndz * ndz > 13.7) continue; // within 3.7 m
+        if (ndx * ndx + ndz * ndz > NM_TRAFFIC_DIST * NM_TRAFFIC_DIST) continue;
         if ((nearMissCd[tc.id] ?? 0) > time) continue;
         if ((trafficHitCd[tc.id] ?? -1) > time) continue;
         nearMissCd[tc.id] = time + 2.4;
@@ -320,6 +393,15 @@
         break;
       }
     }
+    // Wall miss: brush past a building at speed without touching it.
+    if (wallNearCd <= 0 && wallClear >= 0 && wallClear < NM_WALL_CLEAR && speedAbs > 14 && wallImpact < 0.6) {
+      wallNearCd = 1.8;
+      wallNearCount += 1;
+      chase.payout += 25;
+      shake = Math.max(shake, 0.05);
+      audio.chime('gate');
+      showToast('<b>WALL MISS</b> · +$25', 1100);
+    }
     // Spike strips: heat 4 and 5 bring one out on the road ahead.
     if (chase.spikeT <= 0 && chase.spikeCd <= 0 && chase.stars >= 4) deploySpike(p);
     if (chase.spikeT > 0 && chase.puncture <= 0) {
@@ -333,6 +415,7 @@
         chase.puncture = 3.4;
         chase.spikeT = 0;
         chase.spikeCd = 14;
+        chase.spikeHits += 1;
         chase.bust = Math.min(1, chase.bust + 0.2);
         chase.heat = Math.min(5, chase.heat + 0.15);
         shake = Math.max(shake, 0.4);
