@@ -50,6 +50,9 @@
     playerAirTop = 0;
     playerAirLen = 0;
     resetHold = 0;
+    playerBoost = 0;
+    cornerRun = 0;
+    botBaseTop = [];
     const pg = grid[n]!;
     let s0 = courseAt(pg, c, undefined, true).s;
     if (c.loop) s0 = ((s0 % c.len) + c.len) % c.len;

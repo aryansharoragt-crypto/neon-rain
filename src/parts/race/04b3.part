@@ -4,12 +4,26 @@
       }
     } else {
       raceTime += dt;
+      if (playerBoost > 0) playerBoost = Math.max(0, playerBoost - dt);
       if (goT > 0) {
         goT = Math.max(0, goT - dt);
         if (goT === 0) raceDrawBoard(kit, course.loop ? `LAP 1/${course.laps}` : 'SPRINT', kit.boardSub, false);
       }
     }
     const held = phase === 'countdown';
+    const pTot = playerTotal();
+    // Light rubber band: bots ease off a little when far ahead of the player and push a
+    // little harder when far behind, so the fight stays close without feeling scripted.
+    if (botBaseTop.length !== bots.length) botBaseTop = bots.map((b) => b.top);
+    for (let bi = 0; bi < bots.length; bi++) {
+      const b = bots[bi]!;
+      if (held || b.finished) {
+        b.top = botBaseTop[bi]!;
+        continue;
+      }
+      const gap = botTotal(b, course) - pTot; // positive: the bot is ahead of the player
+      b.top = botBaseTop[bi]! * (gap > 0 ? 1 - 0.055 * Math.min(1, gap / 70) : 1 + 0.065 * Math.min(1, -gap / 70));
+    }
     if (!held) steerAroundCars(p, dt);
     for (const b of bots) advanceBot(b, course, vlim, dt, raceTime, held);
     if (!held) {
@@ -17,6 +31,21 @@
       remoteContacts();
       separateBots();
       updatePlayer(p, dt);
+      // Clean corner: a corner taken at speed with no contact rewards a short boost.
+      if (!playerFinished && lastP && Math.abs(lastP.speed) > 1) {
+        const N = course.pts.length;
+        let ci = Math.round(playerS / course.step);
+        ci = course.loop ? ((ci % N) + N) % N : Math.max(0, Math.min(N - 1, ci));
+        const cv = Math.abs(course.curvature[ci]!);
+        if (cv > 0.02 && raceTime > 1.0) cornerRun += dt;
+        else if (cv <= 0.02 && cornerRun > 0) {
+          if (cornerRun >= 0.55 && Math.abs(lastP.speed) > 9) {
+            playerBoost = 0.9;
+            onEvent?.('boost', 'CLEAN CORNER');
+          }
+          cornerRun = 0;
+        }
+      }
       // Online: the race ends when every human is done or has left, or 30 s
       // after the first human finished.
       if (online && phase === 'racing') {
