@@ -60,7 +60,7 @@
         if (chase.unseen > 5.0) {
           const gone = police.removeFarthest(p.x, p.z);
           if (gone) {
-            const bonus = 250 + 80 * Math.max(1, chase.stars);
+            const bonus = 450 + 200 * Math.max(1, chase.stars);
             chase.shaken += 1;
             chase.payout += bonus;
             chase.heat = Math.max(0, chase.heat - 0.65);
@@ -88,16 +88,33 @@
     chase.heat = clamp(chase.heat, 0, 5);
     chase.stars = chase.heat <= 0.02 ? 0 : clamp(Math.ceil(chase.heat - 0.02), 0, 5);
 
-    // ---- Clean escape: heat was raised, every unit is off you and the heat is back to zero ----
+    // ---- Escape target: reaching the payout is the first half of an escape ----
+    if (!chase.goalHit && chase.payout >= CHASE_TARGET) {
+      chase.goalHit = true;
+      raceFlash('TARGET MET', 'best');
+      showToast('<b>TARGET MET</b> · $30,000 · now lose every unit to escape', 2400);
+      audio.chime('gate');
+    }
+
+    // ---- Clean escape: heat was raised, the payoff target is met, every unit is off you
+    // and the heat is back to zero. Without the money the run goes on: keep running. ----
     const stillActive = police.cops.filter((c) => c.active).length;
     if (chase.peakStars >= 1 && chase.stars <= 0 && stillActive === 0) {
-      chase.escapeT += dt;
-      if (chase.escapeT > 1.2) {
-        finishChase(true);
-        return;
+      if (chase.payout >= CHASE_TARGET) {
+        chase.escapeT += dt;
+        if (chase.escapeT > 1.2) {
+          finishChase(true);
+          return;
+        }
+      } else if (!chase.lowPayNote) {
+        chase.lowPayNote = true;
+        raceFlash('NOT ENOUGH PAYOUT', 'warn');
+        showToast(`<b>NOT ENOUGH PAYOUT</b> · KEEP RUNNING · $${fmt(Math.max(0, Math.round(chase.payout)))} / $30,000`, 2800);
+        audio.chime('fail');
       }
     } else {
       chase.escapeT = 0;
+      chase.lowPayNote = false;
     }
 
     if (chase.bust >= 1) finishChase();

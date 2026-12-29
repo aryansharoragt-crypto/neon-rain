@@ -6,7 +6,21 @@
       els.copArrow.classList.add('hidden');
       els.copDist.textContent = 'CLEAR';
     }
-    els.payout.textContent = `$${fmt(Math.max(0, Math.round(chase.payout)))}`;
+    const paid = Math.max(0, Math.round(chase.payout));
+    els.payout.textContent = `$${fmt(paid)}`;
+    // Escape goal bar: money earned out of the target needed to escape.
+    const goal = document.getElementById('chaseGoal');
+    if (goal) {
+      const goalPct = clamp(chase.payout / CHASE_TARGET, 0, 1);
+      const goalTxt = document.getElementById('chaseGoalText');
+      if (goalTxt) {
+        const t = goalPct >= 1 ? `$30,000 · TARGET MET` : `$${fmt(paid)} / $30,000`;
+        if (goalTxt.textContent !== t) goalTxt.textContent = t;
+      }
+      const goalFill = document.getElementById('chaseGoalFill');
+      if (goalFill) goalFill.style.width = `${Math.round(goalPct * 100)}%`;
+      goal.classList.toggle('done', goalPct >= 1);
+    }
     let note = 'STAY CLEAN';
     if (chase.puncture > 0) note = 'TIRES CUT!';
     else if (near) {
@@ -14,6 +28,7 @@
       else if (chase.seen) note = 'IN SIGHT';
       else note = `HIDING · ${Math.max(0, 5 - chase.unseen).toFixed(1)}s`;
     } else if (chase.heat > 0.04) note = 'HEAT COOLING';
+    else if (chase.peakStars >= 1) note = chase.payout >= CHASE_TARGET ? 'ESCAPING' : 'KEEP RUNNING';
     els.evadeNote.textContent = note;
     els.evadeNote.className = `evade-note${near && chase.seen ? ' seen' : near ? ' hiding' : ''}${chase.puncture > 0 ? ' seen' : ''}`;
     els.chaseBustFill.style.width = `${Math.round(clamp(chase.bust, 0, 1) * 100)}%`;
@@ -226,7 +241,7 @@
     hudAcc = 1;
     updateHud(0, true);
     audio.chime('start');
-    showToast('<b>STAY CLEAN.</b> Speed, red lights and crashes bring police heat. Break line of sight to shake them off.', 3600);
+    showToast('<b>STAY CLEAN.</b> Reach $30,000 payout, then lose every unit to escape. Speed, red lights and crashes bring heat; break line of sight to shake them off.', 4200);
   }
 
   function finishRun(cleared: boolean) {
