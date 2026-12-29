@@ -62,6 +62,8 @@
     resetHold = 1.2;
     playerAirTop = 0;
     playerAirLen = 0;
+    cornerRun = 0;
+    playerBoost = 0;
   }
 
   /** Height of the local car while it is on a ramp or in its jump. */
@@ -111,6 +113,36 @@
     }
     const count = phase === 'countdown' ? String(Math.max(1, Math.ceil(countdown))) : phase === 'racing' && goT > 0 ? 'GO!' : '';
     const lapNow = c && c.loop ? Math.max(1, Math.min(c.laps, playerLap === 0 ? 1 : playerLap)) : 0;
+    // Gap to the car directly ahead, and a light slipstream when tucked in behind a car.
+    let gapAhead = 0;
+    let draft = false;
+    if (c && lastP && phase === 'racing') {
+      const pt = playerTotal();
+      let bestGap = Infinity;
+      for (const b of bots) {
+        const t = botTotal(b, c);
+        if (t > pt && t - pt < bestGap) bestGap = t - pt;
+      }
+      for (const h of remotes) {
+        const t = humanTotal(h, c);
+        if (t > pt && t - pt < bestGap) bestGap = t - pt;
+      }
+      if (isFinite(bestGap)) gapAhead = bestGap;
+      const fx = -Math.sin(lastP.heading);
+      const fz = -Math.cos(lastP.heading);
+      const rx = -fz;
+      const rz = fx;
+      const checkDraft = (ox: number, oz: number) => {
+        const dx = ox - lastP!.x;
+        const dz = oz - lastP!.z;
+        const along = dx * fx + dz * fz;
+        const side = dx * rx + dz * rz;
+        if (along > 2.5 && along < 15 && Math.abs(side) < 2.4) draft = true;
+      };
+      for (const b of bots) if (!b.finished) checkDraft(b.x, b.z);
+      for (const h of remotes) if (!h.finished) checkDraft(h.x, h.z);
+    }
+    const gapTime = gapAhead > 0 ? gapAhead / Math.max(8, Math.abs(lastP?.speed ?? 0)) : 0;
     return {
       phase,
       track: setup.track,
@@ -128,6 +160,11 @@
       go: count === 'GO!',
       rush: c && lastP && phase === 'racing' ? rushAt(c, playerS, Math.abs(lastP.speed)) : 0,
       reset: resetHold > 0,
+      gapAhead: +gapAhead.toFixed(1),
+      gapTime: +gapTime.toFixed(2),
+      draft,
+      boost: Math.min(1, playerBoost / 0.9),
+      clean: Math.min(1, cornerRun / 0.55),
     };
   }
 

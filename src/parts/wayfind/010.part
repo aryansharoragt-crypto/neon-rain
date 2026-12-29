@@ -15,6 +15,49 @@ const MAP_COL: Record<string, string> = {
   hw: '#87b7cf',
 };
 
+/** Map window (centre and half size) that fits a whole circuit or the Alpine Pass road on the minimap. */
+export function minimapFit(cx: number, cz: number, halfM: number, snow: boolean, circuit: CircuitId | null): { cx: number; cz: number; halfM: number } {
+  if (circuit) {
+    const pts = circuitPts(circuit);
+    let x0 = Infinity;
+    let x1 = -Infinity;
+    let z0 = Infinity;
+    let z1 = -Infinity;
+    for (const p of pts) {
+      if (p.x < x0) x0 = p.x;
+      if (p.x > x1) x1 = p.x;
+      if (p.z < z0) z0 = p.z;
+      if (p.z > z1) z1 = p.z;
+    }
+    if (isFinite(x0) && isFinite(z0)) {
+      const w = Math.max(1, x1 - x0);
+      const h = Math.max(1, z1 - z0);
+      const margin = Math.max(34, Math.max(w, h) * 0.09);
+      return { cx: (x0 + x1) / 2, cz: (z0 + z1) / 2, halfM: Math.max(w, h) / 2 + margin };
+    }
+    return { cx, cz, halfM };
+  }
+  if (snow) {
+    let x0 = Infinity;
+    let x1 = -Infinity;
+    let z0 = Infinity;
+    let z1 = -Infinity;
+    for (const p of ALPINE_PATH) {
+      if (p.x < x0) x0 = p.x;
+      if (p.x > x1) x1 = p.x;
+      if (p.z < z0) z0 = p.z;
+      if (p.z > z1) z1 = p.z;
+    }
+    if (isFinite(x0) && isFinite(z0)) {
+      const w = Math.max(1, x1 - x0);
+      const h = Math.max(1, z1 - z0);
+      const margin = Math.max(40, Math.max(w, h) * 0.07);
+      return { cx: (x0 + x1) / 2, cz: (z0 + z1) / 2, halfM: Math.max(w, h) / 2 + margin };
+    }
+  }
+  return { cx, cz, halfM };
+}
+
 /** Draw the roads of the map window centred on (cx, cz) that spans 2*halfM metres across into a size x size canvas. */
 export function drawMinimapBase(ctx: CanvasRenderingContext2D, size: number, cx: number, cz: number, halfM: number, snow = false, circuit: CircuitId | null = null): void {
   const s = size / (2 * halfM);
@@ -64,10 +107,9 @@ export function drawMinimapBase(ctx: CanvasRenderingContext2D, size: number, cx:
     ctx.restore();
     return;
   }
-  if (!snow) {
-    ctx.fillStyle = '#0b1119';
-    ctx.fillRect(0, 0, size, size);
-  }
+  // Dark plate behind the map in every mode, so the snow map and the city map both stay readable.
+  ctx.fillStyle = snow ? '#16283f' : '#0b1119';
+  ctx.fillRect(0, 0, size, size);
   ctx.beginPath();
   ctx.rect(0, 0, size, size);
   ctx.clip();
@@ -102,7 +144,7 @@ export function drawMinimapBase(ctx: CanvasRenderingContext2D, size: number, cx:
     ctx.stroke();
   }
   // Alpine Pass road: in snow mode a clean white line with a dark blue halo.
-  if (cx < -560 && cz < 60) {
+  if (snow || (cx < -560 && cz < 60)) {
     const path = () => {
       ctx.beginPath();
       let first = true;

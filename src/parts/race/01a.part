@@ -1,0 +1,18 @@
+/* Extra race HUD cell: gap to the car ahead. The HUD strip is built lazily, so add the cell
+   the moment the BEST cell appears (MutationObserver, one tiny callback per change). */
+(() => {
+  if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') return;
+  const ensure = () => {
+    const best = document.getElementById('raceBest');
+    const host = best?.parentElement;
+    if (!host || document.getElementById('raceGap')) return;
+    const cell = document.createElement('div');
+    cell.className = 'race-cell';
+    cell.innerHTML = '<span>GAP</span><b id="raceGap">—</b>';
+    const net = document.getElementById('raceNet');
+    if (net && net.parentElement === host) host.insertBefore(cell, net);
+    else host.appendChild(cell);
+  };
+  new MutationObserver(ensure).observe(document.body, { childList: true, subtree: true });
+  ensure();
+})();
