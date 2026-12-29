@@ -16,12 +16,54 @@ const MAP_COL: Record<string, string> = {
 };
 
 /** Draw the roads of the map window centred on (cx, cz) that spans 2*halfM metres across into a size x size canvas. */
-export function drawMinimapBase(ctx: CanvasRenderingContext2D, size: number, cx: number, cz: number, halfM: number, snow = false): void {
+export function drawMinimapBase(ctx: CanvasRenderingContext2D, size: number, cx: number, cz: number, halfM: number, snow = false, circuit: CircuitId | null = null): void {
   const s = size / (2 * halfM);
   const X = (x: number) => (x - cx) * s + size / 2;
   const Z = (z: number) => (z - cz) * s + size / 2;
   ctx.save();
   ctx.clearRect(0, 0, size, size);
+  if (circuit) {
+    // A real circuit: grass background, grey tarmac ribbon with a white edge, and the start line.
+    const def = circuitDef(circuit);
+    const pts = circuitPts(circuit);
+    ctx.fillStyle = '#243a20';
+    ctx.fillRect(0, 0, size, size);
+    ctx.beginPath();
+    ctx.rect(0, 0, size, size);
+    ctx.clip();
+    const path = () => {
+      ctx.beginPath();
+      for (let i = 0; i < pts.length; i += 2) {
+        const p = pts[i]!;
+        if (i === 0) ctx.moveTo(X(p.x), Z(p.z));
+        else ctx.lineTo(X(p.x), Z(p.z));
+      }
+      ctx.closePath();
+      ctx.stroke();
+    };
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = '#e8e8e2';
+    ctx.lineWidth = Math.max(3, 2 * def.half * s + 3);
+    path();
+    ctx.strokeStyle = '#6f747c';
+    ctx.lineWidth = Math.max(2, 2 * def.half * s);
+    path();
+    // Start/finish tick across the track.
+    const p0 = pts[0]!;
+    const p1 = pts[2] ?? pts[1]!;
+    const dx = p1.x - p0.x;
+    const dz = p1.z - p0.z;
+    const l = Math.hypot(dx, dz) || 1;
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(X(p0.x + (dz / l) * def.half), Z(p0.z - (dx / l) * def.half));
+    ctx.lineTo(X(p0.x - (dz / l) * def.half), Z(p0.z + (dx / l) * def.half));
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
   if (!snow) {
     ctx.fillStyle = '#0b1119';
     ctx.fillRect(0, 0, size, size);

@@ -6,7 +6,7 @@
    The old night overlay and blue filter are gone; the div stays for the body
    class toggle and costs nothing. */
 
-body.alpine-grade #game {
+body:is(.alpine-grade, .circuit-day) #game {
   filter: none;
 }
 
@@ -16,45 +16,45 @@ body.alpine-grade #game {
 
 /* Tidy rally HUD in the Alpine daylight stage: no speed streaks, no glow,
    a clean high-contrast timer plate top-left and a white-line minimap. */
-body.alpine-grade #speedLines {
+body:is(.alpine-grade, .circuit-day) #speedLines {
   display: none !important;
 }
 
-body.alpine-grade.race-rush::after {
+body:is(.alpine-grade, .circuit-day).race-rush::after {
   display: none;
 }
 
-body.alpine-grade .minimap {
+body:is(.alpine-grade, .circuit-day) .minimap {
   background: transparent;
   border-color: transparent;
   box-shadow: none;
   border-radius: 0;
 }
 
-body.alpine-grade.racing .hud-top .run-info,
-body.alpine-grade.racing .hud-top .brand-mini,
-body.alpine-grade.racing #fxBtn,
-body.alpine-grade.racing #viewBtn {
+body:is(.alpine-grade, .circuit-day).racing .hud-top .run-info,
+body:is(.alpine-grade, .circuit-day).racing .hud-top .brand-mini,
+body:is(.alpine-grade, .circuit-day).racing #fxBtn,
+body:is(.alpine-grade, .circuit-day).racing #viewBtn {
   display: none;
 }
 
 @media (max-width: 720px) {
-  body.alpine-grade.racing .race-hud {
+  body:is(.alpine-grade, .circuit-day).racing .race-hud {
     top: calc(10px + var(--safe-t));
     left: calc(12px + env(safe-area-inset-left, 0px));
     padding: 6px 10px;
     gap: 8px;
   }
-  body.alpine-grade.racing .race-cell:nth-child(1),
-  body.alpine-grade.racing .race-cell:nth-child(4) {
+  body:is(.alpine-grade, .circuit-day).racing .race-cell:nth-child(1),
+  body:is(.alpine-grade, .circuit-day).racing .race-cell:nth-child(4) {
     display: none;
   }
-  body.alpine-grade.racing .race-cell:nth-child(3) b {
+  body:is(.alpine-grade, .circuit-day).racing .race-cell:nth-child(3) b {
     font-size: 1.7rem;
   }
 }
 
-body.alpine-grade.racing .race-hud {
+body:is(.alpine-grade, .circuit-day).racing .race-hud {
   top: calc(14px + var(--safe-t));
   left: calc(20px + env(safe-area-inset-left, 0px));
   transform: none;
@@ -69,80 +69,80 @@ body.alpine-grade.racing .race-hud {
   box-shadow: 0 4px 14px rgba(8, 20, 40, 0.28);
 }
 
-body.alpine-grade.racing .race-cell {
+body:is(.alpine-grade, .circuit-day).racing .race-cell {
   background: transparent;
   padding: 2px 6px;
   min-width: 0;
   gap: 2px;
 }
 
-body.alpine-grade.racing .race-cell span {
+body:is(.alpine-grade, .circuit-day).racing .race-cell span {
   color: rgba(226, 236, 248, 0.8);
   font-size: 0.56rem;
   letter-spacing: 0.14em;
 }
 
-body.alpine-grade.racing .race-cell b {
+body:is(.alpine-grade, .circuit-day).racing .race-cell b {
   font-size: 0.92rem;
   font-weight: 800;
 }
 
-body.alpine-grade.racing #racePos {
+body:is(.alpine-grade, .circuit-day).racing #racePos {
   color: #ffffff;
 }
 
-body.alpine-grade.racing .race-cell:nth-child(3) {
+body:is(.alpine-grade, .circuit-day).racing .race-cell:nth-child(3) {
   order: -2;
 }
 
-body.alpine-grade.racing .race-cell:nth-child(3) b {
+body:is(.alpine-grade, .circuit-day).racing .race-cell:nth-child(3) b {
   font-size: 2.05rem;
   line-height: 1;
   letter-spacing: 0;
 }
 
-body.alpine-grade.racing .race-cell:nth-child(2) {
+body:is(.alpine-grade, .circuit-day).racing .race-cell:nth-child(2) {
   order: -1;
 }
 
-body.alpine-grade.racing .race-arrow {
+body:is(.alpine-grade, .circuit-day).racing .race-arrow {
   border-color: rgba(255, 255, 255, 0.35);
   background: rgba(255, 255, 255, 0.08);
   width: 36px;
   height: 36px;
 }
 
-body.alpine-grade.racing .race-arrow i {
+body:is(.alpine-grade, .circuit-day).racing .race-arrow i {
   border-bottom-color: #ffb02e;
   filter: none;
 }
 
-body.alpine-grade #raceCount {
+body:is(.alpine-grade, .circuit-day) #raceCount {
   text-shadow: 0 6px 20px rgba(10, 24, 44, 0.55);
 }
 
-body.alpine-grade #raceCount.go {
+body:is(.alpine-grade, .circuit-day) #raceCount.go {
   text-shadow: 0 6px 20px rgba(10, 44, 24, 0.55);
 }
 
 /* Lap, sector and best flashes on the snow stage: clean white and warm orange,
    no cyan glow from the night style. */
-body.alpine-grade .race-flash {
+body:is(.alpine-grade, .circuit-day) .race-flash {
   color: #ffffff;
   text-shadow: 0 4px 16px rgba(10, 24, 44, 0.62);
 }
 
-body.alpine-grade .race-flash.lap {
+body:is(.alpine-grade, .circuit-day) .race-flash.lap {
   color: #ffffff;
   text-shadow: 0 4px 16px rgba(10, 24, 44, 0.62);
 }
 
-body.alpine-grade .race-flash.sector {
+body:is(.alpine-grade, .circuit-day) .race-flash.sector {
   color: #ffe2bd;
   text-shadow: 0 4px 14px rgba(10, 24, 44, 0.62);
 }
 
-body.alpine-grade .race-flash.best {
+body:is(.alpine-grade, .circuit-day) .race-flash.best {
   color: #ffb02e;
   text-shadow: 0 4px 16px rgba(10, 24, 44, 0.6);
 }

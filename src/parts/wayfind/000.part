@@ -25,6 +25,7 @@ import {
 } from './layout';
 import { col, cyl, sbox } from './districtprops';
 import { districtZoneAt } from './districts';
+import { circuitDef, circuitPts, type CircuitId } from './circuits';
 
 /* ================================================================== */
 /* 1. Road network: the way on at every junction                      */
