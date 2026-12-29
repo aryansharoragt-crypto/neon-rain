@@ -33,15 +33,17 @@
     camLook.y = damp(camLook.y, C.y + 0.95, 4, dt);
     camLook.z = damp(camLook.z, C.z + fz * (10 + s01 * 12), 7, dt);
 
-    camera.position.x += Math.sin(time * 43) * 0.012 * s01 * s01 + Math.sin(time * 57) * shake * 0.09;
-    camera.position.y += Math.cos(time * 51) * 0.01 * s01 * s01 + Math.sin(time * 63) * shake * 0.055;
+    const raceS = mode === 'race' ? clamp(speedAbs / 60, 0, 1) : 0;
+    raceGoKick = Math.max(0, raceGoKick - dt * 2.2);
+    camera.position.x += Math.sin(time * 43) * 0.012 * s01 * s01 + Math.sin(time * 57) * shake * 0.09 + Math.sin(time * 61) * raceS * raceS * 0.03;
+    camera.position.y += Math.cos(time * 51) * 0.01 * s01 * s01 + Math.sin(time * 63) * shake * 0.055 + Math.cos(time * 67) * raceS * raceS * 0.02;
     // Gear change: a short shove back and up, kept small for phone comfort.
     camera.position.x -= fx * shiftKick * 0.2;
     camera.position.y += shiftKick * 0.06;
     camera.lookAt(camLook);
 
     const baseFov = isTouchUi && window.innerHeight > window.innerWidth ? 56 : 49;
-    const nextFov = damp(camera.fov, baseFov + s01 * 8 + (C.boosting ? 3 : 0) + raceRush * 6, 4, dt) + shiftKick * 5;
+    const nextFov = damp(camera.fov, baseFov + s01 * 8 + (C.boosting ? 3 : 0) + raceRush * 6 + raceS * 12 + raceGoKick * 9, 4, dt) + shiftKick * 5;
     // A non-finite fov, shake or kick would poison the camera every frame until a refresh.
     camera.fov = Number.isFinite(nextFov) ? Math.min(120, Math.max(5, nextFov)) : baseFov;
     camera.updateProjectionMatrix();

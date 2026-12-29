@@ -7,6 +7,7 @@ export class GameAudio {
   private oscA: OscillatorNode | null = null;
   private oscB: OscillatorNode | null = null;
   private rainGain: GainNode | null = null;
+  private windGain: GainNode | null = null;
   private sirenOsc: OscillatorNode | null = null;
   private sirenGain: GainNode | null = null;
   muted = false;
@@ -65,6 +66,14 @@ export class GameAudio {
       src.connect(bp).connect(this.rainGain).connect(this.master);
       src.start();
 
+      // Wind: the same noise through a low-pass, rising with speed for a rush of air.
+      const lpWind = ctx.createBiquadFilter();
+      lpWind.type = 'lowpass';
+      lpWind.frequency.value = 520;
+      this.windGain = ctx.createGain();
+      this.windGain.gain.value = 0;
+      src.connect(lpWind).connect(this.windGain).connect(this.master);
+
       // Police siren: a two-tone wail, silent until a chase is on.
       this.sirenOsc = ctx.createOscillator();
       this.sirenOsc.type = 'sawtooth';
@@ -95,11 +104,12 @@ export class GameAudio {
   update(speed01: number, throttle: number, boosting: boolean) {
     if (!this.ctx || !this.oscA) return;
     const t = this.ctx.currentTime;
-    const f = 46 + speed01 * 150 + throttle * 20 + (boosting ? 22 : 0);
+    const f = 46 + speed01 * 165 + throttle * 20 + (boosting ? 24 : 0);
     this.oscA.frequency.setTargetAtTime(f, t, 0.06);
     this.oscB?.frequency.setTargetAtTime(f * 1.5, t, 0.06);
-    this.engineFilter?.frequency.setTargetAtTime(360 + speed01 * 1350 + (boosting ? 400 : 0), t, 0.08);
+    this.engineFilter?.frequency.setTargetAtTime(360 + speed01 * 1500 + (boosting ? 420 : 0), t, 0.08);
     this.engineGain?.gain.setTargetAtTime(0.022 + throttle * 0.05 + (boosting ? 0.035 : 0), t, 0.08);
+    this.windGain?.gain.setTargetAtTime(speed01 * speed01 * 0.05 + (boosting ? 0.01 : 0), t, 0.1);
   }
 
   /** A short, quiet rev spike on each gear change. */
@@ -128,6 +138,7 @@ export class GameAudio {
   quietEngine() {
     if (!this.ctx || !this.engineGain) return;
     this.engineGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.12);
+    this.windGain?.gain.setTargetAtTime(0, this.ctx.currentTime, 0.12);
     this.setSiren(0);
   }
 

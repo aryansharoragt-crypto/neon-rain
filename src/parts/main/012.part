@@ -51,8 +51,8 @@
   function triggerSpeedFlash() {
     const el = els.speedLines;
     if (!el) return;
-    // No speed-streak overlay in the daylight stages (Alpine Pass and the real circuits).
-    if (document.body.classList.contains('alpine-grade') || document.body.classList.contains('circuit-day')) return;
+    // No speed-streak overlay in the daylight stages outside races (Alpine Pass and the real circuits).
+    if (mode !== 'race' && (document.body.classList.contains('alpine-grade') || document.body.classList.contains('circuit-day'))) return;
     el.classList.remove('flash');
     void el.offsetWidth; // restart the CSS animation on a fast double shift
     el.classList.add('flash');

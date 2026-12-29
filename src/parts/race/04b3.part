@@ -22,7 +22,7 @@
         continue;
       }
       const gap = botTotal(b, course) - pTot; // positive: the bot is ahead of the player
-      b.top = botBaseTop[bi]! * (gap > 0 ? 1 - 0.055 * Math.min(1, gap / 70) : 1 + 0.065 * Math.min(1, -gap / 70));
+      b.top = botBaseTop[bi]! * (gap > 0 ? 1 - 0.045 * Math.min(1, gap / 70) : 1 + 0.085 * Math.min(1, -gap / 70));
     }
     if (!held) steerAroundCars(p, dt);
     for (const b of bots) advanceBot(b, course, vlim, dt, raceTime, held);
