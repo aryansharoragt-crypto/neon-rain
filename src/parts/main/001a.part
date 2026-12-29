@@ -1,5 +1,12 @@
   /* ---------------- Race mode glue ---------------- */
-  let raceChoice: RaceSetup = { track: 'monza', bots: 4, difficulty: 'normal' };
+  // Short lap is the default for the 4 real circuits. The last FULL / SHORT choice is remembered.
+  const RACE_LAYOUT_KEY = 'neonRainRaceLayout';
+  let raceChoice: RaceSetup = { track: 'monza', layout: 'short', bots: 4, difficulty: 'normal' };
+  try {
+    raceChoice.layout = localStorage.getItem(RACE_LAYOUT_KEY) === 'full' ? 'full' : 'short';
+  } catch {
+    raceChoice.layout = 'short';
+  }
   let raceRush = 0;
   let raceFlashT = 0;
   let raceStuckT = 0;
@@ -18,9 +25,11 @@
     return Number.isFinite(t) && t > 0 ? clock(t) : '—';
   }
 
-  function raceBestKey(track: RaceSetup['track'], difficulty: RaceSetup['difficulty']): string {
+  function raceBestKey(track: RaceSetup['track'], difficulty: RaceSetup['difficulty'], layout?: RaceLayout): string {
     // v2: the tracks were redesigned, so old best times do not compare any more.
-    return `neonRainRace_v2_${track}_${difficulty}`;
+    // Full laps and sprints keep their old key; the short lap has its own best time.
+    const base = `neonRainRace_v2_${track}_${difficulty}`;
+    return track !== 'alpine' && layout === 'short' ? `${base}_short` : base;
   }
 
   /** Big centre flash for lap splits, sector splits and a new best lap. */
@@ -110,6 +119,25 @@
     }
   }
 
+  /** Note under the FULL / SHORT switch: lap count, length and the corners the chosen lap keeps. */
+  function raceLapNoteText(): string {
+    const id = raceChoice.track;
+    const lay = raceNormalizeLayout(raceChoice.layout);
+    if (id === 'alpine') return 'Snow sprint: FULL and SHORT apply to the 4 real circuits.';
+    const info = circuitLayoutInfo(id, lay);
+    if (lay === 'short') return `SHORT: ${info.laps} laps, ${(info.length / 1000).toFixed(2)} km. Keeps ${info.keeps}. Left out: ${info.drops}.`;
+    return `FULL: ${info.laps} laps, ${(info.length / 1000).toFixed(2)} km. ${info.blurb}.`;
+  }
+
   function raceRefreshSetupUi() {
+    const lay = raceNormalizeLayout(raceChoice.layout);
+    document
+      .querySelectorAll<HTMLElement>('#raceLapOpts .race-opt')
+      .forEach((b) => b.classList.toggle('active', b.dataset.lap === lay));
+    // The track cards show the route, lap count and length of the chosen lap length: rebuild them.
+    const trackBox = document.getElementById('raceTrackOpts');
+    if (trackBox) trackBox.innerHTML = raceTrackBtns(lay);
+    const lapNote = document.getElementById('raceLapNote');
+    if (lapNote) lapNote.textContent = raceLapNoteText();
     document
       .querySelectorAll<HTMLElement>('#raceTrackOpts .race-opt')

@@ -15,6 +15,7 @@
     botsAuto: true,
     botsN: 4,
     gTrack: 'monza' as RaceTrackId,
+    gLayout: 'short' as RaceLayout,
     gDiff: 'normal' as RaceDifficulty,
     gBots: 0,
     left: new Set<string>(),
@@ -154,7 +155,7 @@
         const bots = roomBotCount();
         netEl.hostInfo.textContent = `You host this room. ${room.humans.length} ${room.humans.length === 1 ? 'player' : 'players'} + ${bots} ${bots === 1 ? 'bot' : 'bots'} on the grid. Share the code, then start when ready.`;
       } else {
-        const track = raceTrackInfo(room.gTrack).name;
+        const track = raceTrackInfo(room.gTrack).name + (room.gTrack !== 'alpine' && room.gLayout === 'short' ? ' SHORT' : '');
         netEl.hostInfo.textContent = `${track} · ${room.gDiff.toUpperCase()} · ${room.gBots} bots. ${Net.status === 'joined' ? 'Waiting for the host to start…' : 'Connecting to the host…'}`;
       }
     }

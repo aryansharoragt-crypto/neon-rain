@@ -136,6 +136,7 @@
       cornerHit,
       cornerCd: +cornerCd.toFixed(2),
       track: setup.track,
+      layout: setup.layout,
       difficulty: setup.difficulty,
       humans: [
         {

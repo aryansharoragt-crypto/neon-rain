@@ -136,6 +136,7 @@
       botsN: room.botsN,
       bots: room.phase === 'lobby' ? roomBotCount() : null,
       gTrack: room.gTrack,
+      gLayout: room.gLayout,
       gDiff: room.gDiff,
       gBots: room.gBots,
       snapshot: race ? race.snapshot() : null,

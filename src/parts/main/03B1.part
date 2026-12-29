@@ -48,7 +48,8 @@
     mapCx = ccx;
     mapCz = ccz;
     mapHalf = halfM;
-    const key = snow ? 'snow' : circuit ? `c:${circuit}` : `${tx},${tz}n`;
+    // The key names the layout too: a new FULL / SHORT choice redraws the circuit map.
+    const key = snow ? 'snow' : circuit ? `c:${circuit}:${circuitLayout()}` : `${tx},${tz}n`;
     if (key !== mapTileKey) {
       mapTileKey = key;
       drawMinimapBase(bctx, MAP_PX, ccx, ccz, halfM, snow, circuit);
