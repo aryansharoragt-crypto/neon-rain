@@ -145,6 +145,26 @@ body:is(.alpine-grade, .circuit-day).racing #mapBtn {
     position: static;
   }
 }
+/* Day race: the ARROWS toggle sits beside MAP in the top-right corner, clear of the race strip. */
+body:is(.alpine-grade, .circuit-day).racing #guideBtn {
+  position: fixed;
+  top: calc(16px + var(--safe-t));
+  right: calc(86px + var(--safe-r));
+  z-index: 6;
+}
+@media (max-width: 760px) {
+  /* Narrow day race: the race strip owns the left of the top row, so ARROWS sits just under
+     MAP in the right corner, above the minimap. The row keeps MAP and pause only. */
+  body:is(.alpine-grade, .circuit-day).racing #guideBtn {
+    top: calc(56px + var(--safe-t));
+    right: calc(12px + var(--safe-r));
+    min-width: 38px;
+    height: 30px;
+    padding: 0 8px;
+    font-size: 0.58rem;
+    letter-spacing: 0.08em;
+  }
+}
 
 /* Race HUD readability: bigger position and timers on a stronger glass plate. */
 .race-hud {

@@ -73,6 +73,7 @@
       updateHud(0, true);
       updateMiniMap();
       updateRingGuide();
+      updateRoadGuide();
       syncSpikeStrip();
       if (mode === 'race') updateRaceHud();
       return { mode, x: +C.x.toFixed(2), z: +C.z.toFixed(2), heading: +C.heading.toFixed(3), kmh: +(Math.abs(C.speedF) * 3.6).toFixed(1) };
@@ -186,6 +187,11 @@
   {
     const wf = (window as unknown as { __neon: { wayfind: Record<string, unknown>; [k: string]: unknown } }).__neon;
     wf.wayfind.guide = () => ringGuideInfo();
+    wf.guideInfo = () => roadGuideInfo();
+    wf.setGuide = (on: boolean) => {
+      setGuideOn(!!on);
+      return guideOn;
+    };
     wf.raceBoost = () => +raceBoostT.toFixed(2);
     wf.raceCorner = () => race.debug();
     wf.near = () => ({
