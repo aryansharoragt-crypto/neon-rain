@@ -131,6 +131,10 @@
       rt: +raceTime.toFixed(2),
       firstFinishAt: +firstFinishAt.toFixed(2),
       remotes: remotes.length,
+      boost: +playerBoost.toFixed(2),
+      cornerRun: +cornerRun.toFixed(2),
+      cornerHit,
+      cornerCd: +cornerCd.toFixed(2),
       track: setup.track,
       difficulty: setup.difficulty,
       humans: [

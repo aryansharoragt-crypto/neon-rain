@@ -147,6 +147,8 @@ export interface RaceHudState {
   reset: boolean; // reset hold active: the car is pinned for a moment
   gapAhead?: number; // metres to the car directly ahead on the course (0 when leading)
   gapTime?: number; // seconds to that car at the current pace (0 when leading)
+  gapBehind?: number; // metres to the car directly behind on the course (0 when last)
+  gapBehindTime?: number; // seconds to that car at the current pace (0 when last)
   draft?: boolean; // tucked behind a car ahead: light slipstream
   boost?: number; // 0..1: clean-corner boost left
   clean?: number; // 0..1: progress through the current clean corner
@@ -169,6 +171,8 @@ export interface RaceSystem {
   update(dt: number, time: number, player: RacePlayerState): RaceFinishInfo | null;
   hitBot(x: number, z: number, r: number, vx: number, vz: number): RaceHit | null;
   bumpBot(index: number, nx: number, nz: number, closing: number): void;
+  /** The local car touched a wall or barrier: the current corner is no longer clean. */
+  noteWallHit(): void;
   hud(): RaceHudState;
   finishPlayerNow(): void;
   /** Reset helper: nearest race-line point facing the right way, or null when there is no race / guest mirror. */

@@ -53,9 +53,11 @@
       return;
     }
     if (ev === 'boost') {
-      raceBoostT = Math.max(raceBoostT, 1.1);
-      C.nitro = Math.min(1, C.nitro + 0.1);
-      raceFlash('BOOST!', 'best');
+      // Clean corner boost: short and earned (see race/04b3). Steering and grip do not change.
+      raceBoostT = Math.max(raceBoostT, 0.85);
+      C.nitro = Math.min(1, C.nitro + 0.08);
+      raceFlash(msg || 'BOOST!', 'best');
+      showToast(`<b>${msg || 'BOOST'}</b> · clean corner · go!`, 1300);
       audio.chime('gate');
       return;
     }
