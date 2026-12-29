@@ -1,0 +1,160 @@
+  /* ---------------- Fireworks: timed bursts, one static point cloud, zero per-frame work ---------------- */
+  const FW_PERIOD = 17;
+  const fwMat = new THREE.ShaderMaterial({
+    uniforms: { uTime: { value: 0 }, uScale: { value: 300 }, uMap: { value: tex.glow } },
+    vertexShader: /* glsl */ `
+      uniform float uTime;
+      uniform float uScale;
+      attribute vec3 aVel;
+      attribute vec3 aCol;
+      attribute float aT0;
+      attribute float aSeed;
+      varying vec3 vCol;
+      varying float vA;
+      void main() {
+        float t = mod(uTime + aT0, 17.0);
+        float drag = (1.0 - exp(-t * 1.9)) / 1.9;
+        vec3 p = position + aVel * drag + vec3(0.0, -3.4 * t * t, 0.0);
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        gl_Position = projectionMatrix * mv;
+        float life = 2.0;
+        float k = clamp(t / life, 0.0, 1.0);
+        float tw = 0.68 + 0.32 * sin(t * 31.0 + aSeed * 43.0);
+        float a = smoothstep(0.0, 0.06, t) * (1.0 - smoothstep(0.45, 1.0, k));
+        vA = t > life ? 0.0 : a;
+        vCol = aCol * (1.2 + 0.8 * tw);
+        float sz = uScale * (2.6 * (1.0 - 0.45 * k) * (0.7 + 0.3 * tw)) / max(4.0, -mv.z);
+        gl_PointSize = vA <= 0.001 ? 0.0 : clamp(sz, 1.0, 42.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      precision highp float;
+      uniform sampler2D uMap;
+      varying vec3 vCol;
+      varying float vA;
+      void main() {
+        if (vA <= 0.001) discard;
+        float m = texture2D(uMap, gl_PointCoord).a;
+        gl_FragColor = vec4(vCol * m * vA * 1.6, 1.0);
+      }
+    `,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    fog: false,
+  });
+  const fireworks = (() => {
+    const bursts: { x: number; y: number; z: number; c: [number, number, number]; t: number }[] = [
+      { x: -190, y: 178, z: 618, c: [2.6, 0.7, 1.5], t: 0 },
+      { x: -6, y: 152, z: -470, c: [2.6, 0.9, 1.7], t: FW_PERIOD / 7 },
+      { x: 60, y: 168, z: 640, c: [0.5, 1.7, 2.4], t: (2 * FW_PERIOD) / 7 },
+      { x: 10, y: 166, z: -540, c: [0.5, 1.7, 2.4], t: (3 * FW_PERIOD) / 7 },
+      { x: 330, y: 152, z: 604, c: [2.6, 1.8, 0.6], t: (4 * FW_PERIOD) / 7 },
+      { x: -420, y: 162, z: 640, c: [2.6, 2.2, 2.0], t: (5 * FW_PERIOD) / 7 },
+      { x: -12, y: 146, z: -430, c: [2.6, 1.8, 0.6], t: (6 * FW_PERIOD) / 7 },
+    ];
+    const per = 104;
+    const n = bursts.length * per;
+    const pos = new Float32Array(n * 3);
+    const aVel = new Float32Array(n * 3);
+    const aCol = new Float32Array(n * 3);
+    const aT0 = new Float32Array(n);
+    const aSeed = new Float32Array(n);
+    let k = 0;
+    for (const b of bursts) {
+      for (let i = 0; i < per; i++, k++) {
+        // Random direction on the sphere; speeds spread over a thin shell so it reads as a burst ring.
+        const u = srand() * 2 - 1;
+        const th = srand() * Math.PI * 2;
+        const s = Math.sqrt(1 - u * u);
+        const sp = 24 + srand() * 15;
+        pos[k * 3] = b.x;
+        pos[k * 3 + 1] = b.y;
+        pos[k * 3 + 2] = b.z;
+        aVel[k * 3] = s * Math.cos(th) * sp;
+        aVel[k * 3 + 1] = u * sp + 3.0;
+        aVel[k * 3 + 2] = s * Math.sin(th) * sp * 0.75;
+        const w = srand() < 0.22 ? 1.7 : 1;
+        aCol[k * 3] = b.c[0] * w;
+        aCol[k * 3 + 1] = b.c[1] * w;
+        aCol[k * 3 + 2] = b.c[2] * w;
+        aT0[k] = b.t + (srand() - 0.5) * 0.12;
+        aSeed[k] = srand();
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('aVel', new THREE.BufferAttribute(aVel, 3));
+    g.setAttribute('aCol', new THREE.BufferAttribute(aCol, 3));
+    g.setAttribute('aT0', new THREE.BufferAttribute(aT0, 1));
+    g.setAttribute('aSeed', new THREE.BufferAttribute(aSeed, 1));
+    const p = new THREE.Points(g, fwMat);
+    p.frustumCulled = false;
+    scenRoot.add(p);
+    return p;
+  })();
+
+  /** Scenery per-frame work: wheel spin, upright cabins, beam sweep, fireworks clock. No allocation. */
+  function sceneryFrame(dt: number, time: number, dayStage: boolean): void {
+    scenRoot.visible = !dayStage;
+    if (dayStage) return;
+    const low = quality === 'low';
+    const fx = cinematic;
+    wheelBulbs.visible = fx;
+    skyLights.visible = fx;
+    for (const b of beams) b.visible = fx;
+    fireworks.visible = fx && !low;
+    if (fx) {
+      const ang = time * 0.075;
+      wheelRot.rotation.z = ang;
+      for (let i = 0; i < CABIN_N; i++) {
+        const a = (i / CABIN_N) * Math.PI * 2 + ang;
+        scenDummy.position.set(Math.cos(a) * WHEEL.r, WHEEL.hub + Math.sin(a) * WHEEL.r - 3.6, 0);
+        scenDummy.rotation.set(0, 0, 0);
+        scenDummy.scale.set(1, 1, 1);
+        scenDummy.updateMatrix();
+        cabins.setMatrixAt(i, scenDummy.matrix);
+      }
+      cabins.instanceMatrix.needsUpdate = true;
+      (wheelBulbs.material as THREE.PointsMaterial).opacity = 0.82 + 0.12 * Math.sin(time * 3.1);
+      (towerBeacon.material as THREE.PointsMaterial).opacity = 0.55 + 0.45 * Math.abs(Math.sin(time * 1.6));
+      for (const b of beams) {
+        const ph = (b.userData.ph as number) || 0;
+        b.rotation.z = Math.sin(time * 0.22 + ph) * 62 * 0.01;
+        b.rotation.x = -0.22 + Math.sin(time * 0.17 + ph * 1.7) * 0.16;
+      }
+      if (fireworks.visible) {
+        fwMat.uniforms.uTime!.value = time;
+        fwMat.uniforms.uScale!.value = renderer.domElement.height * 0.5 * camera.projectionMatrix.elements[5]!;
+      }
+    }
+    // Debug hooks, attached once the game object exists.
+    const wf = (window as unknown as { __neon?: Record<string, unknown> }).__neon;
+    if (wf && !wf.sceneryHooked) {
+      wf.sceneryHooked = true;
+      wf.scenery = () => ({
+        visible: scenRoot.visible,
+        fx: cinematic,
+        low: quality === 'low',
+        fireworks: fireworks.visible,
+        wheel: { x: WHEEL.x, z: WHEEL.z, r: WHEEL.r, hub: WHEEL.hub, rotZ: +wheelRot.rotation.z.toFixed(3) },
+        tower: TOWER,
+        beams: beams.map((b) => +b.rotation.z.toFixed(3)),
+        skyBoxes: skyBoxes.length,
+        skyLights: skyLights.geometry.getAttribute('position').count,
+        fwParts: fireworks.geometry.getAttribute('position').count,
+        fwTime: +(fwMat.uniforms.uTime!.value as number).toFixed(2),
+      });
+      wf.frameStats = () => {
+        const info = renderer.info;
+        const prev = info.autoReset;
+        info.autoReset = false;
+        info.reset();
+        pipeline.render(camera, time, 1 / 60);
+        const out = { calls: info.render.calls, triangles: info.render.triangles, lines: info.render.lines, points: info.render.points };
+        info.autoReset = prev;
+        info.reset();
+        return out;
+      };
+    }
+  }
