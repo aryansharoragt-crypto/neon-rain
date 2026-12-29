@@ -13,6 +13,18 @@
     });
   });
 
+  // Top-right MAP button: show or hide the minimap in any mode (default: shown).
+  const mapBtnEl = document.getElementById('mapBtn');
+  if (mapBtnEl) {
+    mapBtnEl.addEventListener('click', (e) => {
+      e.preventDefault();
+      audio.ensure();
+      setMapOn(!mapOn);
+      showToast(`<b>MINIMAP</b> · ${mapOn ? 'ON' : 'OFF'}`, 1200);
+      mapBtnEl.blur();
+    });
+  }
+
   /** Redraw the base only when the car enters a new 300 m tile or the mode changes; move the dot every frame. */
   function updateMiniMap(): void {
     const inGame = mode === 'playing' || mode === 'free' || mode === 'chase' || mode === 'race';
@@ -119,12 +131,18 @@
         my = MAP_PX / 2 + (dy / m) * lim;
       }
       if (onMap) {
-        // Thin dashed line from the car to the target: the way to go at a glance.
+        // Bright route line from the car to the target: the way to go at a glance.
         tctx.save();
-        tctx.setLineDash([4, 4]);
-        tctx.globalAlpha = 0.6;
+        tctx.lineCap = 'round';
+        tctx.setLineDash([7, 5]);
+        tctx.strokeStyle = 'rgba(4,8,14,0.85)';
+        tctx.lineWidth = 5.5;
+        tctx.beginPath();
+        tctx.moveTo(px, py);
+        tctx.lineTo(mx, my);
+        tctx.stroke();
         tctx.strokeStyle = tgt.col;
-        tctx.lineWidth = 1.5;
+        tctx.lineWidth = 3;
         tctx.beginPath();
         tctx.moveTo(px, py);
         tctx.lineTo(mx, my);
