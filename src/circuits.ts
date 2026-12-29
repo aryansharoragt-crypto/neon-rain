@@ -115,42 +115,41 @@ const INTERLAGOS_LOOK: Look = {
   groundBase: '#6a8f3a', groundStripe: '#779c42', groundPatch: '#5d8132',
 };
 
-/** The circuits: real layouts (clockwise unless noted), real lap lengths. */
+/** The circuits: compact layouts that keep each track's famous corners. */
 export const CIRCUITS: CircuitDef[] = [
   {
     id: 'monza',
     name: 'MONZA',
     full: 'AUTODROMO NAZIONALE MONZA',
     country: 'ITALY',
-    blurb: 'LONG STRAIGHTS, RETTIFILO & ASCARI CHICANES, LESMO, PARABOLICA',
+    blurb: 'RETTIFILO & ASCARI CHICANES, LESMO, SERRAGLIO, PARABOLICA',
     tag: 'MEDIUM',
-    laps: 2,
-    length: 5793,
+    laps: 3,
+    length: 1650,
     half: 7.2,
     runoff: 15,
     origin: [5200, 0],
-    trees: 620,
+    trees: 520,
     stands: 5,
     look: MONZA_LOOK,
     ctrl: [
-      [-100, -240], [100, -240], [300, -240], [452, -240],
+      // main straight, start/finish at ctrl[0] (heading east)
+      [-40, -160], [60, -160], [150, -160],
       // Variante del Rettifilo (right-left chicane)
-      [500, -238], [522, -216], [520, -188], [546, -170], [586, -166],
+      [170, -160], [192, -154], [202, -140], [204, -124], [216, -112], [236, -108],
       // Curva Grande (long right sweeper)
-      [632, -158], [674, -124], [702, -74], [708, -14], [694, 42], [664, 86],
+      [260, -98], [284, -76], [295, -42], [298, -6], [290, 28],
       // Variante della Roggia (left-right)
-      [636, 116], [598, 122], [562, 136], [548, 160], [568, 184], [600, 196],
+      [268, 46], [246, 52], [236, 68], [246, 88], [270, 95],
       // Lesmo 1 and Lesmo 2 (rights)
-      [636, 228], [644, 278], [622, 322], [572, 348], [512, 350],
-      [454, 374], [410, 408], [354, 432], [286, 442],
+      [292, 112], [304, 138], [292, 164], [262, 178], [222, 182],
       // Serraglio straight
-      [160, 446], [-40, 446], [-210, 446],
+      [160, 184], [70, 186], [-10, 186],
       // Variante Ascari (left-right-left)
-      [-278, 442], [-320, 418], [-310, 392], [-334, 370], [-376, 368],
-      [-430, 372], [-500, 352], [-570, 310], [-628, 250],
+      [-40, 184], [-62, 164], [-50, 138], [-70, 118], [-102, 110], [-136, 122],
       // Curva Parabolica (long right onto the main straight)
-      [-664, 180], [-674, 104], [-654, 30], [-620, -36], [-604, -110], [-598, -172], [-588, -206], [-558, -232], [-512, -240],
-      [-340, -240],
+      [-170, 124], [-202, 102], [-218, 66], [-222, 22], [-210, -30],
+      [-184, -78], [-148, -112], [-108, -140], [-62, -157],
     ],
   },
   {
@@ -158,46 +157,40 @@ export const CIRCUITS: CircuitDef[] = [
     name: 'SPA',
     full: 'CIRCUIT DE SPA-FRANCORCHAMPS',
     country: 'BELGIUM',
-    blurb: 'LA SOURCE, EAU ROUGE, KEMMEL STRAIGHT, POUNON, BLANCHIMONT',
+    blurb: 'LA SOURCE, EAU ROUGE, KEMMEL, POUNON, STAVELOT, BUS STOP',
     tag: 'HARD',
-    laps: 1,
-    length: 7004,
+    laps: 2,
+    length: 2350,
     half: 7.2,
     runoff: 17,
     origin: [9200, 0],
-    trees: 1100,
+    trees: 900,
     stands: 5,
     look: SPA_LOOK,
     ctrl: [
       // start/finish straight (north along the west side)
-      [-480, -10], [-480, -44], [-480, -84],
+      [-430, 60], [-430, 0],
       // La Source hairpin (right)
-      [-470, -120], [-442, -140], [-410, -128], [-402, -88],
+      [-434, -44], [-428, -74], [-404, -92], [-378, -80], [-364, -52],
       // downhill to Eau Rouge (left) and Raidillon (right)
-      [-420, -34], [-416, 16], [-386, 54],
-      [-338, 74], [-288, 62], [-242, 30],
+      [-344, -20], [-314, -2], [-304, 22], [-306, 44], [-282, 54],
       // Kemmel straight (east)
-      [-180, 14], [-40, 10], [140, 6], [330, 0],
+      [-200, 54], [-80, 50], [40, 42], [120, 36],
       // Les Combes (right-left)
-      [420, -2], [468, 8], [478, 40], [498, 64],
+      [164, 28], [194, 34], [202, 58], [226, 70],
       // Malmedy, downhill south-east
-      [544, 76], [584, 104], [602, 150],
+      [252, 94], [282, 118], [296, 150],
       // Rivage (left) heading west
-      [592, 204], [554, 240], [506, 246],
+      [278, 178], [244, 186],
       // Pouhon (double left)
-      [458, 262], [438, 306], [458, 354], [502, 372],
-      // Fagnes and Campus
-      [530, 408], [518, 456], [476, 482],
+      [206, 194], [178, 216], [166, 246], [176, 276], [204, 292],
+      // Fagnes
+      [244, 300], [280, 314],
       // Stavelot (right) heading west
-      [426, 502], [376, 512], [326, 502],
-      [262, 480], [180, 458], [60, 450], [-80, 444],
-      // run down to Blanchimont
-      [-190, 440], [-290, 424], [-370, 396],
-      // Blanchimont (fast left) up the west side
-      [-432, 350], [-482, 300], [-528, 248],
-      [-558, 190], [-562, 126], [-556, 84],
-      // Bus Stop chicane (right-left) onto the straight
-      [-548, 48], [-564, 22], [-552, -6], [-522, -6], [-496, 6],
+      [308, 338], [304, 370], [276, 390], [240, 390],
+      [170, 378], [90, 358], [10, 328], [-70, 294], [-150, 252], [-230, 208], [-310, 170],
+      // Blanchimont (fast left) and the Bus Stop chicane onto the straight
+      [-356, 176], [-396, 180], [-426, 170], [-438, 148], [-414, 128], [-418, 106], [-438, 92],
     ],
   },
   {
@@ -205,35 +198,32 @@ export const CIRCUITS: CircuitDef[] = [
     name: 'SILVERSTONE',
     full: 'SILVERSTONE CIRCUIT',
     country: 'UNITED KINGDOM',
-    blurb: 'ABBEY, VILLAGE HOOK, COPSE, MAGGOTTS-BECKETTS ESSES, HANGAR STRAIGHT',
+    blurb: 'ABBEY, VILLAGE, WELLINGTON, MAGGOTTS-BECKETTS, HANGAR, STOWE',
     tag: 'MEDIUM',
-    laps: 2,
-    length: 5891,
+    laps: 3,
+    length: 1750,
     half: 7.4,
     runoff: 16,
     origin: [5200, 7600],
-    trees: 420,
+    trees: 380,
     stands: 5,
     look: SILVERSTONE_LOOK,
     ctrl: [
       // start/finish straight (west along the south side)
-      [560, 330], [340, 330], [120, 330], [-80, 330],
+      [60, 150], [-20, 150], [-100, 150], [-152, 148],
       // Abbey (right) into Farm (left), heading north
-      [-150, 322], [-200, 294], [-228, 248],
-      [-242, 200], [-270, 158],
-      // Village right hairpin bulb, then Aintree left, heading north again
-      [-310, 136], [-356, 134], [-394, 112], [-404, 74], [-380, 44], [-336, 46],
-      [-292, 40], [-264, 18], [-258, -18],
-      // Wellington straight heading north-east, then the top sweep (Brooklands, Luffield)
-      [-250, -64], [-226, -108], [-180, -142], [-110, -160], [-20, -164],
-      // Woodcote, Copse and the Maggotts-Becketts-Chapel esses
-      [56, -152], [110, -126], [156, -112], [198, -132],
-      [244, -150], [286, -130], [310, -92],
+      [-186, 138], [-212, 116], [-224, 86], [-230, 58], [-256, 40],
+      // Village right bulb, then Aintree left, heading north-east
+      [-288, 36], [-316, 26], [-334, 2], [-330, -24], [-304, -38], [-272, -34], [-248, -24],
+      // Wellington straight, then the top sweep (Brooklands)
+      [-228, -42], [-212, -72], [-190, -104], [-160, -134], [-126, -154], [-86, -160],
+      // Copse and the Maggotts-Becketts-Chapel esses
+      [-46, -152], [-10, -140], [30, -148], [70, -164], [112, -158], [150, -138], [178, -106],
       // Hangar straight heading south-east
-      [352, -58], [420, -30], [500, 4], [580, 46],
+      [216, -76], [270, -48], [322, -18],
       // Stowe (right), Vale (right), Club (left) back onto the pit straight
-      [636, 84], [676, 128], [688, 176], [672, 222],
-      [630, 246], [600, 270], [612, 304], [600, 336],
+      [360, 12], [382, 44], [378, 80], [346, 102], [306, 108],
+      [266, 118], [228, 132], [196, 144], [168, 150],
     ],
   },
   {
@@ -241,14 +231,14 @@ export const CIRCUITS: CircuitDef[] = [
     name: 'INTERLAGOS',
     full: 'AUTODROMO JOSÉ CARLOS PACE',
     country: 'BRAZIL',
-    blurb: 'SENNA S, RETA OPOSTA, DESCIDA DO LAGO, MERGULHO, JUNÇÃO',
+    blurb: 'SENNA S, CURVA DO SOL, RETA OPOSTA, FERRADURA, JUNÇÃO',
     tag: 'EASY',
-    laps: 2,
-    length: 4309,
+    laps: 3,
+    length: 2150,
     half: 7.2,
     runoff: 14,
     origin: [9200, 7600],
-    trees: 360,
+    trees: 320,
     stands: 5,
     look: INTERLAGOS_LOOK,
     // Anti-clockwise: S/F straight heading north along the west, Senna S (left-right), Curva do Sol (left),
@@ -461,6 +451,32 @@ export function circuitZoneAt(x: number, z: number): CircuitId | null {
   return null;
 }
 
+/** What is under a world point on a circuit: tarmac, kerb, gravel or grass; null outside a circuit. */
+export type CircuitSurface = 'tarmac' | 'kerb' | 'gravel' | 'grass';
+
+export function circuitSurface(x: number, z: number): { id: CircuitId; lat: number; surface: CircuitSurface } | null {
+  const id = circuitZoneAt(x, z);
+  if (!id) return null;
+  const def = circuitDef(id);
+  const p = pathOf(id);
+  const n = nearestOn(p, x, z);
+  if (!n) return null;
+  const al = Math.abs(n.lat);
+  if (al <= def.half) return { id, lat: n.lat, surface: 'tarmac' };
+  if (al <= def.half + 1.1) return { id, lat: n.lat, surface: 'kerb' };
+  // Same rule as the world builder: gravel traps sit next to the corners (wider in the big ones).
+  const M = p.pts.length;
+  let strength = 0;
+  for (let o = -10; o <= 10; o++) {
+    const v = Math.abs(p.curv[((n.i + o) % M + M) % M]!);
+    if (v > strength) strength = v;
+  }
+  const corner = Math.abs(p.curv[n.i]!) > 1 / 115;
+  const big = strength > 1 / 75;
+  const gW = big ? 6.5 : corner ? 3.5 : 0;
+  return { id, lat: n.lat, surface: al <= def.half + 1.1 + gW ? 'gravel' : 'grass' };
+}
+
 /** Circuit barrier wall: push back when the car leaves the track and its run-off. */
 export function circuitWall(x: number, z: number): { nx: number; nz: number; pen: number } | null {
   const id = circuitZoneAt(x, z);
@@ -482,6 +498,8 @@ export interface CircuitWorld {
   sky: THREE.Mesh;
   sun: THREE.Sprite | null;
   built: boolean;
+  hills: { x: number; z: number; r: number; h: number }[]; // scenery discs kept outside the track corridor
+  stands: { x: number; z: number; r: number }[]; // grandstand footprints (no trees inside)
 }
 
 const WORLDS = new Map<CircuitId, CircuitWorld>();
@@ -498,7 +516,7 @@ function mkWorld(id: CircuitId, scene: THREE.Scene): CircuitWorld {
   group.name = `circuit-${id}`;
   group.visible = false;
   scene.add(group);
-  const w: CircuitWorld = { def: circuitDef(id), group, sky: null as unknown as THREE.Mesh, sun: null, built: false };
+  const w: CircuitWorld = { def: circuitDef(id), group, sky: null as unknown as THREE.Mesh, sun: null, built: false, hills: [], stands: [] };
   WORLDS.set(id, w);
   return w;
 }
@@ -539,5 +557,7 @@ export function circuitDebug(): unknown {
     active,
     built: [...WORLDS.values()].filter((w) => w.built).map((w) => w.def.id),
     defs: CIRCUITS.map((d) => ({ id: d.id, name: d.name, len: d.length, origin: d.origin })),
+    hills: activeWorld ? activeWorld.hills : [],
+    stands: activeWorld ? activeWorld.stands : [],
   };
 }
