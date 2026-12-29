@@ -29,7 +29,8 @@
       }
     }
     // Speed feel on the long straights and the reset button (not shown to online guests: the host drives their car).
-    raceRush = h.phase === 'racing' ? h.rush : 0;
+    // Speed rush: the fastest straights, plus any point where the race car is really flying.
+    raceRush = h.phase === 'racing' ? Math.max(h.rush, clamp((Math.abs(C.speedF) - 30) / 22, 0, 1)) : 0;
     document.body.classList.toggle('race-rush', raceRush > 0.45);
     const rb = document.getElementById('raceResetBtn');
     if (rb) {
