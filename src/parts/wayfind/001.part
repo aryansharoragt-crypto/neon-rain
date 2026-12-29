@@ -58,6 +58,8 @@ export interface Cue {
   target: { x: number; z: number } | null;
   current: string; // street the car is on now
   kind: 'junction' | 'roadend' | 'expressway' | 'alpine' | 'offroad' | 'route' | 'none';
+  inDir?: { x: number; z: number }; // unit travel direction of the road under the car (city junction, road end)
+  out?: { x: number; z: number }; // unit travel direction after the junction (city junction only)
 }
 
 const NONE: Cue = { turn: 'straight', street: '', distM: 0, arrowDeg: 0, bearingDeg: 0, target: null, current: '', kind: 'none' };

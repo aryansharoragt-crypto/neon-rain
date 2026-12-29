@@ -23,7 +23,7 @@
     const dist = axisZ ? vRemain(road as VRoad, z, dir) : hRemain(road as HRoad, x, dir);
     return {
       turn: 'straight', street: cur, distM: Math.round(dist), arrowDeg: 0, bearingDeg: bearingTo(x, z, fx, fz, tx, tz),
-      target: { x: tx, z: tz }, current: cur, kind: 'roadend',
+      target: { x: tx, z: tz }, current: cur, kind: 'roadend', inDir: { x: axisZ ? 0 : dir, z: axisZ ? dir : 0 },
     };
   }
   const crossHalf = axisZ ? next.h.half : next.v.half;
@@ -32,6 +32,7 @@
   return {
     turn: way.turn, street: way.onto, distM: Math.round(dist), arrowDeg: way.turn === 'straight' ? 0 : way.turn === 'left' ? -90 : 90,
     bearingDeg: bearingTo(x, z, fx, fz, next.x, next.z), target: { x: next.x, z: next.z }, current: cur, kind: 'junction',
+    inDir: { x: axisZ ? 0 : dir, z: axisZ ? dir : 0 }, out: { x: way.tx, z: way.tz },
   };
 }
 
