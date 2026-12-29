@@ -208,6 +208,7 @@
 
     // ---- solid obstacles: buildings, guardrails and poles, from the grid above ----
     let wallImpact = 0;
+    let wallClear = 9; // metres from the car body to the nearest building or pole (wall near miss)
     const R = 1.12;
     // On the raised loop the deck walls are the only obstacle: everything below is beneath the car.
     const onDeck = C.y > 0.5;
@@ -235,6 +236,10 @@
           const ddx = lx - qx;
           const ddz = lz - qz;
           const d2 = ddx * ddx + ddz * ddz;
+          if (d2 < (R + 1.4) * (R + 1.4)) {
+            const gap = Math.sqrt(d2) - R;
+            if (gap < wallClear) wallClear = gap;
+          }
           if (d2 >= R * R) continue;
           let nlx: number;
           let nlz: number;
@@ -283,6 +288,10 @@
           const rr = R + COL_POLES[o + 2]!;
           if (Math.abs(dx) > rr || Math.abs(dz) > rr) continue;
           const d2 = dx * dx + dz * dz;
+          if (d2 < (rr + 1.2) * (rr + 1.2)) {
+            const gap = Math.sqrt(d2) - rr;
+            if (gap < wallClear) wallClear = gap;
+          }
           if (d2 >= rr * rr) continue;
           const d = Math.sqrt(d2);
           const nx = d > 1e-4 ? dx / d : 1;
