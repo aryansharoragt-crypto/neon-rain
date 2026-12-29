@@ -52,6 +52,8 @@
     resetHold = 0;
     playerBoost = 0;
     cornerRun = 0;
+    cornerHit = false;
+    cornerCd = 0;
     botBaseTop = [];
     const pg = grid[n]!;
     let s0 = courseAt(pg, c, undefined, true).s;

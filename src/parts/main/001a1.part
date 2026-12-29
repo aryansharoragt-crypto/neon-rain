@@ -73,7 +73,22 @@
     const gapEl = document.getElementById('raceGap');
     const gapAhead = h.gapAhead ?? 0;
     const gapTime = h.gapTime ?? 0;
-    if (gapEl) gapEl.textContent = h.phase === 'countdown' ? '—' : gapAhead > 0 ? `+${gapTime.toFixed(1)}S` : 'LEADER';
+    if (gapEl) {
+      // GAP cell: next car ahead (up arrow) and next car behind (down arrow), in seconds.
+      let gapHtml: string;
+      if (h.phase === 'countdown' || h.gapAhead === undefined) gapHtml = '—';
+      else {
+        const sec = (t: number) => (t < 0.05 ? '<0.1s' : t < 10 ? `${t.toFixed(1)}s` : `${Math.round(t)}s`);
+        const aheadTxt = gapAhead > 0 ? `▲${sec(gapTime)}` : '▲LEAD';
+        const behindTxt = (h.gapBehind ?? 0) > 0 ? `▼${sec(h.gapBehindTime ?? 0)}` : '▼—';
+        gapHtml = `<i class="gap-a">${aheadTxt}</i><i class="gap-b">${behindTxt}</i>`;
+      }
+      if (gapEl.dataset.h !== gapHtml) {
+        gapEl.dataset.h = gapHtml;
+        if (gapHtml.startsWith('<i')) gapEl.innerHTML = gapHtml;
+        else gapEl.textContent = gapHtml;
+      }
+    }
     const pos = document.getElementById('racePos');
     const lap = document.getElementById('raceLap');
     const lapLabel = document.getElementById('raceLapLabel');

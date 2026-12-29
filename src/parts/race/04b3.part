@@ -5,6 +5,7 @@
     } else {
       raceTime += dt;
       if (playerBoost > 0) playerBoost = Math.max(0, playerBoost - dt);
+      if (cornerCd > 0) cornerCd = Math.max(0, cornerCd - dt);
       if (goT > 0) {
         goT = Math.max(0, goT - dt);
         if (goT === 0) raceDrawBoard(kit, course.loop ? `LAP 1/${course.laps}` : 'SPRINT', kit.boardSub, false);
@@ -31,19 +32,25 @@
       remoteContacts();
       separateBots();
       updatePlayer(p, dt);
-      // Clean corner: a corner taken at speed with no contact rewards a short boost.
+      // Clean corner: a real corner taken at speed, with no wall touch, rewards a short boost.
+      // Tuned to feel earned: at least 0.85 s inside the bend, at 12 m/s or more, the curve
+      // must be a real bend, and 2.4 s must pass before another clean-corner boost can fire.
       if (!playerFinished && lastP && Math.abs(lastP.speed) > 1) {
         const N = course.pts.length;
         let ci = Math.round(playerS / course.step);
         ci = course.loop ? ((ci % N) + N) % N : Math.max(0, Math.min(N - 1, ci));
         const cv = Math.abs(course.curvature[ci]!);
-        if (cv > 0.02 && raceTime > 1.0) cornerRun += dt;
-        else if (cv <= 0.02 && cornerRun > 0) {
-          if (cornerRun >= 0.55 && Math.abs(lastP.speed) > 9) {
-            playerBoost = 0.9;
+        if (cv > 0.025 && raceTime > 1.0) {
+          if (cornerRun === 0) cornerHit = false;
+          cornerRun += dt;
+        } else if (cornerRun > 0) {
+          if (cornerRun >= 0.85 && Math.abs(lastP.speed) > 12 && !cornerHit && cornerCd <= 0) {
+            playerBoost = 0.85;
+            cornerCd = 2.4;
             onEvent?.('boost', 'CLEAN CORNER');
           }
           cornerRun = 0;
+          cornerHit = false;
         }
       }
       // Online: the race ends when every human is done or has left, or 30 s

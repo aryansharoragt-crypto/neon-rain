@@ -8,6 +8,9 @@
       }
     }
 
+    // Race: a wall or barrier touch spoils the current clean corner (no clean-corner boost).
+    if (mode === 'race' && wallImpact > 0.8) race.noteWallHit();
+
     // ---- race bots: solid cars; push out and trade a little speed on contact ----
     if (mode === 'race') {
       const bt = race.hitBot(C.x, C.z, 1.05, vx, vz);
@@ -39,13 +42,16 @@
     // Police chase: heat, units, contacts and payout.
     if (mode === 'chase') {
       const pp = { x: C.x, z: C.z, vx, vz, heading: C.heading, speed: speedF };
-      updateChaseLogic(dt, pp, Math.abs(speedF), wallImpact);
+      updateChaseLogic(dt, pp, Math.abs(speedF), wallImpact, wallClear);
       C.x = pp.x;
       C.z = pp.z;
       vx = pp.vx;
       vz = pp.vz;
       speedF = vx * fwdX + vz * fwdZ;
       speedR = vx * rightX + vz * rightZ;
+    } else if (mode === 'playing' || mode === 'free') {
+      // City near miss: passing traffic or a wall at speed pays a little score.
+      updateCityNearMiss(dt, { x: C.x, z: C.z }, Math.abs(speedF), wallClear);
     }
 
     C.vx = vx;
@@ -65,7 +71,7 @@
     // ---- free roam: distance down the expressway builds the score ----
     if (mode === 'free') {
       run.dist += Math.abs(speedF) * dt;
-      run.score = Math.floor(run.dist) + run.gatesDone * 250;
+      run.score = Math.floor(run.dist) + run.gatesDone * 250 + (run.bonus ?? 0);
     }
 
     // ---- gate rings: collected when the path passes through the ring ----
