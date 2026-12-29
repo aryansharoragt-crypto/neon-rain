@@ -4,8 +4,8 @@
 /* ------------------------------------------------------------------ */
 
 /* Line drawing of a track route for the setup cards (cheap: one small SVG per track). */
-function raceTrackMap(id: RaceTrackId): string {
-  const c = courseFor(id);
+function raceTrackMap(id: RaceTrackId, layout: RaceLayout = 'full'): string {
+  const c = courseFor(id, layout);
   const step = Math.max(1, Math.round(c.pts.length / 140));
   const pts: { x: number; z: number }[] = [];
   for (let i = 0; i < c.pts.length; i += step) pts.push(c.pts[i]!);
@@ -36,21 +36,30 @@ function raceTrackMap(id: RaceTrackId): string {
   return `<svg class="track-map" viewBox="0 0 ${W} ${H}" aria-hidden="true"><path class="tm-halo" d="${d}"/><path class="tm-line" d="${d}"/><circle class="tm-dot" cx="${sx}" cy="${sy}" r="2.7"/></svg>`;
 }
 
-function raceTrackBtn(t: RaceTrackInfo): string {
+function raceTrackBtn(t: RaceTrackInfo, layout: RaceLayout = 'full'): string {
   const snow = t.id === 'alpine';
-  const c = courseFor(t.id);
-  const km = (Math.max(c.finishS || c.len, 100) / 1000).toFixed(1);
-  const kind = t.loop ? `${t.laps} ${t.laps === 1 ? 'LAP' : 'LAPS'}` : 'SPRINT';
+  const lay: RaceLayout = snow ? 'full' : layout;
+  const c = courseFor(t.id, lay);
+  const info = t.id === 'alpine' ? null : circuitLayoutInfo(t.id, lay);
+  const km = ((info ? info.length : Math.max(c.finishS || c.len, 100)) / 1000).toFixed(1);
+  const laps = info ? info.laps : t.laps;
+  const blurb = info ? info.blurb : t.blurb;
+  const kind = t.loop ? `${laps} ${laps === 1 ? 'LAP' : 'LAPS'}` : 'SPRINT';
   return [
     `<button class="race-opt race-track" type="button" data-track="${t.id}" data-theme="${snow ? 'snow' : 'circuit'}">`,
     '<span class="track-copy">',
     `<b><span>${t.name}</span></b>`,
-    `<small>${t.blurb}</small>`,
+    `<small>${blurb}</small>`,
     `<span class="track-meta"><em class="race-tag ${t.tag.toLowerCase()}">${t.tag}</em><i>${kind} · ${km} KM</i></span>`,
     '</span>',
-    `<span class="track-thumb">${raceTrackMap(t.id)}<i class="track-thumb-tag">${snow ? 'SNOW' : 'CIRCUIT'}</i></span>`,
+    `<span class="track-thumb">${raceTrackMap(t.id, lay)}<i class="track-thumb-tag">${snow ? 'SNOW' : lay === 'short' ? 'SHORT' : 'CIRCUIT'}</i></span>`,
     '</button>',
   ].join('');
+}
+
+/** All track cards of the setup sheet, drawn for one lap length (FULL or SHORT). */
+export function raceTrackBtns(layout: RaceLayout): string {
+  return RACE_TRACKS.map((t) => raceTrackBtn(t, layout)).join('');
 }
 
 function buildRaceDom(): void {
@@ -97,7 +106,7 @@ function buildRaceDom(): void {
   count.setAttribute('aria-live', 'off');
   hud?.appendChild(count);
 
-  const trackBtns = RACE_TRACKS.map(raceTrackBtn).join('');
+  const trackBtns = RACE_TRACKS.map((t) => raceTrackBtn(t, 'short')).join('');
 
   // Setup sheet shown over the title when RACE is selected and START is pressed.
   const setup = document.createElement('div');
@@ -110,12 +119,18 @@ function buildRaceDom(): void {
     '<div class="modal-card race-card">',
     '<p class="eyebrow">CIRCUIT RACE · AGAINST BOTS OR ONLINE</p>',
     '<h2 id="raceSetupTitle">RACE SETUP.</h2>',
-    '<p>Pick a track, the number of bots and the difficulty. You start at the back of the grid. Beat them to the flag.</p>',
+    '<p>Pick a track, the lap length, the number of bots and the difficulty. You start at the back of the grid. Beat them to the flag.</p>',
     '<div class="race-opt-group"><span class="race-opt-label">RACE WITH</span>',
     '<div class="race-opts" id="raceNetToggle">',
     '<button class="race-opt small" type="button" data-net="solo"><b>SOLO</b></button>',
     '<button class="race-opt small" type="button" data-net="online"><b>ONLINE</b></button>',
     '</div></div>',
+    '<div class="race-opt-group"><span class="race-opt-label">LAP LENGTH</span>',
+    '<div class="race-opts" id="raceLapOpts">',
+    '<button class="race-opt small" type="button" data-lap="short">SHORT</button>',
+    '<button class="race-opt small" type="button" data-lap="full">FULL</button>',
+    '</div>',
+    '<p class="race-lap-note" id="raceLapNote"></p></div>',
     '<div class="race-opt-group"><span class="race-opt-label">TRACK</span>',
     '<div class="race-opts race-opts-track" id="raceTrackOpts">',
     trackBtns,
@@ -142,7 +157,7 @@ function buildRaceDom(): void {
     '<input id="netCode" class="net-input net-code-in" type="text" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="CODE" aria-label="Room code">',
     '<button id="netJoinBtn" class="cta ghost net-big" type="button">JOIN ROOM</button>',
     '</div>',
-    '<p class="net-hint">Up to 6 racers. Create a room and share the 5-letter code. On join, type the code and your name. No sign in.</p>',
+    '<p class="net-hint">Up to 6 racers. Create a room and share the 5-letter code. On join, type the code and your name. No sign in. The host picks the track and the lap length (FULL or SHORT) for the room.</p>',
     '<p id="netEntryMsg" class="net-msg" role="alert"></p>',
     '</div>',
     '<div id="netRoom" class="hidden">',

@@ -35,7 +35,7 @@ import { recolorSigns } from './recolor';
 import { buildCity, type City } from './city';
 import { alpineActive, alpineFrame, buildAlpine } from './alpine';
 import { alpineWall } from './layout';
-import { circuitActive, circuitDebug, circuitFrame, circuitSurface, circuitWall, circuitZoneAt, ensureCircuit } from './circuits';
+import { circuitActive, circuitDebug, circuitFrame, circuitLayout, circuitLayoutInfo, circuitSurface, circuitWall, circuitZoneAt, ensureCircuit, setCircuitLayout } from './circuits';
 import { createCar, type CarVisual } from './car';
 import { attachCarLights } from './carlights';
 import { createTraffic, type TrafficSystem } from './traffic';
@@ -43,12 +43,15 @@ import { createPolice as createBasePolice, type PoliceSystem } from './police';
 import { createNeonPolice as createPolice } from './police2';
 import {
   createRace,
+  raceNormalizeLayout,
   raceNormalizeTrack,
+  raceTrackBtns,
   raceTrackInfo,
   type RaceDifficulty,
   type RaceEvent,
   type RaceFinishInfo,
   type RaceHuman,
+  type RaceLayout,
   type RaceOrderEntry,
   type RaceSetup,
   type RaceSnapshot,
