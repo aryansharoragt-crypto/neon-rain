@@ -35,6 +35,7 @@ import { recolorSigns } from './recolor';
 import { buildCity, type City } from './city';
 import { alpineActive, alpineFrame, buildAlpine } from './alpine';
 import { alpineWall } from './layout';
+import { circuitActive, circuitDebug, circuitFrame, circuitWall, circuitZoneAt, ensureCircuit } from './circuits';
 import { createCar, type CarVisual } from './car';
 import { attachCarLights } from './carlights';
 import { createTraffic, type TrafficSystem } from './traffic';

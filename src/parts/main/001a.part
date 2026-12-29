@@ -1,5 +1,5 @@
   /* ---------------- Race mode glue ---------------- */
-  let raceChoice: RaceSetup = { track: 'circuit', bots: 4, difficulty: 'normal' };
+  let raceChoice: RaceSetup = { track: 'monza', bots: 4, difficulty: 'normal' };
   let raceRush = 0;
   let raceFlashT = 0;
   let raceStuckT = 0;
@@ -77,7 +77,10 @@
       raceStuckT = 0;
       return;
     }
-    if (roadDistance(C.x, C.z) > 0.6 && Math.abs(C.speedF) < 1.2 && !race.holding()) raceStuckT += dt;
+    // Off the road (stuck on the pavement) only counts inside the city: the Alpine Pass and the
+    // real circuits have no city streets under the car.
+    const offRoad = !alpineActive() && !circuitActive() && roadDistance(C.x, C.z) > 0.6;
+    if (offRoad && Math.abs(C.speedF) < 1.2 && !race.holding()) raceStuckT += dt;
     else raceStuckT = Math.max(0, raceStuckT - dt * 2);
     if (raceStuckT > 3.2) {
       raceStuckT = 0;
