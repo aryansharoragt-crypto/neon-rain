@@ -1,6 +1,6 @@
     els.resultNote.textContent = chase.escaped
-      ? `You lost every unit after ${chase.time.toFixed(1)} seconds at ${chase.peakStars} of 5 stars. Clean escape bonus +$400. ${isBest ? 'New best chase payout.' : 'Go again for a bigger payday.'}`
-      : `The units boxed you in after ${chase.time.toFixed(1)} seconds at ${chase.peakStars} of 5 stars. ${isBest ? 'New best chase payout.' : 'Push your luck again: break line of sight to shake them off.'}`;
+      ? `You hit the $30,000 target and lost every unit after ${chase.time.toFixed(1)} seconds at ${chase.peakStars} of 5 stars. Clean escape bonus +$400. ${isBest ? 'New best chase payout.' : 'Go again for a bigger payday.'}`
+      : `The units boxed you in after ${chase.time.toFixed(1)} seconds at ${chase.peakStars} of 5 stars with $${fmt(Math.max(0, payout - 400))} of the $30,000 escape target. ${isBest ? 'New best chase payout.' : 'Push your luck again: break line of sight to shake them off.'}`;
     els.resL1.textContent = 'PAYOUT';
     els.resL2.textContent = 'SHAKEN OFF';
     els.resL3.textContent = 'TOP SPEED';
@@ -286,8 +286,11 @@
     chase.time += dt;
     wallToastCd = Math.max(0, wallToastCd - dt);
     chase.wallCd = Math.max(0, chase.wallCd - dt);
-    // Payout for time survived; higher heat pays more per second.
-    chase.payout += (18 + chase.stars * 14) * dt;
+    // Payout for time survived while moving; higher heat pays much more per second. With no
+    // heat there is almost nothing to earn, and parking earns nothing: real money needs
+    // police on you and the car on the move.
+    const drivePay = clamp(speedAbs / 8, 0, 1);
+    chase.payout += (chase.stars === 0 ? 10 : 28 + chase.stars * 38) * drivePay * dt;
 
     // ---- Chase feel: near-miss streak, spike strips, cut tyres ----
     chase.streakT = Math.max(0, chase.streakT - dt);
@@ -309,7 +312,7 @@
         chase.streak = chase.streakT > 0 ? chase.streak + 1 : 1;
         chase.streakT = 6.5;
         chase.nearMisses += 1;
-        const bonus = 30 * Math.min(5, chase.streak);
+        const bonus = 60 * Math.min(5, chase.streak);
         chase.payout += bonus;
         shake = Math.max(shake, 0.08);
         audio.chime('gate');
