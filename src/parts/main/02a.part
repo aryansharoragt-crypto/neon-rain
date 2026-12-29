@@ -12,6 +12,8 @@
       chase.wallCd = 0.7;
       chase.heat = Math.min(5, chase.heat + 0.15);
       chase.payout = Math.max(0, chase.payout - 15);
+      chase.streak = 0;
+      chase.streakT = 0;
       if (wallToastCd <= 0) {
         wallToastCd = 1.4;
         showToast('<b>CRASH</b> · heat + · −$15', 1100);
@@ -42,8 +44,11 @@
         chase.payout = Math.max(0, chase.payout - 20);
       }
     }
-    if (chase.pinned) chase.bust = Math.min(1, chase.bust + 0.42 * dt);
-    else chase.bust = Math.max(0, chase.bust - 0.06 * dt);
+    if (chase.pinned) {
+      chase.bust = Math.min(1, chase.bust + 0.42 * dt);
+      chase.streak = 0;
+      chase.streakT = 0;
+    } else chase.bust = Math.max(0, chase.bust - 0.06 * dt);
 
     // ---- Cooling and shaking units off while out of sight ----
     if (frameP.active > 0) {
@@ -60,7 +65,7 @@
             chase.payout += bonus;
             chase.heat = Math.max(0, chase.heat - 0.65);
             chase.unseen = 1.6;
-            chase.copTimer = 3.2;
+            chase.copTimer = 6.5; // long enough for the heat to cool to zero: a clean escape is on
             audio.chime('gate');
             showToast(`<b>SHAKEN OFF</b> · +$${bonus}`, 1700);
           }
@@ -71,8 +76,8 @@
       chase.heat = Math.max(0, chase.heat - 0.3 * dt);
     }
 
-    // ---- Units spawn with the star level ----
-    const target = chase.stars <= 0 ? 0 : Math.min(4, chase.stars);
+    // ---- Units spawn with the star level (up to five units at five stars) ----
+    const target = chase.stars <= 0 ? 0 : Math.min(5, chase.stars);
     const activeNow = police.cops.filter((c) => c.active).length;
     chase.copTimer = Math.max(0, chase.copTimer - dt);
     if (activeNow < target && chase.copTimer <= 0 && (chase.unseen < 3.0 || activeNow === 0)) {
@@ -82,6 +87,18 @@
 
     chase.heat = clamp(chase.heat, 0, 5);
     chase.stars = chase.heat <= 0.02 ? 0 : clamp(Math.ceil(chase.heat - 0.02), 0, 5);
+
+    // ---- Clean escape: heat was raised, every unit is off you and the heat is back to zero ----
+    const stillActive = police.cops.filter((c) => c.active).length;
+    if (chase.peakStars >= 1 && chase.stars <= 0 && stillActive === 0) {
+      chase.escapeT += dt;
+      if (chase.escapeT > 1.2) {
+        finishChase(true);
+        return;
+      }
+    } else {
+      chase.escapeT = 0;
+    }
 
     if (chase.bust >= 1) finishChase();
   }

@@ -1,4 +1,6 @@
-    els.resultNote.textContent = `The units boxed you in after ${chase.time.toFixed(1)} seconds at ${chase.peakStars} of 5 stars. ${isBest ? 'New best chase payout.' : 'Push your luck again: break line of sight to shake them off.'}`;
+    els.resultNote.textContent = chase.escaped
+      ? `You lost every unit after ${chase.time.toFixed(1)} seconds at ${chase.peakStars} of 5 stars. Clean escape bonus +$400. ${isBest ? 'New best chase payout.' : 'Go again for a bigger payday.'}`
+      : `The units boxed you in after ${chase.time.toFixed(1)} seconds at ${chase.peakStars} of 5 stars. ${isBest ? 'New best chase payout.' : 'Push your luck again: break line of sight to shake them off.'}`;
     els.resL1.textContent = 'PAYOUT';
     els.resL2.textContent = 'SHAKEN OFF';
     els.resL3.textContent = 'TOP SPEED';
@@ -12,7 +14,7 @@
     syncUiForMode();
     audio.setSiren(0);
     audio.quietEngine();
-    audio.chime('fail');
+    audio.chime(chase.escaped ? 'finish' : 'fail');
   }
 
   function finishFree() {
@@ -202,6 +204,8 @@
     } else if (mode === 'chase') {
       chase.heat = Math.min(5, chase.heat + 0.5);
       chase.payout = Math.max(0, chase.payout - 70);
+      chase.streak = 0;
+      chase.streakT = 0;
       showToast('<b>TRAFFIC HIT</b> · heat up · −$70', 1400);
     } else if (mode === 'free') {
       showToast('<b>TRAFFIC HIT</b> · watch the lanes', 1100);
@@ -210,7 +214,7 @@
 
   function spawnCop() {
     const active = police.cops.filter((c) => c.active).length;
-    if (active >= 4) return;
+    if (active >= 5) return;
     const cands: Junction[] = [];
     for (const j of JUNCTIONS) {
       const d = Math.hypot(j.x - C.x, j.z - C.z);
@@ -241,6 +245,37 @@
     }
   }
 
+  /** Put a spike strip across the road ahead of the car at high heat. */
+  function deploySpike(p: { x: number; z: number; heading: number }): void {
+    const fx = -Math.sin(p.heading);
+    const fz = -Math.cos(p.heading);
+    const ax = p.x + fx * 62;
+    const az = p.z + fz * 62;
+    let best: { x: number; z: number; yaw: number; w: number; d: number } | null = null;
+    for (const v of VROADS) {
+      if (az < v.z0 - 4 || az > v.z1 + 4) continue;
+      const d = Math.abs(ax - v.pos);
+      if (d <= 9 && (!best || d < best.d)) best = { x: v.pos, z: az, yaw: 0, w: Math.min(v.half * 1.9, 22), d };
+    }
+    for (const h of HROADS) {
+      if (ax < h.x0 - 4 || ax > h.x1 + 4) continue;
+      const d = Math.abs(az - h.pos);
+      if (d <= 9 && (!best || d < best.d)) best = { x: ax, z: h.pos, yaw: Math.PI / 2, w: Math.min(h.half * 1.9, 22), d };
+    }
+    if (!best) {
+      chase.spikeCd = 1.5;
+      return;
+    }
+    chase.spikeX = best.x;
+    chase.spikeZ = best.z;
+    chase.spikeYaw = best.yaw;
+    chase.spikeW = best.w;
+    chase.spikeT = 16;
+    chase.spikeCd = 13;
+    showToast('<b>SPIKE STRIP AHEAD</b> · stay off the strip', 1800);
+    audio.chime('start');
+  }
+
   function updateChaseLogic(
     dt: number,
     p: { x: number; z: number; vx: number; vz: number; heading: number; speed: number },
@@ -253,6 +288,55 @@
     chase.wallCd = Math.max(0, chase.wallCd - dt);
     // Payout for time survived; higher heat pays more per second.
     chase.payout += (18 + chase.stars * 14) * dt;
+
+    // ---- Chase feel: near-miss streak, spike strips, cut tyres ----
+    chase.streakT = Math.max(0, chase.streakT - dt);
+    if (chase.streakT <= 0 && chase.streak > 0) chase.streak = 0;
+    chase.puncture = Math.max(0, chase.puncture - dt);
+    chase.spikeCd = Math.max(0, chase.spikeCd - dt);
+    chase.spikeT = Math.max(0, chase.spikeT - dt);
+    nearMissGlobalCd = Math.max(0, nearMissGlobalCd - dt);
+    // Near miss: squeeze past a traffic car at speed without touching it.
+    if (speedAbs > 12 && nearMissGlobalCd <= 0) {
+      for (const tc of traffic.cars) {
+        const ndx = tc.x - p.x;
+        const ndz = tc.z - p.z;
+        if (ndx * ndx + ndz * ndz > 13.7) continue; // within 3.7 m
+        if ((nearMissCd[tc.id] ?? 0) > time) continue;
+        if ((trafficHitCd[tc.id] ?? -1) > time) continue;
+        nearMissCd[tc.id] = time + 2.4;
+        nearMissGlobalCd = 0.35;
+        chase.streak = chase.streakT > 0 ? chase.streak + 1 : 1;
+        chase.streakT = 6.5;
+        chase.nearMisses += 1;
+        const bonus = 30 * Math.min(5, chase.streak);
+        chase.payout += bonus;
+        shake = Math.max(shake, 0.08);
+        audio.chime('gate');
+        showToast(`<b>NEAR MISS ×${chase.streak}</b> · +$${bonus}`, 1200);
+        break;
+      }
+    }
+    // Spike strips: heat 4 and 5 bring one out on the road ahead.
+    if (chase.spikeT <= 0 && chase.spikeCd <= 0 && chase.stars >= 4) deploySpike(p);
+    if (chase.spikeT > 0 && chase.puncture <= 0) {
+      const sdx = p.x - chase.spikeX;
+      const sdz = p.z - chase.spikeZ;
+      const cs = Math.cos(chase.spikeYaw);
+      const sn = Math.sin(chase.spikeYaw);
+      const lx = sdx * cs - sdz * sn;
+      const lz = sdx * sn + sdz * cs;
+      if (Math.abs(lx) <= chase.spikeW * 0.5 + 0.8 && Math.abs(lz) <= 1.5 && speedAbs > 4) {
+        chase.puncture = 3.4;
+        chase.spikeT = 0;
+        chase.spikeCd = 14;
+        chase.bust = Math.min(1, chase.bust + 0.2);
+        chase.heat = Math.min(5, chase.heat + 0.15);
+        shake = Math.max(shake, 0.4);
+        audio.chime('fail');
+        showToast('<b>SPIKE STRIP</b> · tires cut · bust +', 1700);
+      }
+    }
 
     // ---- Heat sources: speeding, running a red light, hitting walls ----
     if (speedAbs > 29) chase.heat += clamp((speedAbs - 29) / 24, 0, 1) * 0.45 * dt;
