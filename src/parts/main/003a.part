@@ -215,4 +215,3 @@
       } else if (room.hostSeen) {
         netHostLeft('The host left the room.');
       }
-    }

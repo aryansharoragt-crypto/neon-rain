@@ -183,7 +183,7 @@ export interface RaceSystem {
   noteWallHit(): void;
   hud(): RaceHudState;
   finishPlayerNow(): void;
-  /** Reset helper: nearest route point facing the right way, or null when there is no race / guest mirror. */
+  /** Reset helper: nearest race-line point facing the right way, or null when there is no race / guest mirror. */
   respawn(): RaceGridPose | null;
   /** Start the short reset hold: the car is pinned for a moment, then drives again. */
   penalizeReset(): void;
