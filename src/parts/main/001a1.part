@@ -42,6 +42,8 @@
     lastRun = 'race';
     raceStuckT = 0;
     raceRush = 0;
+    raceBoostT = 0;
+    raceDraft = false;
     const g = race.start(raceChoice);
     resetCar(g.x, g.z, g.heading);
     syncUiForMode();
@@ -66,7 +68,12 @@
     els.timerLabel.textContent = sprint ? 'DIST' : 'LAP';
     els.timer.textContent = lapText;
     els.gateInfo.textContent = `POS ${h.place} / ${h.total}`;
-    els.gateHint.textContent = h.phase === 'countdown' ? 'GET READY' : h.hint;
+    els.gateHint.textContent = h.phase === 'countdown' ? 'GET READY' : (h.boost ?? 0) > 0 ? 'BOOST!' : h.draft ? `${h.hint} · SLIPSTREAM` : h.hint;
+    raceDraft = h.draft ?? false;
+    const gapEl = document.getElementById('raceGap');
+    const gapAhead = h.gapAhead ?? 0;
+    const gapTime = h.gapTime ?? 0;
+    if (gapEl) gapEl.textContent = h.phase === 'countdown' ? '—' : gapAhead > 0 ? `+${gapTime.toFixed(1)}S` : 'LEADER';
     const pos = document.getElementById('racePos');
     const lap = document.getElementById('raceLap');
     const lapLabel = document.getElementById('raceLapLabel');
