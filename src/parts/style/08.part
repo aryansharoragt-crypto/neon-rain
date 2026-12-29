@@ -72,7 +72,8 @@
 .minimap {
   position: absolute;
   right: calc(24px + var(--safe-r));
-  bottom: calc(20px + var(--safe-b));
+  top: calc(64px + var(--safe-t));
+  bottom: auto;
   width: 176px;
   height: 176px;
   border-radius: 16px;
@@ -115,11 +116,21 @@
 .touch-ui .turn-arrow i {
   font-size: 18px;
 }
+@media (max-width: 760px) {
+  .minimap {
+    top: calc(58px + var(--safe-t));
+  }
+}
+/* Narrow screens: keep the chase HUD clear of the map. */
+@media (max-width: 700px) {
+  body.chasing .minimap {
+    top: calc(176px + var(--safe-t));
+  }
+}
 @media (max-height: 540px) {
   .minimap {
     width: 136px;
     height: 136px;
-    bottom: calc(12px + var(--safe-b));
   }
   .turn-cue {
     min-width: 140px;

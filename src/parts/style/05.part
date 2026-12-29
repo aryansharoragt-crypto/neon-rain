@@ -14,14 +14,14 @@ body:is(.alpine-grade, .circuit-day) #game {
   display: none;
 }
 
-/* Tidy rally HUD in the Alpine daylight stage: no speed streaks, no glow,
-   a clean high-contrast timer plate top-left and a white-line minimap. */
-body:is(.alpine-grade, .circuit-day) #speedLines {
-  display: none !important;
-}
-
+/* Tidy rally HUD in the Alpine daylight stage: a clean high-contrast timer plate
+   top-left and a white-line minimap. Race speed streaks stay on, in clean white
+   so they read on snow and tarmac. */
 body:is(.alpine-grade, .circuit-day).race-rush::after {
-  display: none;
+  background:
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0) 0 42px, rgba(255, 255, 255, 0.22) 42px 44px),
+    radial-gradient(ellipse at center, rgba(0, 0, 0, 0) 48%, rgba(4, 10, 20, 0.34) 100%);
+  opacity: 0.65;
 }
 
 body:is(.alpine-grade, .circuit-day) .minimap {
@@ -36,6 +36,13 @@ body:is(.alpine-grade, .circuit-day).racing .hud-top .brand-mini,
 body:is(.alpine-grade, .circuit-day).racing #fxBtn,
 body:is(.alpine-grade, .circuit-day).racing #viewBtn {
   display: none;
+}
+
+@media (max-width: 760px) {
+  /* Narrow screens: the race strip sits top-left, so drop the map just below it. */
+  body:is(.alpine-grade, .circuit-day).racing .minimap {
+    top: calc(90px + var(--safe-t));
+  }
 }
 
 @media (max-width: 720px) {

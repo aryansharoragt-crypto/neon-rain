@@ -60,6 +60,7 @@
     grade,
     vol,
     cinematic: true,
+    daySpeedFx: false,
     setCinematic(on: boolean) {
       pipeline.cinematic = on;
       rain.visible = on && !alpineDay;

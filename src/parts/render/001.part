@@ -4,6 +4,8 @@
   grade: ShaderPass;
   vol: ShaderPass;
   cinematic: boolean;
+  /** Race-only: allow the radial speed blur in daylight stages (off on LOW). */
+  daySpeedFx: boolean;
   setCinematic(on: boolean): void;
   /** Swap the post look between the night city and the daylight Alpine Pass (no-op as a state change; cheap to call every frame). */
   setAlpineDay(on: boolean): void;
