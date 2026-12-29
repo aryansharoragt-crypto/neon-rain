@@ -90,6 +90,10 @@
       return;
     }
 
+    // Real circuits: what the tyres are on right now (tarmac, kerb, gravel or grass).
+    const surf = mode === 'race' && circuitActive() ? circuitSurface(C.x, C.z) : null;
+    const offKind: 'gravel' | 'grass' | null = surf && (surf.surface === 'gravel' || surf.surface === 'grass') ? surf.surface : null;
+
     const beforeX = C.x;
     const beforeZ = C.z;
 
@@ -136,7 +140,7 @@
     let accel = 0;
     if (gas) {
       if (speedF < -0.4) accel += 26;
-      else accel += (boosting ? 29 : 22) * Math.pow(Math.max(0.04, 1 - speedF / maxF), 0.7) * pushMul;
+      else accel += (boosting ? 29 : 22) * (offKind === 'gravel' ? 0.3 : offKind === 'grass' ? 0.55 : 1) * Math.pow(Math.max(0.04, 1 - speedF / maxF), 0.7) * pushMul;
     }
     if (brake) {
       if (speedF > 0.6) accel -= 31;
@@ -146,6 +150,13 @@
     accel -= speedF * 0.035 + speedF * Math.abs(speedF) * 0.0009;
     if (!gas && !brake) accel -= Math.sign(speedF) * 0.55;
     if (hand) accel -= Math.sign(speedF) * 7.5;
+    // Real circuits: grass and gravel drag the car down hard; gravel slows it much more than grass.
+    if (offKind) {
+      const lin = offKind === 'gravel' ? 0.32 : 0.28;
+      const cst = offKind === 'gravel' ? 4.0 : 3.2;
+      accel -= speedF * lin + Math.sign(speedF) * cst;
+      if (Math.abs(speedF) > 6) shake = Math.max(shake, offKind === 'gravel' ? 0.3 : 0.16);
+    }
 
     speedF += accel * dt;
     if (speedF > maxF) speedF = Math.max(maxF, speedF - 13 * dt);
@@ -154,7 +165,7 @@
     if (gas && speedF > 0.2 && C.shiftT > 0) C.shiftT = Math.max(0, C.shiftT - dt);
 
     // ---- lateral grip: low when the handbrake is pulled, so the tail steps out ----
-    const grip = hand ? 1.65 : 6.4;
+    const grip = hand ? 1.65 : offKind === 'gravel' ? 2.2 : offKind === 'grass' ? 3.4 : 6.4;
     speedR *= Math.exp(-grip * dt);
     if (!gas && !brake) speedR *= Math.exp(-2.5 * dt);
 
@@ -163,6 +174,11 @@
     const steerLock = 1 - 0.55 * clamp(Math.abs(speedF) / 58, 0, 1);
     let yawRate = C.steer * 1.6 * lowSpeed * steerLock * Math.sign(speedF || 1);
     if (hand) yawRate *= 1.45;
+    // Low grip off the track: less steering bite and the car slides wide.
+    if (offKind) {
+      yawRate *= offKind === 'gravel' ? 0.62 : 0.8;
+      speedR += yawRate * speedF * (offKind === 'gravel' ? 0.3 : 0.14) * dt;
+    }
     if (Math.abs(speedF) < 0.25) yawRate = 0;
     C.heading += yawRate * dt;
 
