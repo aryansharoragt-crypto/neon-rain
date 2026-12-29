@@ -10,6 +10,11 @@
   }
   let mapTileKey = '';
   let mapRedraws = 0;
+  let mapCx = -150;
+  let mapCz = 150;
+  let mapHalf = MAP_HALF_M;
+  let mapRoutePts: { x: number; z: number }[] = [];
+  let mapRouteAt = -9;
   let mapDotPx = { x: MAP_PX / 2, y: MAP_PX / 2 };
   let mapTargetInfo: { x: number; y: number; worldX: number; worldZ: number; kind: string; onMap: boolean } | null = null;
   let cueNow: Cue | null = null;
@@ -66,6 +71,7 @@
     if (m) m.classList.toggle('hidden', !mapOn || !inGame);
     document.querySelectorAll<HTMLButtonElement>('.map-chip').forEach((b) => b.classList.toggle('active', (b.dataset.map === 'on') === mapOn));
     mapTileKey = ''; // redraw the base when the map shows again
+    mapRouteAt = -9;
   }
 
   function setMapOn(on: boolean): void {

@@ -21,12 +21,12 @@
     tctx.rotate(-C.heading);
     tctx.fillStyle = snow ? '#ffffff' : '#ffe27a';
     tctx.strokeStyle = snow ? '#12304f' : '#1a1206';
-    tctx.lineWidth = snow ? 2.2 : 1.6;
+    tctx.lineWidth = snow ? 2.4 : 1.8;
     tctx.beginPath();
-    tctx.moveTo(0, -7);
-    tctx.lineTo(5, 5);
-    tctx.lineTo(0, 2.4);
-    tctx.lineTo(-5, 5);
+    tctx.moveTo(0, -9.5);
+    tctx.lineTo(6.4, 6.2);
+    tctx.lineTo(0, 2.9);
+    tctx.lineTo(-6.4, 6.2);
     tctx.closePath();
     tctx.fill();
     tctx.stroke();

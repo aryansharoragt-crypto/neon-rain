@@ -1,9 +1,116 @@
       redraws: mapRedraws,
       dot: { x: +mapDotPx.x.toFixed(2), y: +mapDotPx.y.toFixed(2) },
-      centre: { x: (tx + 0.5) * 300, z: (tz + 0.5) * 300 },
-      scale: MAP_SCALE,
+      centre: { x: +mapCx.toFixed(1), z: +mapCz.toFixed(1) },
+      scale: +(MAP_PX / (2 * mapHalf)).toFixed(5),
       target: mapTargetInfo,
       car: { x: +C.x.toFixed(2), z: +C.z.toFixed(2), heading: +C.heading.toFixed(3) },
     };
+  }
+
+  /* ---------------- Ring guide: bright arrows in front of the car (gate run) ---------------- */
+  const ringGuide = new THREE.Group();
+  ringGuide.name = 'ring-guide';
+  ringGuide.visible = false;
+  const ringGuideMeshes: THREE.Mesh[] = [];
+  {
+    const mat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.95, depthWrite: false, toneMapped: false, fog: false, side: THREE.DoubleSide });
+    mat.color.setRGB(0.3, 1.08, 1.34);
+    // White-hot rim under the bright fill: one small chevron shape, drawn three times.
+    const shape = new THREE.Shape();
+    shape.moveTo(0, 1.75);
+    shape.lineTo(1.35, 0.1);
+    shape.lineTo(0.62, 0.1);
+    shape.lineTo(0.62, -1.25);
+    shape.lineTo(-0.62, -1.25);
+    shape.lineTo(-0.62, 0.1);
+    shape.lineTo(-1.35, 0.1);
+    shape.closePath();
+    const geo = new THREE.ShapeGeometry(shape);
+    // Tilted back toward the chase camera like a floating road sign: tip points forward and up.
+    geo.rotateX(-1.05);
+    for (let i = 0; i < 3; i++) {
+      const m = new THREE.Mesh(geo, mat);
+      m.renderOrder = 6;
+      m.frustumCulled = false;
+      ringGuide.add(m);
+      ringGuideMeshes.push(m);
+    }
+  }
+  scene.add(ringGuide);
+  let ringGuideOn = false;
+  let ringGuideYaw = 0;
+
+  function updateRingGuide(): void {
+    const g = mode === 'playing' ? city.gates[run.nextGate] : null;
+    if (!g) {
+      ringGuide.visible = false;
+      ringGuideOn = false;
+      return;
+    }
+    ringGuide.visible = true;
+    ringGuideOn = true;
+    const fx = -Math.sin(C.heading);
+    const fz = -Math.cos(C.heading);
+    // Three flowing arrows start just ahead of the bonnet and point at the next ring.
+    const dx = g.x - C.x;
+    const dz = g.z - C.z;
+    const ang = Math.atan2(-dx, -dz);
+    ringGuideYaw = ang;
+    ringGuide.position.set(C.x + fx * 8.5, 1.15, C.z + fz * 8.5);
+    ringGuide.rotation.y = ang;
+    const dist = Math.hypot(dx, dz);
+    const pulse = 1 + 0.05 * Math.sin(time * 7);
+    ringGuide.scale.set(pulse, 1, pulse);
+    for (let i = 0; i < ringGuideMeshes.length; i++) {
+      const m = ringGuideMeshes[i]!;
+      m.position.z = -((time * 5.5 + i * 2.4) % 7.2);
+      m.scale.setScalar(1.45 - 0.16 * i);
+    }
+    void dist;
+  }
+
+  function ringGuideInfo(): Record<string, unknown> {
+    const g = city.gates[run.nextGate];
+    const dx = g ? g.x - C.x : 0;
+    const dz = g ? g.z - C.z : 0;
+    return {
+      visible: ringGuide.visible,
+      meshes: ringGuideMeshes.length,
+      yaw: +ringGuideYaw.toFixed(3),
+      targetBearing: g ? +Math.atan2(-dx, -dz).toFixed(3) : null,
+      dist: g ? +Math.hypot(dx, dz).toFixed(1) : null,
+      pos: { x: +ringGuide.position.x.toFixed(2), z: +ringGuide.position.z.toFixed(2) },
+      gate: g ? { x: +g.x.toFixed(1), z: +g.z.toFixed(1), idx: run.nextGate } : null,
+    };
+  }
+
+  /* ---------------- Spike strip prop (police chase, high heat) ---------------- */
+  const spikeStrip = new THREE.Group();
+  spikeStrip.name = 'spike-strip';
+  spikeStrip.visible = false;
+  {
+    const barMat = new THREE.MeshBasicMaterial({ toneMapped: false, fog: false });
+    barMat.color.setRGB(2.6, 0.55, 0.16);
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(1, 0.16, 0.62), barMat);
+    bar.position.y = 0.09;
+    spikeStrip.add(bar);
+    const spikeMat = new THREE.MeshBasicMaterial({ toneMapped: false, fog: false });
+    spikeMat.color.setRGB(1.6, 1.6, 1.7);
+    const spikeGeo = new THREE.ConeGeometry(0.12, 0.34, 4);
+    for (let i = 0; i < 9; i++) {
+      const sp = new THREE.Mesh(spikeGeo, spikeMat);
+      sp.position.set(i / 8 - 0.5, 0.26, 0);
+      spikeStrip.add(sp);
+    }
+  }
+  scene.add(spikeStrip);
+
+  function syncSpikeStrip(): void {
+    const on = mode === 'chase' && chase.spikeT > 0;
+    spikeStrip.visible = on;
+    if (!on) return;
+    spikeStrip.position.set(chase.spikeX, 0.02, chase.spikeZ);
+    spikeStrip.rotation.y = chase.spikeYaw;
+    spikeStrip.scale.set(Math.max(3, chase.spikeW), 1, 1);
   }
 

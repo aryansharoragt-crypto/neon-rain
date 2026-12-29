@@ -13,7 +13,7 @@
     });
   });
 
-  /** Redraw the base only when the car enters a new 300 m tile; move the dot every frame. */
+  /** Redraw the base only when the car enters a new 300 m tile or the mode changes; move the dot every frame. */
   function updateMiniMap(): void {
     const inGame = mode === 'playing' || mode === 'free' || mode === 'chase' || mode === 'race';
     if (!mapOn || !inGame) return;
@@ -27,29 +27,78 @@
     const tz = Math.floor(C.z / 300);
     const snow = alpineActive();
     const circuit = circuitActive();
-    const key = `${tx},${tz}${snow ? 's' : (circuit ?? 'n')}`;
-    const ccx = (tx + 0.5) * 300;
-    const ccz = (tz + 0.5) * 300;
+    // A circuit and the Alpine Pass show the whole route; the city follows the car tile by tile.
+    const fit = minimapFit((tx + 0.5) * 300, (tz + 0.5) * 300, MAP_HALF_M, snow, circuit);
+    const ccx = fit.cx;
+    const ccz = fit.cz;
+    const halfM = fit.halfM;
+    const sc = MAP_PX / (2 * halfM);
+    mapCx = ccx;
+    mapCz = ccz;
+    mapHalf = halfM;
+    const key = snow ? 'snow' : circuit ? `c:${circuit}` : `${tx},${tz}n`;
     if (key !== mapTileKey) {
       mapTileKey = key;
-      drawMinimapBase(bctx, MAP_PX, ccx, ccz, MAP_HALF_M, snow, circuit);
+      drawMinimapBase(bctx, MAP_PX, ccx, ccz, halfM, snow, circuit);
       mapRedraws++;
     }
-    const sx = (p: number, c: number) => (p - c) * MAP_SCALE + MAP_PX / 2;
+    const sx = (p: number, c: number) => (p - c) * sc + MAP_PX / 2;
     const px = sx(C.x, ccx);
     const py = sx(C.z, ccz);
     mapDotPx = { x: px, y: py };
     tctx.clearRect(0, 0, MAP_PX, MAP_PX);
     tctx.drawImage(base, 0, 0);
 
-    // Target marker: next gate (gate run / free roam), next turn (race) or nearest police unit (chase).
+    const cue = cueNow ?? computeCueNow();
+
+    // Race: highlight the next stretch of the racing line so the way on is obvious.
+    if (mode === 'race') {
+      if (time - mapRouteAt > 0.4) {
+        mapRoutePts = race.route();
+        mapRouteAt = time;
+      }
+      const route = mapRoutePts;
+      if (route.length > 8) {
+        let bi = 0;
+        let bd = Infinity;
+        for (let i = 0; i < route.length; i++) {
+          const dx = route[i]!.x - C.x;
+          const dz = route[i]!.z - C.z;
+          const d2 = dx * dx + dz * dz;
+          if (d2 < bd) {
+            bd = d2;
+            bi = i;
+          }
+        }
+        tctx.lineCap = 'round';
+        tctx.lineJoin = 'round';
+        for (let pass = 0; pass < 2; pass++) {
+          tctx.beginPath();
+          for (let k = 0; k <= 56; k++) {
+            const p = route[(bi + k) % route.length]!;
+            const x = sx(p.x, ccx);
+            const y = sx(p.z, ccz);
+            if (k === 0) tctx.moveTo(x, y);
+            else tctx.lineTo(x, y);
+          }
+          tctx.strokeStyle = pass === 0 ? 'rgba(8,12,8,0.6)' : 'rgba(255,214,90,0.95)';
+          tctx.lineWidth = pass === 0 ? 5.5 : 3;
+          tctx.stroke();
+        }
+      }
+    }
+
+    // Target marker: next ring gate (gate run / free roam), next turn (race / Alpine) or nearest police unit (chase).
     let tgt: { x: number; z: number; col: string; kind: string } | null = null;
     if (mode === 'chase') {
       const near = police.nearest(C.x, C.z);
       if (near) tgt = { x: near.cop.x, z: near.cop.z, col: '#ff6172', kind: 'cop' };
-      else if (cueNow && cueNow.target) tgt = { x: cueNow.target.x, z: cueNow.target.z, col: '#ffd166', kind: 'turn' };
+      else if (cue.target) tgt = { x: cue.target.x, z: cue.target.z, col: '#ffd166', kind: 'turn' };
     } else if (mode === 'race') {
-      if (cueNow && cueNow.target) tgt = { x: cueNow.target.x, z: cueNow.target.z, col: '#ffd166', kind: 'turn' };
+      if (cue.target) tgt = { x: cue.target.x, z: cue.target.z, col: '#ffd166', kind: 'turn' };
+    } else if (snow) {
+      // Alpine Pass has no ring gates: the cue points at the next bend of the pass.
+      if (cue.target) tgt = { x: cue.target.x, z: cue.target.z, col: '#ffd166', kind: 'turn' };
     } else {
       const g = city.gates[run.nextGate];
       if (g && (mode === 'free' || mode === 'playing')) tgt = { x: g.x, z: g.z, col: '#5fe6ff', kind: 'gate' };
@@ -68,6 +117,19 @@
       if (!onMap) {
         mx = MAP_PX / 2 + (dx / m) * lim;
         my = MAP_PX / 2 + (dy / m) * lim;
+      }
+      if (onMap) {
+        // Thin dashed line from the car to the target: the way to go at a glance.
+        tctx.save();
+        tctx.setLineDash([4, 4]);
+        tctx.globalAlpha = 0.6;
+        tctx.strokeStyle = tgt.col;
+        tctx.lineWidth = 1.5;
+        tctx.beginPath();
+        tctx.moveTo(px, py);
+        tctx.lineTo(mx, my);
+        tctx.stroke();
+        tctx.restore();
       }
       tctx.fillStyle = tgt.col;
       tctx.strokeStyle = '#06121c';

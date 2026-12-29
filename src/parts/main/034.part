@@ -9,6 +9,8 @@
 
     updateHud(dt);
     updateMiniMap();
+    updateRingGuide();
+    syncSpikeStrip();
     if (mode === 'race') {
       raceResetTick(dt);
       const fin = race.update(dt, time, { x: C.x, z: C.z, heading: C.heading, speed: C.speedF });
