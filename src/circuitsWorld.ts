@@ -233,6 +233,7 @@ export function buildCircuitWorld(w: CircuitWorld): void {
 
   /* ---------- Grandstands, pit building, advertising boards ---------- */
   const standSpots: { x: number; z: number; r: number }[] = [];
+  w.stands = standSpots;
   const addStand = (startIdx: number, lenM: number, side: number, depth: number, rows: number): void => {
     const chunks = Math.max(2, Math.round(lenM / 16));
     const spanIdx = Math.max(1, Math.round(lenM / p.step));
@@ -395,10 +396,26 @@ export function buildCircuitWorld(w: CircuitWorld): void {
   {
     const cx = (p.bbox.x0 + p.bbox.x1) / 2;
     const cz = (p.bbox.z0 + p.bbox.z1) / 2;
-    const rx = (p.bbox.x1 - p.bbox.x0) / 2 + 170;
-    const rz = (p.bbox.z1 - p.bbox.z0) / 2 + 170;
+    const hx0 = (p.bbox.x1 - p.bbox.x0) / 2;
+    const hz0 = (p.bbox.z1 - p.bbox.z0) / 2;
+    // Hills stand well outside the track corridor: their near edge is at least HILL_CLEAR metres
+    // beyond the circuit bounding box, so no hill can sit on or over the track or its run-off.
+    const HILL_CLEAR = 150;
     const hillCol = new THREE.Color(look.hill);
     const addHill = (hx: number, hz: number, R: number, Hh: number): void => {
+      // Push the hill further out along its ray until every track point is at least HILL_CLEAR + R away.
+      for (let t = 0; t < 60; t++) {
+        let ok = true;
+        for (let i = 0; i < M; i += 2) {
+          if ((p.pts[i]!.x - hx) ** 2 + (p.pts[i]!.z - hz) ** 2 < (HILL_CLEAR + R) ** 2) { ok = false; break; }
+        }
+        if (ok) break;
+        const ux = hx - cx;
+        const uz = hz - cz;
+        hx += ux * 0.05;
+        hz += uz * 0.05;
+      }
+      w.hills.push({ x: hx, z: hz, r: R, h: Hh });
       const nn = 9;
       const rot = rnd() * 6.28;
       const bx: number[] = [];
@@ -421,7 +438,10 @@ export function buildCircuitWorld(w: CircuitWorld): void {
     const count = 26;
     for (let i = 0; i < count; i++) {
       const a = (i / count) * Math.PI * 2 + 0.1;
-      addHill(cx + Math.cos(a) * rx * (0.9 + rnd() * 0.3), cz + Math.sin(a) * rz * (0.9 + rnd() * 0.3), 100 + rnd() * 80, 24 + rnd() * 58);
+      const R = 70 + rnd() * 45;
+      const Hh = 20 + rnd() * 30;
+      const out = 0.96 + rnd() * 0.1; // only push further out, never in
+      addHill(cx + Math.cos(a) * (hx0 + HILL_CLEAR + R) * out, cz + Math.sin(a) * (hz0 + HILL_CLEAR + R) * out, R, Hh);
     }
   }
 
