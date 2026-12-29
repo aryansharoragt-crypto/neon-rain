@@ -97,3 +97,38 @@ body.chasing #chaseFlash {
     box-shadow: inset 0 0 120px 20px rgba(255, 70, 70, 0.3);
   }
 }
+
+/* Minimap: always a dark plate with a clear edge in every mode and stage. */
+.minimap {
+  background: rgba(6, 10, 16, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.5);
+}
+body:is(.alpine-grade, .circuit-day) .minimap {
+  background: rgba(6, 10, 16, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 14px;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.5);
+}
+/* MAP button in the top-right HUD row. */
+.map-pill {
+  min-width: 48px;
+  padding: 0 10px;
+  justify-content: center;
+}
+.map-pill.on {
+  color: #9ff3ff;
+  border-color: rgba(25, 227, 255, 0.55);
+  background: linear-gradient(180deg, rgba(10, 34, 44, 0.86), rgba(8, 12, 20, 0.82));
+}
+.map-pill:not(.on) {
+  opacity: 0.6;
+}
+@media (max-width: 760px) {
+  .map-pill {
+    min-width: 38px;
+    padding: 0 6px;
+    font-size: 0.6rem;
+    letter-spacing: 0.08em;
+  }
+}
