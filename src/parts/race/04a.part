@@ -153,6 +153,7 @@ export function createRace(scene: THREE.Scene, onEvent?: (ev: RaceEvent, msg?: s
     finishInfo = {
       track: setup.track,
       difficulty: setup.difficulty,
+      layout: setup.layout,
       bots: bots.length,
       place,
       total: order.length,

@@ -27,8 +27,9 @@
     youSpeed: number;
   }
 
-  function startMirror(next: { track: RaceTrackId; bots: number; difficulty: RaceDifficulty; humans: RaceHuman[]; youId: string }): RaceGridPose {
+  function startMirror(next: { track: RaceTrackId; bots: number; difficulty: RaceDifficulty; humans: RaceHuman[]; youId: string; layout?: RaceLayout }): RaceGridPose {
     const track: RaceTrackId = raceNormalizeTrack(next.track);
+    const layout: RaceLayout = track === 'alpine' ? 'full' : raceNormalizeLayout(next.layout);
     const difficulty: RaceDifficulty = next.difficulty === 'easy' || next.difficulty === 'hard' ? next.difficulty : 'normal';
     const humans = next.humans.slice(0, 6);
     let yi = humans.findIndex((h) => h.id === next.youId);
@@ -45,8 +46,9 @@
     humanNames = humans.map((h) => h.name);
     bots = [];
     remotes = [];
-    setup = { track, bots: n, difficulty, online: true, humans };
-    const c = courseFor(track);
+    setup = { track, layout, bots: n, difficulty, online: true, humans };
+    if (track !== 'alpine') setCircuitLayout(layout);
+    const c = courseFor(track, layout);
     course = c;
     vlim = [];
     grid = gridFor(c, 6);
@@ -269,6 +271,7 @@
       mirror: true,
       online: true,
       track: setup.track,
+      layout: setup.layout,
       difficulty: setup.difficulty,
       len: course ? +course.len.toFixed(1) : 0,
       total: ms.total,
