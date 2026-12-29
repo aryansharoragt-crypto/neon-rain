@@ -72,6 +72,8 @@
       setCarTransform(dt);
       updateHud(0, true);
       updateMiniMap();
+      updateRingGuide();
+      syncSpikeStrip();
       if (mode === 'race') updateRaceHud();
       return { mode, x: +C.x.toFixed(2), z: +C.z.toFixed(2), heading: +C.heading.toFixed(3), kmh: +(Math.abs(C.speedF) * 3.6).toFixed(1) };
     },
@@ -179,6 +181,26 @@
     circuit: () => circuitDebug(),
     three: { scene, camera, renderer, pipeline, city, car },
   };
+
+  // Extra debug hooks for the chase feel, ring guide and race boost.
+  {
+    const wf = (window as unknown as { __neon: { wayfind: Record<string, unknown>; [k: string]: unknown } }).__neon;
+    wf.wayfind.guide = () => ringGuideInfo();
+    wf.raceBoost = () => +raceBoostT.toFixed(2);
+    wf.chaseInfo = () => ({
+      streak: chase.streak,
+      nearMisses: chase.nearMisses,
+      puncture: +chase.puncture.toFixed(2),
+      spikeT: +chase.spikeT.toFixed(1),
+      spikeCd: +chase.spikeCd.toFixed(1),
+      spike: chase.spikeT > 0 ? { x: +chase.spikeX.toFixed(1), z: +chase.spikeZ.toFixed(1), w: +chase.spikeW.toFixed(1), yaw: +chase.spikeYaw.toFixed(2) } : null,
+      escapeT: +chase.escapeT.toFixed(2),
+      escaped: chase.escaped,
+      flash: document.getElementById('chaseFlash')?.style.opacity ?? '',
+      bustTxt: document.getElementById('chaseBustPct')?.textContent ?? '',
+      streakTxt: document.getElementById('chaseStreak')?.textContent ?? '',
+    });
+  }
 
   /* ---------------- Go ---------------- */
   resetCar(SPAWN.x, SPAWN.z);
