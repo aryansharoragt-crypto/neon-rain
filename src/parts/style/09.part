@@ -132,3 +132,16 @@ body:is(.alpine-grade, .circuit-day) .minimap {
     letter-spacing: 0.08em;
   }
 }
+/* Day race stages: keep the MAP button in the top-right corner above the map. */
+body:is(.alpine-grade, .circuit-day).racing #mapBtn {
+  position: fixed;
+  top: calc(16px + var(--safe-t));
+  right: calc(24px + var(--safe-r));
+  z-index: 6;
+}
+@media (max-width: 760px) {
+  /* Narrow day race: the top row is already at the right edge, so keep MAP in it. */
+  body:is(.alpine-grade, .circuit-day).racing #mapBtn {
+    position: static;
+  }
+}
