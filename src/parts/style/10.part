@@ -1,0 +1,8 @@
+/* Title credit line */
+.title-credit {
+  margin: 8px 0 0;
+  color: var(--amber);
+  font: 700 0.68rem/1.2 var(--font-body);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
